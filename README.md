@@ -1,0 +1,17 @@
+# Vigie
+
+Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques.
+
+## Installer
+
+[**Télécharger la dernière version**](https://github.com/Snylaw/Vigie/releases/latest) : prends le fichier `Vigie-…-installation.exe`.
+
+Pour Windows 10 et 11. Aucun droit d'administrateur n'est demandé. Windows peut afficher « Windows a protégé votre ordinateur », parce que l'installateur n'a pas de certificat payant : clique sur « Informations complémentaires », puis « Exécuter quand même ».
+
+## Mises à jour
+
+Depuis la 3.7.0, Vigie regarde ici une fois par jour s'il existe une nouvelle version et te prévient. Rien ne s'installe sans ton clic. Chaque version est signée, et Vigie refuse un fichier modifié.
+
+## Tes données
+
+Les mesures restent sur ton PC. Vigie ne les envoie à personne.
