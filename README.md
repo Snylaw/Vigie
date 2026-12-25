@@ -6,7 +6,7 @@ Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où v
 
 [**Télécharger la dernière version**](https://github.com/Snylaw/Vigie/releases/latest) : prends le fichier `Vigie-…-installation.exe`.
 
-Pour Windows 10 et 11. Aucun droit d'administrateur n'est demandé. Windows peut afficher « Windows a protégé votre ordinateur », parce que l'installateur n'a pas de certificat payant : clique sur « Informations complémentaires », puis « Exécuter quand même ».
+Pour Windows 10 et 11. L'installation ne demande aucun droit d'administrateur. Vigie n'en a besoin que si tu débloques l'accès complet ou si tu corriges un réglage qui touche tout le PC : Windows te demande alors ton accord. Windows peut afficher « Windows a protégé votre ordinateur », parce que l'installateur n'a pas de certificat payant : clique sur « Informations complémentaires », puis « Exécuter quand même ».
 
 ## Mises à jour
 
