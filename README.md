@@ -10,7 +10,7 @@ Pour Windows 10 et 11. Aucun droit d'administrateur n'est demandé. Windows peut
 
 ## Mises à jour
 
-Depuis la 3.7.0, Vigie regarde ici une fois par jour s'il existe une nouvelle version et te prévient. Rien ne s'installe sans ton clic. Chaque version est signée, et Vigie refuse un fichier modifié.
+Vigie regarde ici toutes les 2 minutes s'il existe une nouvelle version. Elle ne télécharge que ce qui a changé, puis se relance toute seule quand ça ne te gêne pas, jamais pendant une partie. Chaque version est signée, et Vigie refuse un fichier modifié.
 
 ## Tes données
 
