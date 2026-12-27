@@ -6,6 +6,7 @@ import tempfile
 import threading
 import types
 import unittest
+import winreg
 from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
@@ -255,6 +256,26 @@ class Parties(unittest.TestCase):
             Surveillance._mesurer_pc(s, m)
             self.assertEqual((demandes.pop(), demandes), (attendu, []))
             self.assertEqual(m.pc and m.pc.images, (attendu and [8.33]) if devant or detailler else None)
+
+    def test_le_son_suit_le_jeu(self):
+        """Une fois quand il commence, une fois quand il finit, et seulement là où Equalizer APO est installé."""
+        import apo
+
+        installe, bascules = [False], []
+
+        def ouvrir(*_):
+            if not installe[0]:
+                raise FileNotFoundError
+
+        s = types.SimpleNamespace(en_jeu=None, sorties=queue.Queue(), journal=mock.Mock(dossier="ici"))
+        with mock.patch.multiple(winreg, OpenKey=ouvrir, CloseKey=lambda _: None), mock.patch.object(apo, "basculer", lambda *x: bascules.append(x)):
+            for installe[0], en_jeu in ((False, False), (False, True), (True, True), (True, False), (True, False), (True, True)):
+                Surveillance._changer_le_son(s, en_jeu)
+            self.assertEqual(bascules, [("ici", False), ("ici", True)])
+            with mock.patch.object(apo, "basculer", side_effect=PermissionError):
+                Surveillance._changer_le_son(s, False)
+        s.journal.erreur.assert_called_once()
+        self.assertEqual([s.sorties.get_nowait()[1] for _ in range(s.sorties.qsize())], [False, True, False, True, False])
 
     def test_ne_compte_plus_une_fois_fermee(self):
         with tempfile.TemporaryDirectory() as d:

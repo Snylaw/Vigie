@@ -125,7 +125,7 @@ class TestPhoto(unittest.TestCase):
 
     def test_une_seule_photo_par_partie(self):
         faites = []
-        s = types.SimpleNamespace(photo=None, detailler=False, droits=None, services=types.SimpleNamespace(jeux=()), priorites=mock.Mock(), energie=mock.Mock(), sonde=mock.Mock(), _finir_partie=lambda _: None, _photographier=faites.append)
+        s = types.SimpleNamespace(photo=None, detailler=False, droits=None, services=types.SimpleNamespace(jeux=()), priorites=mock.Mock(), energie=mock.Mock(), sonde=mock.Mock(), _finir_partie=lambda _: None, _photographier=faites.append, _changer_le_son=lambda _: None)
         s.parties = types.SimpleNamespace(chemin=lambda numero: f"{numero}.exe", jeu_devant=lambda _: (4, "partie"), processus=4, partie=None, ajouter=lambda *_: None)
         m = types.SimpleNamespace(t=1, processeur=1, memoire=1, jeu=None, pc=None)
         for debut in (None, 10, 10, 99):

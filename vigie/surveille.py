@@ -31,7 +31,7 @@ from programmes import INCONNU
 DOSSIER = demarrage.JOURNAUX
 NOM = "Vigie"
 # Icônes de la police « Segoe MDL2 Assets », fournie avec Windows 10 et 11.
-WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977"
+WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6"
 CADENAS, CADENAS_OUVERT = "\ue72e", "\ue785"
 VALIDE, ATTENTION, ERREUR, INFORMATION, ATTENTE = "\ue930", "\ue7ba", "\uea39", "\ue946", "\ue916"
 # Une recherche de mise à jour ne lit que quelques centaines d'octets : souvent, pour l'annoncer presque aussitôt.
@@ -212,9 +212,9 @@ class Fenetre(tk.Tk):
         tk.Label(menu, text=NOM, font=lettre(18), fg=c["texte"], bg=FOND, bd=0, anchor="w").pack(fill="x", padx=px(22), pady=(px(22), px(20)))
         connexion = tk.Frame(self, bg=c["fond"])
         # Un écran par fonction. Une fonction : pour ne la charger qu'à sa première ouverture.
-        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes, "acces": self._creer_acces}
+        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes, "acces": self._creer_acces}
         self.menu = {}
-        for cle, symbole, nom in (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"), ("optimiser", OPTIMISER, "Optimiser"), ("config", CONFIG, "Config"), ("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("pilotes", PILOTES, "Pilotes")):
+        for cle, symbole, nom in (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"), ("optimiser", OPTIMISER, "Optimiser"), ("config", CONFIG, "Config"), ("son", SON, "Son"), ("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("pilotes", PILOTES, "Pilotes")):
             self.menu[cle] = self._entree(menu, symbole, nom, lambda cle=cle: self.aller(cle))
             self.menu[cle][0].pack(fill="x")
         self.acces = self._entree(menu, CADENAS, "Accès limité", lambda: self.aller("acces"))
@@ -305,6 +305,11 @@ class Fenetre(tk.Tk):
         from page_config import PageConfig
 
         return PageConfig(self, self)
+
+    def _creer_son(self):
+        from page_son import PageSon
+
+        return PageSon(self, self)
 
     def _creer_acces(self):
         from page_acces import PageAcces
@@ -850,12 +855,13 @@ class Fenetre(tk.Tk):
         self.focus_force()
         self._montrer_mesure()
         self._proposer_acces()
-        if self.ecran in ("config", "disques"):  # l'un s'est vidé quand la fenêtre s'est cachée, l'autre montrerait une vieille santé
+        if self.ecran in ("config", "son", "disques"):  # les premiers se sont vidés quand la fenêtre s'est cachée, le dernier montrerait une vieille santé
             self.ecran_affiche.montrer()
 
     def quitter(self):
         self.plateau.retirer()
         self.withdraw()
+        self._liberer()
         self.surveillance.arreter()
         self.droits.fermer()
         self.destroy()
@@ -941,6 +947,9 @@ class Fenetre(tk.Tk):
                     self._montrer_bulle("Retour en 5 GHz", f"Windows t'avait mis sur le Wi-Fi lent. Vigie t'a remis sur « {reste[0]} ».")
                 elif genre == "disques":
                     self._disques_lus(reste[0])
+                elif genre == "son":
+                    if self.ecran == "son":
+                        self.ecran_affiche.jeu_change(*reste)
                 elif genre == "maj":
                     self._suivre_maj(*reste)
                 elif genre == "maj prête":
@@ -1166,6 +1175,12 @@ def main():
             demarrage.desactiver(demarrage.MENU)
             if acces.garde():
                 acces.retirer()
+            import apo
+
+            try:
+                apo.rendre()
+            except OSError:
+                pass  # rien ne doit empêcher de désinstaller
         return
     noyau = ctypes.WinDLL("kernel32", use_last_error=True)
     verrou = noyau.CreateMutexW(None, False, ctypes.c_wchar_p(demarrage.IDENTITE))  # gardé jusqu'à la fin

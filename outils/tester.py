@@ -14,7 +14,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 TESTS = RACINE / "tests"
-LONGS = ["test_demarrage"], ["test_bande"], ["test_acces", "test_page_acces"], ["test_page_liste", "test_page_optimiser"], ["test_page_config", "test_atelier"]
+LONGS = ["test_demarrage"], ["test_bande"], ["test_acces", "test_page_acces"], ["test_page_liste", "test_page_optimiser"], ["test_page_config", "test_atelier"], ["test_page_son"]
 
 
 def lancer():
