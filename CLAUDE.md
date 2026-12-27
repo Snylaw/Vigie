@@ -65,4 +65,5 @@ Seul Snylaw publie, car la clé de signature reste sur son PC. Lui seul change `
 - Ne pousser et n'ouvrir une PR que si la personne avec qui tu travailles le demande, ou a donné son accord permanent ci-dessous.
 - Fusionner sans redemander seulement si cette personne a donné son accord pour la fusion automatique de ses PR, et si tous les points de « Fusionner » sont vrais. Lui dire ensuite ce qui a été fusionné.
 - Accord permanent de Snylaw, pour ses propres PR : à chaque modification demandée par Snylaw, son Claude pousse la branche, ouvre la PR et la fusionne sans redemander, une fois tout vérifié. Ce Claude s'arrête et demande en cas de conflit, de test qui échoue ou de commentaire sans réponse, si la PR change ces règles, et avant de publier une version. Cet accord ne vaut pas pour les PR d'ImEr0z.
+- Accord permanent d'ImEr0z, pour ses propres PR : le même, dans les mêmes conditions et avec les mêmes arrêts, pour chaque modification demandée par ImEr0z à son Claude. Cet accord ne vaut pas pour les PR de Snylaw.
 - Dire franchement ce qui n'a pas été testé.
