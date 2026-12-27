@@ -15,7 +15,7 @@ Deux personnes travaillent sur Vigie en même temps, chacune avec son Claude : S
 
 - Une branche = un seul sujet. Pas de nettoyage ni de reformatage sans rapport : c'est ce qui crée des conflits.
 - De petits commits, avec un message en français qui dit ce qui change.
-- Suivre le style du code autour. Tout nouveau comportement a son test, dans le `test_….py` du module.
+- Suivre le style du code autour. Tout nouveau comportement a son test, dans le fichier `tests/test_….py` du module.
 - Un test ne touche jamais aux vrais réglages du PC : clés de registre d'essai, dossiers temporaires, commandes simulées.
 
 ## Avant de pousser
@@ -25,7 +25,7 @@ Deux personnes travaillent sur Vigie en même temps, chacune avec son Claude : S
 3. Lancer tous les tests (environ 35 secondes). Le code de sortie doit être 0 :
 
    ```
-   python -c "import sys, fabriquer; sys.exit(any([p.wait() for p in fabriquer.tester()]))"
+   python outils/tester.py
    ```
 
 4. Pousser la branche et ouvrir la PR. Elle dit ce qui change, pourquoi, et comment ça a été vérifié.
@@ -44,7 +44,7 @@ Deux personnes travaillent sur Vigie en même temps, chacune avec son Claude : S
 
 ## Publier une version
 
-Seul Snylaw publie, car la clé de signature reste sur son PC. Lui seul change `VERSION` dans `maj.py`. Publier uniquement depuis `main`, à jour et sans modification en cours : `fabriquer.py` prend les fichiers du dossier, pas ceux de GitHub.
+Seul Snylaw publie, car la clé de signature reste sur son PC. Lui seul change `VERSION` dans `vigie/maj.py`. Publier uniquement depuis `main`, à jour et sans modification en cours : `outils/fabriquer.py` prend les fichiers du dossier, pas ceux de GitHub.
 
 ## Pour Claude
 
