@@ -34,7 +34,7 @@ PERMIS = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;{})"
 PROTEGE = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)(A;OICI;FRFX;;;OW)"
 # Ce qui ne sert qu'à la fenêtre, à internet ou aux mises à jour reste hors de la copie.
 NOM_DE_COPIE = re.compile("[0-9a-f]{16}")
-LAISSES = re.compile(r"_internal/(?:(?:_tcl_data|_tk_data|tcl8|maj)/.*|(?:tcl|tk|zlib|libcrypto|libssl)[^/]*\.dll|(?:_tkinter|_ssl|_hashlib)\.pyd|[^/]*\.(?:ico|xz))")
+LAISSES = re.compile(r"_internal/(?:(?:_tcl_data|_tk_data|tcl8|maj)/.*|(?:tcl|tk|zlib|libcrypto|libssl)[^/]*\.dll|(?:_tkinter|_ssl|_hashlib)\.pyd|[^/]*\.(?:ico|xz|txt))")
 # Les modules que la copie exécute : tant qu'aucun ne change, une mise à jour la laisse telle quelle.
 MODULES = "acces", "corrections", "demarrage", "droits", "materiel", "oublis", "programmes"
 # Dans l'abri : la copie est prête, et c'est cet accord qui a mis le compte dans le groupe de ceux qui comptent les images.

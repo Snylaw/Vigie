@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import traceback
+import winreg
 from collections import Counter, deque
 from ctypes import wintypes
 from datetime import datetime
@@ -774,6 +775,7 @@ class Surveillance:
         if "energie_avant" in choix:
             self.energie.reprendre(choix["energie_avant"])
         self.photo = None  # [début de la partie, réglages à ce moment-là, chemin du jeu]
+        self.en_jeu = None  # pour le réglage du casque ; None : pas encore regardé
         self.detailler = False  # True : mesurer aussi la carte graphique hors d'un jeu
         self.fils = [
             threading.Thread(target=self._tenir, args=(self._boucle_reseau,), daemon=True),
@@ -889,9 +891,27 @@ class Surveillance:
         self.energie.suivre((processus, m.jeu) if m.jeu else None, m.pc, m.t)
         self._finir_partie(self.parties.ajouter(m.t, processus, m.jeu, m.pc))
         partie = self.parties.partie
+        self._changer_le_son(bool(partie))
         if partie and (self.photo is None or self.photo[0] != partie[2]):
             self.photo = [partie[2], None, self.parties.chemin(partie[1])]
             threading.Thread(target=self._photographier, args=(self.photo,), daemon=True).start()
+
+    def _changer_le_son(self, en_jeu):
+        """Le réglage du casque pour les jeux, ou celui du reste du temps, si Equalizer APO est là pour l'appliquer."""
+        if en_jeu == self.en_jeu:
+            return
+        self.en_jeu = en_jeu
+        self.sorties.put(("son", en_jeu))
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\EqualizerAPO"))
+        except OSError:
+            return  # la plupart des PC : rien de plus en mémoire
+        import apo
+
+        try:
+            apo.basculer(self.journal.dossier, en_jeu)
+        except OSError:
+            self.journal.erreur()
 
     def _photographier(self, photo):
         import photo as reglages  # au premier jeu seulement : rien de plus en mémoire sinon
@@ -977,6 +997,8 @@ class Surveillance:
         self._finir(self.detecteur.interrompre())
         self.priorites.rendre()
         self.energie.rendre()
+        if self.en_jeu:
+            self._changer_le_son(False)
         if self.droits:
             self.droits.images_de(None)
         self._finir_partie(self.parties.terminer())

@@ -132,6 +132,133 @@ class LeLien(tk.Label):
         self.configure(bg=fond, highlightbackground=fond)
 
 
+class Flot(tk.Frame):
+    """Des boutons à la suite, sur autant de rangées qu'il en faut."""
+
+    ECART = 8
+
+    def __init__(self, parent, px, agir):
+        super().__init__(parent, bg=FOND, height=1)
+        self.px, self.agir, self.choix = px, agir, None
+        self.bind("<Configure>", lambda e: self._ranger(e.width))
+
+    def montrer(self, choix):
+        """`choix` : [(texte, choisi, action)]."""
+        if choix == self.choix:
+            return
+        boutons = self.winfo_children()
+        for x in boutons[len(choix) :]:
+            x.destroy()
+        for i, (texte, choisi, action) in enumerate(choix):
+            if i < len(boutons):
+                boutons[i].principal = choisi
+                boutons[i].configure(text=texte, command=lambda action=action: self.agir(action))
+            else:
+                Bouton(self, self.px, texte, lambda action=action: self.agir(action), principal=choisi, hauteur=30)
+        self.choix = choix
+        self._ranger(self.winfo_width())
+
+    def _ranger(self, large):
+        x = y = 0
+        for b in self.winfo_children():
+            l = b.winfo_reqwidth()
+            if x and x + l > large > 1:
+                x, y = 0, y + self.px(30 + self.ECART)
+            b.place(x=x, y=y)
+            x += l + self.px(self.ECART)
+        self.configure(height=y + self.px(30) if self.winfo_children() else 1)
+
+
+class Saisie(tk.Canvas):
+    """Où taper ou coller un texte. `exemple` se lit tant qu'il est vide ; `change` à chaque frappe, `valider` avec Entrée. `lecture` : il se copie, sans se changer."""
+
+    def __init__(self, parent, px, exemple="", change=lambda: None, valider=lambda: None, lecture=False):
+        super().__init__(parent, bg=FOND, width=1, height=px(38), highlightthickness=0, cursor="xterm")
+        c, self.px, self.photo = COULEURS, px, None
+        self.teinte = c["carte" if lecture else "survol"]
+        self.create_image(0, 0, anchor="nw", tags="plaque")
+        self.entree = tk.Entry(self, font=police(10), bg=self.teinte, readonlybackground=self.teinte, fg=c["texte"], insertbackground=c["texte"], selectbackground=c["ok"], selectforeground=FOND, relief="flat", bd=0, highlightthickness=0, state="readonly" if lecture else "normal")
+        self.exemple = tk.Label(self.entree, text=exemple, font=police(10), bg=self.teinte, fg=c["doux"], bd=0, padx=px(1), pady=0, cursor="xterm")
+        self.create_window(px(16), px(19), anchor="w", window=self.entree, tags="entree")
+        for x in (self, self.exemple):
+            x.bind("<Button-1>", lambda _: self.entree.focus_set())
+        self.entree.bind("<KeyRelease>", lambda _: (self._montrer_exemple(), change()))
+        self.entree.bind("<<Paste>>", lambda _: self.after_idle(lambda: (self._montrer_exemple(), change())))
+        self.entree.bind("<Return>", lambda _: valider())
+        for evenement in ("<FocusIn>", "<FocusOut>"):
+            self.entree.bind(evenement, lambda _: self.after_idle(self._peindre))
+        if lecture:
+            self.entree.bind("<FocusIn>", lambda _: self.entree.selection_range(0, "end"), add=True)
+        self.bind("<Configure>", lambda _: self._peindre())
+        self._montrer_exemple()
+
+    def mettre(self, texte):
+        etat = self.entree["state"]
+        self.entree.configure(state="normal")
+        self.entree.delete(0, "end")
+        self.entree.insert(0, texte)
+        self.entree.configure(state=etat)
+        self._montrer_exemple()
+
+    def _montrer_exemple(self):
+        if self.entree.get():
+            self.exemple.place_forget()
+        else:
+            self.exemple.place(x=self.px(2), rely=0.5, anchor="w")
+
+    def _peindre(self):
+        l, h = self.winfo_width(), self.px(38)
+        if l < 40:
+            return
+        plan = Planche(l, h, FOND)
+        plan.rectangle(0, 0, l, h, h / 2, self.teinte)
+        if self.focus_get() is self.entree:
+            plan.contour(0, 0, l, h, h / 2, COULEURS["ok"], self.px(2))
+        self.photo = plan.vers()
+        self.itemconfigure("plaque", image=self.photo)
+        self.itemconfigure("entree", width=l - 2 * self.px(16))
+
+
+class Coche(tk.Frame):
+    """Une case à cocher et sa phrase : toute la ligne se clique."""
+
+    def __init__(self, parent, px, action):
+        super().__init__(parent, bg=FOND, cursor="hand2", takefocus=True, highlightthickness=1, highlightbackground=FOND, highlightcolor=COULEURS["ok"])
+        self.px, self.coche, self.dessus, self.photo = px, False, False, None
+        self.case = tk.Label(self, bg=FOND, bd=0, padx=0, pady=0)
+        self.case.pack(side="left", anchor="n", padx=(px(1), px(9)), pady=px(3))
+        self.texte = tk.Label(self, font=police(10), fg=COULEURS["texte"], bg=FOND, bd=0, padx=0, pady=px(2), anchor="w", justify="left")
+        self.texte.pack(side="left")
+        for x in (self, self.case, self.texte):
+            x.bind("<Button-1>", lambda _: action())
+        self.bind("<space>", lambda _: action())
+        for evenement, dessus in (("<Enter>", True), ("<Leave>", False)):
+            self.bind(evenement, lambda _, dessus=dessus: self._survoler(dessus))
+        self._peindre()
+
+    def _survoler(self, dessus):
+        self.dessus = dessus
+        self._peindre()
+
+    def montrer(self, coche, texte):
+        self.texte.configure(text=texte)
+        if coche != self.coche:
+            self.coche = coche
+            self._peindre()
+
+    def _peindre(self):
+        px, c = self.px, COULEURS
+        cote = -(-px(16) // 4) * 4
+        plan = Planche(cote, cote, FOND)
+        if self.coche:
+            plan.rectangle(0, 0, cote, cote, cote * 0.3, melange(c["ok"], c["texte"], 0.5) if self.dessus else c["ok"])
+            plan.courbe([(cote * x, cote * y) for x, y in ((0.27, 0.52), (0.43, 0.68), (0.74, 0.34))], FOND, cote * 0.12)
+        else:
+            plan.contour(0, 0, cote, cote, cote * 0.3, c["texte" if self.dessus else "doux"], cote * 0.09)
+        self.photo = plan.vers()
+        self.case.configure(image=self.photo)
+
+
 class Champ(tk.Frame):
     """Le haut d'un écran : le verdict, coloré seulement quand quelque chose ne va pas."""
 

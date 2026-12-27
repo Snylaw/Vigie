@@ -1,6 +1,6 @@
 # Vigie
 
-Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif.
+Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des presets à partager entre potes.
 
 ## Installer
 
@@ -18,9 +18,15 @@ Tu peux dire non, ou le retirer quand tu veux : clique sur le cadenas, en bas à
 
 Vigie regarde ici toutes les 2 minutes s'il existe une nouvelle version. Elle ne télécharge que ce qui a changé, puis se relance toute seule quand ça ne te gêne pas, jamais pendant une partie. Chaque version est signée, et Vigie refuse un fichier modifié.
 
+## Le son
+
+L'onglet Son règle ton casque et ton micro : des presets, tes propres réglages, et un code à copier pour les donner à un pote. Pour les entendre dans tes jeux, il faut [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), un moteur audio gratuit. Vigie ne l'installe que si tu le demandes : elle le prend sur son site officiel et vérifie que c'est le bon fichier. Il n'est pas signé par Microsoft : tant qu'il est installé, Windows accepte ce genre de module audio. Sans lui, Vigie te donne les chiffres à recopier dans le logiciel de ton casque.
+
+« Partage Discord » donne deux volumes à ce que tu partages : un pour toi, un pour ceux qui te regardent. Tu l'actives une fois ; ensuite, ça se met en route tout seul dès que tu partages un jeu, une appli ou ton écran sur Discord, et ça s'arrête avec le partage. Pendant ce temps, tes applis jouent sur une sortie audio que tu n'écoutes pas (prise optique, son d'un écran…) et Vigie te les rejoue dans ton casque, avec 2 centièmes de seconde de retard et en stéréo. Rien à installer.
+
 ## Tes données
 
-Les mesures restent sur ton PC. Vigie ne les envoie à personne.
+Les mesures restent sur ton PC. Vigie ne les envoie à personne. Quand tu testes ton micro, l'enregistrement reste en mémoire, puis il est effacé.
 
 ## Le code
 
@@ -29,9 +35,9 @@ Vigie est écrite en Python, avec la bibliothèque standard seule. Pour la lance
 | Dossier | Contenu |
 | --- | --- |
 | `vigie/` | Le programme : un fichier par sujet. |
-| `ressources/` | Les icônes et la liste des pièces de l'onglet Config. |
+| `ressources/` | Les icônes, la liste des pièces de l'onglet Config et les casques mesurés de l'onglet Son. |
 | `tests/` | Les tests. |
-| `outils/` | La fabrication et la signature de l'installateur, et l'assemblage de la liste des pièces. |
+| `outils/` | La fabrication et la signature de l'installateur, et l'assemblage des listes de pièces et de casques. |
 
 Dans `vigie/`, on s'y retrouve ainsi :
 
@@ -41,6 +47,7 @@ Dans `vigie/`, on s'y retrouve ainsi :
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
 - **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`.
 - **L'onglet Config :** `atelier`, `composants`, `configurateur`, `pieces`.
+- **L'onglet Son :** `egaliseur` (réglages et codes), `apo` (le moteur), `son` (la démo et l'essai du micro). Pour le partage à deux volumes : `direct` (voit quand Discord partage), `partage`, `renvoi` (le programme à part qui rejoue le son), `detours` (la sortie de chaque appli), `wasapi`.
 - **Le reste :** `demarrage` (emplacements et raccourcis), `droits` et `acces` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).
 
 ```
@@ -51,4 +58,4 @@ python outils/fabriquer.py              l'installateur, dans dist/ (demande PyIn
 
 ## Licence
 
-Le code est sous [licence MIT](LICENSE). La liste des pièces, `ressources/pieces.xz`, ne l'est pas : elle vient de [BuildCores OpenDB](https://github.com/buildcores/buildcores-open-db) et reste sous [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr), sans usage commercial.
+Le code est sous [licence MIT](LICENSE). La liste des pièces, `ressources/pieces.xz`, ne l'est pas : elle vient de [BuildCores OpenDB](https://github.com/buildcores/buildcores-open-db) et reste sous [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr), sans usage commercial. Les corrections de casques, `ressources/casques.xz`, viennent d'[AutoEq](https://github.com/jaakkopasanen/AutoEq), sous licence MIT, d'après les mesures de Rtings.com.

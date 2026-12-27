@@ -22,7 +22,7 @@ import time
 
 import demarrage
 
-VERSION = "3.22.0"
+VERSION = "3.23.0"
 PAGE = "https://github.com/Snylaw/Vigie"
 ANNONCE, LISTE = "vigie.txt", "fichiers.xz"  # une ligne de signature puis la fiche de la version ; ses fichiers
 PIECES = "https://raw.githubusercontent.com/Snylaw/Vigie/pieces"  # la branche où la liste des pièces de l'écran Config est tenue à jour
@@ -99,6 +99,12 @@ def rafraichir_pieces():
     """Reprend sur internet la liste des pièces de l'écran Config ; True si elle est plus récente que celle d'ici."""
     r = _a_part("pieces", 60)
     return bool(r and r.get("neuve"))
+
+
+def prendre_le_moteur(suivre=None):
+    """Télécharge l'installateur du moteur audio de l'écran Son ; son chemin, ou "" si ça a raté."""
+    r = _a_part("moteur", 1800, suivre)
+    return r.get("fichier", "") if r else ""
 
 
 def vient_d_etre_installee():
@@ -413,6 +419,11 @@ def servir(action, reponse):
         elif action == "pieces":
             demarrage.finir_avec_la_fenetre()
             repondre(neuve=_reprendre_les_pieces())
+        elif action == "moteur":
+            import apo
+
+            demarrage.finir_avec_la_fenetre()
+            repondre(fichier=apo.telecharger(avance))
         elif action == "acces":
             import acces
 
