@@ -243,7 +243,7 @@ class TestReprise(unittest.TestCase):
     def test_occupee(self):
         def occupee(test=False, incident=None, droits="fermé", en_cours=False, page=None, etat="normal", devant=True, calme=99):
             s = types.SimpleNamespace(en_test=mock.Mock(is_set=lambda: test), detecteur=types.SimpleNamespace(incident=incident))
-            f = types.SimpleNamespace(surveillance=s, droits=types.SimpleNamespace(visible=droits, en_cours=en_cours), ecrans={"a": page, "b": lambda: 0}, state=lambda: etat, _devant=lambda: devant)
+            f = types.SimpleNamespace(surveillance=s, droits=types.SimpleNamespace(visible=droits, en_cours=en_cours), ecrans={"a": page, "b": lambda: 0}, state=lambda: etat, _devant=lambda: devant, partage=None)
             with mock.patch.object(surveille, "_sans_toucher_s", lambda: calme):
                 return F._occupee(f)
 

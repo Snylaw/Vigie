@@ -1,7 +1,7 @@
 """Icône près de l'horloge, en Win32 direct : aucune bibliothèque à charger.
 
 Elle vit dans son propre fil et ne touche jamais à tkinter : elle dépose
-("plateau", "ouvrir" | "quitter" | "survol" | "menu" | "lag") dans la file que la fenêtre relève.
+("plateau", "ouvrir" | "quitter" | "ceder" | "survol" | "menu" | "lag") dans la file que la fenêtre relève.
 """
 
 import ctypes
@@ -184,8 +184,8 @@ class Plateau:
         if message == WM_MONTRER:
             self._dire("ouvrir")
             return 0
-        if message == WM_QUITTER:
-            self._dire("quitter")
+        if message == WM_QUITTER:  # une mise à jour, l'installateur ou la désinstallation : personne ne répondra à une question
+            self._dire("ceder")
             return 0
         if message == self.relance:  # l'Explorateur a redémarré : les icônes sont à reposer
             self._poser()

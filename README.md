@@ -22,6 +22,8 @@ Vigie regarde ici toutes les 2 minutes s'il existe une nouvelle version. Elle ne
 
 L'onglet Son règle ton casque et ton micro : des presets, tes propres réglages, et un code à copier pour les donner à un pote. Pour les entendre dans tes jeux, il faut [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), un moteur audio gratuit. Vigie ne l'installe que si tu le demandes : elle le prend sur son site officiel et vérifie que c'est le bon fichier. Il n'est pas signé par Microsoft : tant qu'il est installé, Windows accepte ce genre de module audio. Sans lui, Vigie te donne les chiffres à recopier dans le logiciel de ton casque.
 
+« Partage Discord » donne deux volumes au jeu que tu partages : un pour toi, un pour ceux qui te regardent. Le jeu joue sur une sortie audio que tu n'écoutes pas (prise optique, son d'un écran…) et Vigie te le rejoue dans ton casque, avec 2 centièmes de seconde de retard et en stéréo. Tout revient comme avant quand tu arrêtes. Rien à installer.
+
 ## Tes données
 
 Les mesures restent sur ton PC. Vigie ne les envoie à personne. Quand tu testes ton micro, l'enregistrement reste en mémoire, puis il est effacé.
@@ -45,7 +47,7 @@ Dans `vigie/`, on s'y retrouve ainsi :
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
 - **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`.
 - **L'onglet Config :** `atelier`, `composants`, `configurateur`, `pieces`.
-- **L'onglet Son :** `egaliseur` (réglages et codes), `apo` (le moteur), `son` (la démo et l'essai du micro).
+- **L'onglet Son :** `egaliseur` (réglages et codes), `apo` (le moteur), `son` (la démo et l'essai du micro). Pour le partage à deux volumes : `partage`, `renvoi` (le programme à part qui rejoue le son), `detours` (la sortie de chaque appli), `wasapi`.
 - **Le reste :** `demarrage` (emplacements et raccourcis), `droits` et `acces` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).
 
 ```

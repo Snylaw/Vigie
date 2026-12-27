@@ -54,6 +54,10 @@ if sys.argv[1:2] == ["--acces"]:
     import acces
 
     sys.exit(acces.main(sys.argv[1:]))
+if sys.argv[1:2] == ["--renvoi"]:  # lancé par partage.Partage
+    import renvoi
+
+    sys.exit(renvoi.servir(*sys.argv[2:]))
 import surveille
 
 surveille.main()

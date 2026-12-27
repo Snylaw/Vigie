@@ -149,6 +149,14 @@ class TestChoix(unittest.TestCase):
             c = Choix(self.dossier)
             self.assertEqual((c.jeu.nom, c.miens, c.appareils, c.modele, c.auto), ("Pas et tirs", {CASQUE: [], MICRO: []}, {}, None, True), contenu)
 
+    def test_dernier_partage(self):
+        self.assertIsNone(self.c.partage)
+        self.c.partage = [r"c:\jeux\essai.exe", 0.4, 1]
+        self.assertEqual(self.relu().partage, self.c.partage)
+        for x in ("", {}, ["a", 1], [1, 1, 1], ["a", 1, 2], ["a", True, 1], ["a", "1", 1]):
+            (self.dossier / e.FICHIER).write_text(json.dumps({"partage": x}), "utf-8")
+            self.assertIsNone(Choix(self.dossier).partage, x)
+
     def test_preset_ameliore(self):
         """Celui de Vigie se relit tel qu'il est aujourd'hui, pas tel qu'il était quand on l'a choisi."""
         x = {"jeu": e.coder(CASQUE, Reglage("Basses", e.PLAT))}

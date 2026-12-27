@@ -1,4 +1,4 @@
-"""Écran Son : un réglage pour le casque, un pour le micro. À écouter, à garder, à partager ; Equalizer APO le fait passer dans tout ce que joue le PC.
+"""Écran Son : un réglage pour le casque, un pour le micro, et les deux volumes d'un partage (page_partage.py). À écouter, à garder, à partager ; Equalizer APO le fait passer dans tout ce que joue le PC.
 
 Tant que cet écran est ouvert, ce qui se règle est ce qui s'entend. En le quittant, le casque retrouve le réglage du moment : celui des jeux, ou celui du reste du temps.
 """
@@ -21,6 +21,7 @@ ENVOYER_MS, SUIVRE_MS = 120, 150  # après le dernier geste ; entre deux regards
 ABSENT, A_POSER, ARRETE, EN_MARCHE = "absent", "à poser", "arrêté", "en marche"  # le moteur
 TELECHARGE, INSTALLE = "télécharge", "installe"
 JETER = "Supprimer ce réglage"
+PARTAGE = "partage"  # le troisième bouton du haut
 APPAREIL = {CASQUE: ("ce casque", "Périphériques de lecture"), MICRO: ("ce micro", "Périphériques de capture")}  # où les cocher : sa fenêtre suit la langue de Windows
 RATE_MICRO = "Vigie n'arrive pas à ouvrir ton micro. Est-il branché ? Windows le bloque peut-être : Paramètres, Confidentialité et sécurité, Microphone."
 
@@ -180,15 +181,16 @@ class Rangees(tk.Frame):
 
 
 class Glissiere(tk.Canvas):
-    """Le volume du micro, couché."""
+    """Un volume, couché : celui du micro en décibels, ou de `bas` à `haut`."""
 
-    def __init__(self, parent, px, change):
-        super().__init__(parent, bg=FOND, highlightthickness=0, width=px(220), height=px(24), takefocus=True, cursor="hand2")
+    def __init__(self, parent, px, change, bas=MOINS, haut=PLUS, longueur=200, pas=1):
+        super().__init__(parent, bg=FOND, highlightthickness=0, width=px(longueur + 20), height=px(24), takefocus=True, cursor="hand2")
         self.px, self.change, self.valeur, self.photo = px, change, 0, None
+        self.bas, self.haut, self.longueur = bas, haut, longueur
         self.create_image(0, 0, anchor="nw", tags="image")
         for evenement in ("<Button-1>", "<B1-Motion>"):
-            self.bind(evenement, lambda e: (self.focus_set(), self._changer(MOINS + (e.x - px(10)) / px(200) * (PLUS - MOINS))))
-        for touche, pas in (("<Left>", -1), ("<Down>", -1), ("<Right>", 1), ("<Up>", 1)):
+            self.bind(evenement, lambda e: (self.focus_set(), self._changer(bas + (e.x - px(10)) / px(longueur) * (haut - bas))))
+        for touche, pas in (("<Left>", -pas), ("<Down>", -pas), ("<Right>", pas), ("<Up>", pas)):
             self.bind(touche, lambda _, pas=pas: self._changer(self.valeur + pas))
         for evenement in ("<FocusIn>", "<FocusOut>"):
             self.bind(evenement, lambda _: self.after_idle(self._peindre))
@@ -200,16 +202,16 @@ class Glissiere(tk.Canvas):
             self._peindre()
 
     def _changer(self, valeur):
-        valeur = max(MOINS, min(PLUS, round(valeur)))
+        valeur = max(self.bas, min(self.haut, round(valeur)))
         if valeur != self.valeur:
             self.montrer(valeur)
             self.change(valeur)
 
     def _peindre(self):
         px, c = self.px, COULEURS
-        plan, y = Planche(px(220), px(24), FOND), px(12)
-        zero, x = (px(10) + px(200) * (v - MOINS) / (PLUS - MOINS) for v in (0, self.valeur))
-        plan.traits([(px(10), y, px(210), y, melange(c["trait"], c["texte"], 0.06), 1), (zero, y, x, y, c["ok"], 1)], px(3))
+        plan, y = Planche(px(self.longueur + 20), px(24), FOND), px(12)
+        zero, x = (px(10) + px(self.longueur) * (v - self.bas) / (self.haut - self.bas) for v in (0, self.valeur))
+        plan.traits([(px(10), y, px(self.longueur + 10), y, melange(c["trait"], c["texte"], 0.06), 1), (zero, y, x, y, c["ok"], 1)], px(3))
         if self.focus_get() is self:
             plan.disque(x, y, px(9.5), c["ok"])
         plan.disque(x, y, px(7.5), c["texte"])
@@ -297,6 +299,8 @@ class PageSon(tk.Frame):
         px = app.px
         self.choix = egaliseur.Choix(app.dossier)
         self.ecran, self.en_jeu, self.visible = CASQUE, False, False
+        self.partage = None  # la page des deux volumes, à la place de tout le reste ; `en_partage` : c'est elle qu'on voit
+        self.en_partage = False
         self.brouillons = {CASQUE: None, MICRO: None}  # « Mon réglage » : jamais perdu en allant écouter un preset
         self.depart = {CASQUE: "", MICRO: ""}  # le réglage dont « Mon réglage » est parti
         self.presents, self.connus = {CASQUE: [], MICRO: []}, {}
@@ -309,7 +313,7 @@ class PageSon(tk.Frame):
         rangee = tk.Frame(self.champ.cote, bg=FOND)
         rangee.pack(anchor="e")
         self.ecrans = {}
-        for ecran, nom in ((CASQUE, "Casque"), (MICRO, "Micro")):
+        for ecran, nom in ((CASQUE, "Casque"), (MICRO, "Micro"), (PARTAGE, "Partage Discord")):
             self.ecrans[ecran] = Bouton(rangee, px, nom, lambda ecran=ecran: self.aller(ecran), hauteur=30)
             self.ecrans[ecran].pack(side="left", padx=(px(6), 0))
         self.autre = LeLien(self.champ.cote, px, "", self._montrer_appareils, "doux")
@@ -372,7 +376,7 @@ class PageSon(tk.Frame):
         self.note.pack(fill="x", pady=(px(6), 0))
         self.zone.suivre(self.note, 0)
 
-        app.grand(z, "Partager", 13).pack(fill="x", pady=(px(12), px(8)))
+        app.grand(z, "Partager ce réglage", 13).pack(fill="x", pady=(px(12), px(8)))
         grille = tk.Frame(z, bg=FOND)
         grille.pack(fill="x")
         grille.columnconfigure(0, weight=1)
@@ -411,6 +415,8 @@ class PageSon(tk.Frame):
         self.en_jeu = bool(self.app.surveillance.en_jeu)
         self.presents = {ecran: son.appareils(ecran) for ecran in (CASQUE, MICRO)}
         self.connus = egaliseur.casques()
+        if self.en_partage:
+            self.partage.montrer()
         self._reconnaitre()
         self.dire("")
         self._montrer_le_mot("")
@@ -422,6 +428,8 @@ class PageSon(tk.Frame):
         if not self.visible:
             return
         self.visible, self.rate = False, ""
+        if self.partage:
+            self.partage.liberer()
         self._arreter_l_ecoute()
         self.curseurs.liberer()
         en_jeu, self.en_jeu = self.en_jeu, bool(self.app.surveillance.en_jeu)
@@ -436,6 +444,16 @@ class PageSon(tk.Frame):
             self._tout_montrer()
 
     def aller(self, ecran):
+        if ecran == PARTAGE:
+            self._montrer_le_partage()
+            return
+        if self.en_partage:
+            self.en_partage = False
+            self.partage.liberer()
+            self.partage.pack_forget()
+            self.moteur.pack(side="bottom", fill="x", padx=self.px(28))
+            self.zone.pack(fill="both", expand=True, padx=(self.px(28), self.px(18)))
+            self._tout_montrer()
         if ecran != self.ecran:
             self._arreter_l_ecoute()
             self.ecran = ecran
@@ -446,18 +464,43 @@ class PageSon(tk.Frame):
             self._regarder_le_moteur()
             self._tout_montrer()
 
+    def _montrer_le_partage(self):
+        if self.en_partage:
+            return
+        self._arreter_l_ecoute()
+        if not self.partage:
+            from page_partage import PagePartage
+
+            self.partage = PagePartage(self)
+        self.en_partage = True
+        for x in (self.moteur, self.zone, self.autre):
+            x.pack_forget()
+        self.partage.pack(fill="both", expand=True)
+        self._colorer_les_ecrans()
+        self.partage.montrer()
+
+    def partage_change(self):
+        if self.en_partage and self.visible:
+            self.partage.dire_l_etat()
+
+    def _colorer_les_ecrans(self):
+        ici = PARTAGE if self.en_partage else self.ecran
+        for ecran, bouton in self.ecrans.items():
+            if bouton.principal != (ecran == ici):
+                bouton.principal = ecran == ici
+                bouton._peindre()
+
     def _replier(self):
         for x in (self.appareils, self.modeles, self.nom):
             x.pack_forget()
 
     def _tout_montrer(self):
+        if self.en_partage:
+            return
         px, r, a, micro = self.px, self.reglage, self.appareil, self.ecran == MICRO
         rien = "Aucun micro branché" if micro else "Aucun casque branché"
         self.champ.dire("Ton micro" if micro else "Ton casque", f"{a.nom} · {lier(r.nom)}" if a else rien, "doux")
-        for ecran, bouton in self.ecrans.items():
-            if bouton.principal != (ecran == self.ecran):
-                bouton.principal = ecran == self.ecran
-                bouton._peindre()
+        self._colorer_les_ecrans()
         if len(self.presents[self.ecran]) > 1:
             self.autre.configure(text="Ce n'est pas le bon micro ?" if micro else "Ce n'est pas le bon casque ?")
             self.autre.pack(anchor="e", pady=(px(8), 0))

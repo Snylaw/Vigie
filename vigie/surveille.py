@@ -39,6 +39,7 @@ PREMIERE_MAJ_S, REFAIRE_MAJ_S, PRETE_MAJ_S, EN_JEU_MAJ_S = 5, 120, 3600, 30
 RELANCE_S = 3  # délai entre deux essais
 DISQUES_S, REFAIRE_DISQUES_S = 180, 12 * 3600  # santé des disques : une fois le PC démarré, puis de temps en temps
 PRESENT_S, ABSENT_S = 60, 20  # une bulle importante attend que quelqu'un touche au PC ; délai entre deux coups d'œil
+DETOURS = "detours.json"  # detours.FICHIER, sans charger ce module pour rien
 PATIENCE = 90  # coups d'œil : une demi-heure de plein écran, puis tant pis. Un PC qui ne sert qu'aux films ne la verrait jamais
 CALME_S, CALME_DERRIERE_S = 10, 3  # temps sans toucher au PC avant de la relancer : Vigie devant ; ouverte derrière autre chose
 COCHE, VIDE = "\u2611", "\u2610"
@@ -168,6 +169,9 @@ class Fenetre(tk.Tk):
         if self.plateau.raccourci:
             self.bouton_lag.configure(text=f"Ça bugue maintenant ({plateau.RACCOURCI})")
         self.surveillance.demarrer()
+        self.partage, self.averti = None, []  # le son à deux volumes, chargé la première fois qu'il sert
+        if (dossier / DETOURS).exists():  # une appli attend encore qu'on lui rende sa sortie
+            self.ouvrir_partage()
         self.protocol("WM_DELETE_WINDOW", self.cacher)
         self.after(200, self._relever)
         self.after(1500, self._diagnostiquer)
@@ -632,7 +636,7 @@ class Fenetre(tk.Tk):
         s = self.surveillance
         if s.en_test.is_set() or s.detecteur.incident or self.droits.en_cours or self.droits.visible == EN_ATTENTE:
             return True
-        if any(getattr(x, "occupee", False) for x in self.ecrans.values()):
+        if any(getattr(x, "occupee", False) for x in self.ecrans.values()) or (self.partage and self.partage.en_cours):
             return True
         return self.state() != "withdrawn" and _sans_toucher_s() < (CALME_S if self._devant() else CALME_DERRIERE_S)
 
@@ -862,9 +866,30 @@ class Fenetre(tk.Tk):
         self.plateau.retirer()
         self.withdraw()
         self._liberer()
+        if self.partage:
+            self.partage.fermer()
         self.surveillance.arreter()
         self.droits.fermer()
         self.destroy()
+
+    def ouvrir_partage(self):
+        if not self.partage:
+            from partage import Partage
+
+            self.partage = Partage(self.dossier, lambda: self.surveillance.sorties.put(("partage",)))
+        return self.partage
+
+    def _peut_quitter(self):
+        """Fermée pendant son partage, une appli rejouerait sans que personne l'entende : le dire, une fois."""
+        if not self.partage:
+            return True
+        self.partage.arreter()
+        avant, self.averti = self.averti, self.partage.en_attente
+        if self.averti == avant or not self.averti:
+            return True
+        noms = " et ".join(self.averti)
+        self._montrer_bulle(f"Rouvre {noms} avant de quitter Vigie", f"Fermer {noms} pendant son partage l'a laissé sur une sortie que tu n'écoutes pas : la prochaine fois, tu n'aurais aucun son. Un instant d'ouverture suffit, et Vigie remet tout à sa place.\n\nSinon, quitte quand même, et redémarre le PC avant d'y revenir.", self.ouvrir, 30)
+        return False
 
     def _ouvrir_apercu(self):
         if self.apercu or not self.derniere:
@@ -900,9 +925,11 @@ class Fenetre(tk.Tk):
 
     def _suivre_plateau(self, quoi):
         """Renvoie False quand l'outil vient de se fermer."""
-        if quoi == "quitter":
+        if quoi == "ceder" or (quoi == "quitter" and self._peut_quitter()):
             self.quitter()
             return False
+        if quoi == "quitter":
+            return True
         {"ouvrir": self.ouvrir, "survol": self._ouvrir_apercu, "menu": self._fermer_apercu, "lag": self._signaler_lag, "maj": self._relancer}[quoi]()
         return True
 
@@ -950,6 +977,9 @@ class Fenetre(tk.Tk):
                 elif genre == "son":
                     if self.ecran == "son":
                         self.ecran_affiche.jeu_change(*reste)
+                elif genre == "partage":
+                    if self.ecran == "son":
+                        self.ecran_affiche.partage_change()
                 elif genre == "maj":
                     self._suivre_maj(*reste)
                 elif genre == "maj prête":

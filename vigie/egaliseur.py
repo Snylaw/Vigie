@@ -286,6 +286,7 @@ class Choix:
         appareils = x.get("appareils")
         appareils = appareils if isinstance(appareils, dict) else {}
         self.appareils = {e: a for e in (CASQUE, MICRO) if isinstance(a := appareils.get(e), str) and _GUID.fullmatch(a)}  # ceux que Vigie règle
+        self.partage = self._partage(x.get("partage"))  # [appli, volume pour soi, volume pour les autres] du dernier partage, ou None
 
     @staticmethod
     def _un(code, ecran):
@@ -294,10 +295,15 @@ class Choix:
         except Refus:
             return None
 
+    @staticmethod
+    def _partage(x):
+        bon = isinstance(x, list) and len(x) == 3 and isinstance(x[0], str) and all(type(v) in (int, float) and 0 <= v <= 1 for v in x[1:])
+        return x if bon else None
+
     def garder(self):
         x = {place: coder(ecran, getattr(self, place)) for place, (ecran, _) in PLACES.items()} | {
             "miens": [coder(e, r) for e in (CASQUE, MICRO) for r in self.miens[e]],
-            "auto": self.auto, "modele": self.modele, "corriger": self.corriger, "appareils": self.appareils,
+            "auto": self.auto, "modele": self.modele, "corriger": self.corriger, "appareils": self.appareils, "partage": self.partage,
         }  # fmt: skip
         neuf = self.chemin.with_suffix(".tmp")
         neuf.write_text(json.dumps(x, ensure_ascii=False, indent=1), "utf-8")
