@@ -124,6 +124,12 @@ def _propriete(coffre, cle):
         _ole.PropVariantClear(v)
 
 
+def idents():
+    """Les identifiants des sorties branchées, sans rien lire d'autre."""
+    liste = _enumerateur().donner(3, 0, 1)
+    return [_ident(liste.donner(4, i)) for i in range(liste.donner(3, genre=ctypes.c_uint32))]
+
+
 def sorties():
     """Celles qui sont branchées."""
     liste, trouvees = _enumerateur().donner(3, 0, 1), []
@@ -153,6 +159,11 @@ def a_part(ident):
     return activer(appareil(ident), _REGLAGE).donner(19, genre=ctypes.c_uint32)
 
 
+def volume(ident):
+    """Celui que montre Windows, de 0 à 1."""
+    return activer(appareil(ident), _REGLAGE).donner(9, genre=ctypes.c_float)
+
+
 def coupee(ident):
     return bool(activer(appareil(ident), _REGLAGE).donner(15, genre=ctypes.c_int))
 
@@ -178,6 +189,11 @@ class Seance:
         x = self.objet.sous(_VOLUME)
         x(3, ctypes.c_float(v), None)
         x(5, 0, None)  # et pas coupée
+
+    @property
+    def muette(self):
+        """Coupée dans le mélangeur, ou à zéro."""
+        return bool(self.objet.sous(_VOLUME).donner(6, genre=ctypes.c_int)) or self.volume < 0.001
 
     @property
     def crete(self):

@@ -14,15 +14,18 @@ class TestLecture(unittest.TestCase):
         def lire():
             wasapi.ouvrir_com()
             sorties = wasapi.sorties()
-            lu.append((sorties, wasapi.par_defaut(), [(wasapi.branchee(s.ident), wasapi.coupee(s.ident), wasapi.a_part(s.ident)) for s in sorties], [x for s in sorties for x in wasapi.seances(s.ident)]))
+            seances = [x for s in sorties for x in wasapi.seances(s.ident)]
+            self.assertEqual(wasapi.idents(), [s.ident for s in sorties])
+            lu.append((sorties, wasapi.par_defaut(), [(wasapi.branchee(s.ident), wasapi.coupee(s.ident), wasapi.a_part(s.ident)) for s in sorties], seances, [wasapi.volume(s.ident) for s in sorties], [x.muette for x in seances]))
 
         fil = threading.Thread(target=lire)
         fil.start()
         fil.join(20)
-        (sorties, defaut, etats, seances), noms = lu[0], [s.nom for s in lu[0][0]]
+        (sorties, defaut, etats, seances, volumes, muettes), noms = lu[0], [s.nom for s in lu[0][0]]
         self.assertIn(defaut, [None, *(s.ident for s in sorties)])
         self.assertEqual(etats, [(True, s.coupee, s.a_part) for s in sorties])
         self.assertTrue(all(noms) and all(s.canaux >= 1 for s in sorties))
+        self.assertTrue(all(0 <= x <= 1 for x in volumes) and set(muettes) <= {True, False})
         self.assertTrue(all(x.numero and x.etat in (wasapi.ARRETEE, wasapi.ACTIVE) for x in seances))
 
     def test_appareil_inconnu(self):

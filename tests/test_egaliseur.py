@@ -151,9 +151,10 @@ class TestChoix(unittest.TestCase):
 
     def test_dernier_partage(self):
         self.assertIsNone(self.c.partage)
-        self.c.partage = [r"c:\jeux\essai.exe", 0.4, 1]
-        self.assertEqual(self.relu().partage, self.c.partage)
-        for x in ("", {}, ["a", 1], [1, 1, 1], ["a", 1, 2], ["a", True, 1], ["a", "1", 1]):
+        for x in ([True, 0.4, 1, None], [False, 1.0, 0.0, "{0.0.0}.{x}"]):
+            self.c.partage = x
+            self.assertEqual(self.relu().partage, x)
+        for x in ("", {}, [True, 1, 1], ["a", 0.4, 1], [1, 1, 1, None], [True, 1, 2, None], [True, True, 1, None], [True, "1", 1, None], [True, 1, 1, 5]):
             (self.dossier / e.FICHIER).write_text(json.dumps({"partage": x}), "utf-8")
             self.assertIsNone(Choix(self.dossier).partage, x)
 

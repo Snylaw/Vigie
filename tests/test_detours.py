@@ -107,8 +107,6 @@ class TestDetours(unittest.TestCase):
         d.rendre_les_autres(self.a)
         self.assertEqual((list(d.applis), self.a.sorties[JEU]), ([JEU], LIBRE))
         self.a.muets.clear()
-        d.rendre_les_autres(self.a, JEU)
-        self.assertEqual(self.a.sorties[JEU], LIBRE)  # celle du partage en cours
         d.rendre_les_autres(self.a)
         self.assertEqual((d.applis, self.a.sorties[JEU]), ({}, None))
 

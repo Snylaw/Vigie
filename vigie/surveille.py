@@ -90,6 +90,19 @@ def trafic(m):
     return f"↓ {nombre(m.recu)}   ↑ {nombre(m.envoye)}"
 
 
+def _separe(dossier):
+    """(volume pour soi, volume pour les autres, sortie choisie) si les partages Discord doivent avoir deux volumes, sinon None."""
+    try:
+        if b'"partage": [' not in (dossier / "son.json").read_bytes():
+            return None  # jamais servi : rien à charger
+    except OSError:
+        return None
+    from egaliseur import Choix
+
+    x = Choix(dossier).partage
+    return x[1:] if x and x[0] else None
+
+
 class _Saisie(ctypes.Structure):
     _fields_ = [("taille", ctypes.c_uint), ("heure", ctypes.c_uint)]
 
@@ -170,8 +183,11 @@ class Fenetre(tk.Tk):
             self.bouton_lag.configure(text=f"Ça bugue maintenant ({plateau.RACCOURCI})")
         self.surveillance.demarrer()
         self.partage, self.averti = None, []  # le son à deux volumes, chargé la première fois qu'il sert
-        if (dossier / DETOURS).exists():  # une appli attend encore qu'on lui rende sa sortie
+        separe = _separe(dossier)
+        if separe or (dossier / DETOURS).exists():  # activé une fois pour toutes ; ou une appli attend encore qu'on lui rende sa sortie
             self.ouvrir_partage()
+        if separe:
+            self.partage.activer(*separe)
         self.protocol("WM_DELETE_WINDOW", self.cacher)
         self.after(200, self._relever)
         self.after(1500, self._diagnostiquer)
@@ -880,15 +896,16 @@ class Fenetre(tk.Tk):
         return self.partage
 
     def _peut_quitter(self):
-        """Fermée pendant son partage, une appli rejouerait sans que personne l'entende : le dire, une fois."""
+        """Fermée pendant un partage, une appli rejouerait sans que personne l'entende : le dire, une fois."""
         if not self.partage:
             return True
-        self.partage.arreter()
+        self.partage.fermer()
         avant, self.averti = self.averti, self.partage.en_attente
         if self.averti == avant or not self.averti:
             return True
+        self.partage.demarrer()  # pour lui rendre sa sortie dès qu'elle s'ouvre
         noms = " et ".join(self.averti)
-        self._montrer_bulle(f"Rouvre {noms} avant de quitter Vigie", f"Fermer {noms} pendant son partage l'a laissé sur une sortie que tu n'écoutes pas : la prochaine fois, tu n'aurais aucun son. Un instant d'ouverture suffit, et Vigie remet tout à sa place.\n\nSinon, quitte quand même, et redémarre le PC avant d'y revenir.", self.ouvrir, 30)
+        self._montrer_bulle(f"Rouvre {noms} avant de quitter Vigie", f"Fermer {noms} pendant ton partage l'a laissé sur une sortie que tu n'écoutes pas : la prochaine fois, tu n'aurais aucun son. Un instant d'ouverture suffit, et Vigie remet tout à sa place.\n\nSinon, quitte quand même, et redémarre le PC avant d'y revenir.", self.ouvrir, 30)
         return False
 
     def _ouvrir_apercu(self):

@@ -286,7 +286,7 @@ class Choix:
         appareils = x.get("appareils")
         appareils = appareils if isinstance(appareils, dict) else {}
         self.appareils = {e: a for e in (CASQUE, MICRO) if isinstance(a := appareils.get(e), str) and _GUID.fullmatch(a)}  # ceux que Vigie règle
-        self.partage = self._partage(x.get("partage"))  # [appli, volume pour soi, volume pour les autres] du dernier partage, ou None
+        self.partage = self._partage(x.get("partage"))  # [actif, volume pour soi, volume pour les autres, sortie choisie ou None] des partages Discord, ou None
 
     @staticmethod
     def _un(code, ecran):
@@ -297,7 +297,7 @@ class Choix:
 
     @staticmethod
     def _partage(x):
-        bon = isinstance(x, list) and len(x) == 3 and isinstance(x[0], str) and all(type(v) in (int, float) and 0 <= v <= 1 for v in x[1:])
+        bon = isinstance(x, list) and len(x) == 4 and type(x[0]) is bool and all(type(v) in (int, float) and 0 <= v <= 1 for v in x[1:3]) and isinstance(x[3], str | None)
         return x if bon else None
 
     def garder(self):

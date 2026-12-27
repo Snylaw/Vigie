@@ -1,33 +1,41 @@
-"""Le son d'une appli à deux volumes : un pour toi, un pour ceux qui regardent ton partage. Un programme à part, le temps du partage.
+"""Le son du PC à deux volumes : un pour toi, un pour ceux qui regardent ton partage. Un programme à part, le temps du partage.
 
 Discord prend le son d'une appli après son volume dans le mélangeur de Windows : la baisser pour soi la baisse pour tout le monde.
-Ici, elle joue sur une sortie que personne n'écoute, au volume des autres ; ce programme l'y entend et la rejoue dans le casque
-au volume de l'utilisateur, avec une quinzaine de millisecondes de retard. Mesuré le 27/12/2026 : ce qu'il rejoue est marqué
-pour ne pas repartir dans le partage, donc aucun écho.
+Ici, tout ce qui joue dans le casque, sauf Discord, joue à la place sur une sortie que personne n'écoute, au volume des autres ; ce
+programme l'y entend et le rejoue dans le casque au volume de l'utilisateur, avec une quinzaine de millisecondes de retard.
+Pas besoin de savoir quelle appli est partagée : celles qui ne le sont pas s'entendent comme avant.
 
-    renvoi.py <dossier> <chemin de l'appli> <sortie libre> <volume pour soi> <volume pour les autres>
+    renvoi.py <dossier> <sortie libre> <volume pour soi> <volume pour les autres>
 
 Reçoit « toi 0.4 », « autres 1 » ou « fin » ; quand Vigie se ferme, même par accident, il entend la fin aussi. Répond son état à
-chaque changement : un des mots d'ETATS.
+chaque changement : un des mots d'ETATS, suivi du chemin de l'appli pour « relance ». Se ferme tout seul à la fin du partage.
 """
 
 import ctypes
 import gc
 import os
+import re
 import sys
 import threading
 import time
 from array import array
 
+import direct
 import wasapi
 from detours import Detours
 
-MARCHE, SILENCE, FERMEE, RELANCE, SANS_CASQUE, PANNE = ETATS = "marche", "silence", "fermee", "relance", "sans_casque", "panne"
+MARCHE, SILENCE, RELANCE, SANS_CASQUE, PANNE = ETATS = "marche", "silence", "relance", "sans_casque", "panne"
+
+# Discord ne se partage pas lui-même, les mélangeurs font déjà ce travail à leur façon, et un fond d'écran n'est pas un partage.
+_ECARTEES = re.compile(r"\\windows\\|\\(vesktop|mixline\w*|voicemeeter\w*|steelseriessonar|wavelink\w*|equalizerapo|wallpaper(32|64)|webwallpaper\w*)[^\\]*\.exe$")
 
 RYTHME_S = 0.3
 MUETTE = 0.001  # le volume des autres à 0 % : inaudible pour eux, et il en reste assez pour toi
 ESSAIS = 5  # pannes de suite avant de rendre le son et d'abandonner
-OUBLI_S = 600  # une appli fermée depuis plus longtemps : le partage est fini
+DIRECT_S = 1  # le partage dure-t-il encore ?
+FIN_S = 3  # Discord s'interrompt une fraction de seconde quand on change ce qu'on partage
+OUBLI_S = 60  # sans aucun son, rien ne prouve que le partage est fini
+NOTIFICATION_S = 0.8  # un son plus court qu'une notification reste où il est
 AILLEURS_S = 3  # une appli qui joue encore sur son ancienne sortie après ça a besoin d'être relancée
 
 _CLIENT, _PRISE, _RENDU, _CADENCE = (
@@ -72,11 +80,14 @@ class Dosage:
 
 
 class Moteur(threading.Thread):
-    """Entend tout ce qui joue sur `prise` et le rejoue sur `cible`."""
+    """Entend tout ce qui joue sur `prise` et le rejoue sur `cible`.
 
-    def __init__(self, prise, cible):
+    `cachee` : ce qu'il rejoue est absent de tout enregistrement du PC. Il le faut quand l'écran entier est partagé, sinon ceux
+    qui regardent entendraient tout en double. Le reste du temps, ShadowPlay ou OBS doivent garder le son du jeu."""
+
+    def __init__(self, prise, cible, cachee=False):
         super().__init__(daemon=True)
-        self.prise, self.cible, self.dosage = prise, cible, Dosage()
+        self.prise, self.cible, self.cachee, self.dosage = prise, cible, cachee, Dosage()
         self.pret, self.fin = threading.Event(), threading.Event()
         self.rate = None  # le code de la panne, s'il s'est arrêté tout seul
 
@@ -99,7 +110,7 @@ class Moteur(threading.Thread):
     def _renvoyer(self, reveil):
         entree = _flux(self.prise, _ECOUTE | _PREVIENT, 20)
         entree(13, ctypes.c_void_p(reveil))
-        sortie = _flux(self.cible, _HORS_PARTAGE | _AJUSTABLE | _SANS_TRACE, 60)
+        sortie = _flux(self.cible, (_HORS_PARTAGE if self.cachee else 0) | _AJUSTABLE | _SANS_TRACE, 60)
         paquets, rendu, cadence = entree.donner(14, _PRISE), sortie.donner(14, _RENDU), sortie.donner(14, _CADENCE)
         taille = sortie.donner(4, genre=ctypes.c_uint32)
         son, place, nombre, genre = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_uint32(), ctypes.c_uint32()
@@ -148,14 +159,17 @@ class Moteur(threading.Thread):
 
 
 class Renvoi:
-    """Un partage, du début à la fin : la sortie de l'appli, ses deux volumes, et tout remis en place."""
+    """Un partage, du début à la fin : tout ce qui joue dans le casque passe par la sortie libre, à deux volumes, puis revient à sa place."""
 
-    def __init__(self, dossier, chemin, libre, toi, autres):
-        self.chemin, self.libre, self.toi, self.autres = chemin.lower(), libre, float(toi), float(autres)
+    def __init__(self, dossier, libre, toi, autres):
+        self.libre, self.toi, self.autres = libre, float(toi), float(autres)
         self.detours, self.aiguillage, self.moteur = Detours(dossier), wasapi.Aiguillage(), None
         self.reveil, self.fini = threading.Event(), False
-        self.volume_avant = None  # celui de l'appli sur la sortie libre, avant qu'on y touche
-        self.pannes, self.essai, self.vue, self.ailleurs = 0, 0.0, time.monotonic(), None
+        self.genre, self.vu, self.prochain = None, time.monotonic(), 0.0  # ce qui est partagé ; vu quand ; à revoir quand
+        self.actives = set()  # les applis qui jouent sur la sortie libre
+        self.volumes, self.avant = {}, {}  # {appli: son volume à elle dans le casque}, {appli: celui qu'elle avait sur la sortie libre}
+        self.jouent, self.ailleurs = {}, {}  # {appli: depuis quand elle joue dans le casque}, la même chose malgré son détour
+        self.pannes, self.essai = 0, 0.0
 
     def recevoir(self, ligne):
         mot, _, valeur = ligne.strip().partition(" ")
@@ -166,25 +180,27 @@ class Renvoi:
         self.reveil.set()
 
     def tourner(self, dire):
-        """Jusqu'à la fin ; `dire(état)` à chaque changement."""
+        """Jusqu'à la fin du partage ; `dire(état)` à chaque changement."""
         dernier = None
         try:
             while not self.fini:
                 self.reveil.clear()
                 etat = self.tour()
-                if etat != dernier:
+                if etat != dernier and etat:
                     dire(etat)
                     dernier = etat
-                if etat == PANNE or (etat == FERMEE and time.monotonic() - self.vue > OUBLI_S):
+                if etat in (None, PANNE):
                     break
                 self.reveil.wait(RYTHME_S)
         finally:
             self.arreter()
 
     def tour(self):
+        """Un des mots d'ETATS ; None quand le partage est fini."""
         self.detours.regarder()
-        self.detours.rendre_les_autres(self.aiguillage, self.chemin)
-        cible = self._cible()
+        if not self._en_direct():
+            return None
+        cible = wasapi.par_defaut()
         if cible in (None, self.libre):  # plus de casque ; ou Windows est passé tout seul sur la sortie libre, et c'est elle qu'on écoute
             self._eteindre()
             self.detours.rouvrir()
@@ -192,27 +208,53 @@ class Renvoi:
         if not self._allumer(cible):
             return PANNE if self.pannes >= ESSAIS else SILENCE
         self._taire()
-        self.detours.detourner(self.aiguillage, self.chemin, self.libre)
-        seances = self._seances(self.libre)
-        self._doser(seances)
-        if self.chemin not in self.detours.connus.values():
-            return FERMEE
-        self.vue = time.monotonic()
-        if any(x.etat == wasapi.ACTIVE for x in seances):
-            self.ailleurs = None
-            return MARCHE
-        if not self._joue_ailleurs():
-            self.ailleurs = None
-            return SILENCE
-        self.ailleurs = self.ailleurs or time.monotonic()
-        return RELANCE if time.monotonic() - self.ailleurs > AILLEURS_S else SILENCE
+        maintenant, casque = time.monotonic(), self._seances(cible)
+        jouent = {x for x, seances in casque.items() if any(s.etat == wasapi.ACTIVE for s in seances)}
+        self.jouent = {x: self.jouent.get(x, maintenant) for x in jouent}
+        for chemin, depuis in self.jouent.items():
+            if maintenant - depuis >= NOTIFICATION_S or chemin in self.detours.applis:
+                self._detourner(chemin, casque[chemin])
+        libre = {x: y for x, y in self._seances(self.libre).items() if x in self.detours.applis}
+        self.actives = {x for x, seances in libre.items() if any(s.etat == wasapi.ACTIVE for s in seances)}
+        self._doser(libre)
+        self.ailleurs = {x: self.ailleurs.get(x, maintenant) for x in jouent - self.actives if x in self.detours.applis}
+        for chemin, depuis in self.ailleurs.items():
+            if maintenant - depuis > AILLEURS_S:
+                return f"{RELANCE} {chemin}"
+        return MARCHE if self.actives else SILENCE
 
-    def _cible(self):
-        avant = self.detours.applis.get(self.chemin, (None, None))[1]
-        return avant if avant and wasapi.branchee(avant) else wasapi.par_defaut()
+    def _en_direct(self):
+        """Le partage dure-t-il encore ? Dans le doute, quand rien ne joue, il est laissé un moment."""
+        maintenant = time.monotonic()
+        if maintenant >= self.prochain:
+            self.prochain = maintenant + DIRECT_S
+            genre = direct.en_direct(self.libre, self.detours.connus)
+            if genre:
+                self.vu = maintenant
+                self.genre = direct.ECRAN if direct.ECRAN in (genre, self.genre) else genre  # une fois l'écran entier vu, il le reste : chaque changement coupe le son un instant
+        return maintenant - self.vu <= (FIN_S if self.actives else OUBLI_S)
+
+    def _seances(self, ident):
+        """{appli: ses séances} sur cette sortie, sans celles qu'on ne touche jamais."""
+        trouvees = {}
+        for x in wasapi.seances(ident):
+            chemin = self.detours.connus.get(x.numero)
+            if chemin and chemin != sys.executable.lower() and not direct.est_discord(chemin) and not _ECARTEES.search(chemin):
+                trouvees.setdefault(chemin, []).append(x)
+        return trouvees
+
+    def _detourner(self, chemin, seances):
+        try:
+            if all(x.muette for x in seances):
+                return  # coupée exprès : elle se remettrait à jouer
+            self.volumes.setdefault(chemin, max(x.volume for x in seances if not x.muette))
+        except wasapi.Rate:
+            return  # fermée à l'instant
+        self.detours.detourner(self.aiguillage, chemin, self.libre)
 
     def _allumer(self, cible):
-        if self.moteur and self.moteur.cible == cible and self.moteur.is_alive():
+        cachee = self.genre == direct.ECRAN
+        if self.moteur and (self.moteur.cible, self.moteur.cachee) == (cible, cachee) and self.moteur.is_alive():
             if self.pannes and time.monotonic() - self.essai > 5:
                 self.pannes = 0
             return True
@@ -222,7 +264,7 @@ class Renvoi:
         if self.pannes and time.monotonic() - self.essai < 1:
             return False
         self.essai = time.monotonic()
-        self.moteur = Moteur(self.libre, cible)
+        self.moteur = Moteur(self.libre, cible, cachee)
         self.moteur.start()
         self.moteur.pret.wait(3)
         return self.moteur.is_alive()
@@ -240,39 +282,41 @@ class Renvoi:
         except wasapi.Rate:
             pass
 
-    def _seances(self, ident):
-        return [x for x in wasapi.seances(ident) if self.detours.connus.get(x.numero) == self.chemin]
-
-    def _joue_ailleurs(self):
-        return any(x.etat == wasapi.ACTIVE for s in wasapi.sorties() if s.ident != self.libre for x in self._seances(s.ident))
-
-    def _doser(self, seances):
-        dosage, voulu = self.moteur.dosage, max(self.autres, MUETTE) if seances else 1.0
+    def _doser(self, libre):
+        """Pour les autres, la plus forte de celles qui jouent est à leur volume, et les suivantes gardent leur écart avec elle.
+        Pour toi, chacune est au sien, multiplié par « toi »."""
+        dosage, autres = self.moteur.dosage, max(self.autres, MUETTE)
+        repere = max((self.volumes.get(x, 1.0) for x in self.actives or libre), default=1.0)
         try:
-            reste = wasapi.attenuation(self.libre)
-            volumes = [x.volume for x in seances]
-            if any(abs(v - voulu) > 0.0005 for v in volumes):
-                dosage.gain = min(dosage.gain, self.toi / (max(voulu, *volumes) * reste))  # jamais trop fort pendant le changement
+            juste = self.toi * repere / (autres * wasapi.attenuation(self.libre))
+            changent = []
+            for chemin, seances in libre.items():
+                voulu = max(autres * min(1.0, self.volumes.get(chemin, 1.0) / repere), MUETTE)
+                volumes = [x.volume for x in seances]
+                self.avant.setdefault(chemin, max(volumes))
+                if any(abs(v - voulu) > 0.0005 for v in volumes):
+                    dosage.gain = min(dosage.gain, juste * voulu / max(voulu, *volumes))  # jamais trop fort pendant le changement
+                    changent += [(x, voulu) for x in seances]
+            if changent:
                 time.sleep(0.02)
-                if self.volume_avant is None:
-                    self.volume_avant = max(volumes)
-                for x in seances:
+                for x, voulu in changent:
                     x.volume = voulu
                 time.sleep(0.03)
         except wasapi.Rate:
             return  # fermée ou débranchée à l'instant
-        dosage.gain, dosage.plafond = self.toi / (voulu * reste), self.toi
+        dosage.gain, dosage.plafond = juste, min(1.0, self.toi * repere * max(1, len(self.actives)))
 
     def arreter(self):
         """Tout comme avant."""
         self.detours.regarder()
-        if self.chemin in self.detours.applis and self.detours.rendre(self.aiguillage, self.chemin):
-            time.sleep(0.4)  # le temps que son son change de sortie
-        for x in self._seances(self.libre) if self.volume_avant is not None else ():
-            try:
-                x.volume = self.volume_avant
-            except wasapi.Rate:
-                pass
+        if [x for x in list(self.detours.applis) if self.detours.rendre(self.aiguillage, x)]:
+            time.sleep(0.4)  # le temps que leur son change de sortie
+        for chemin, seances in self._seances(self.libre).items():
+            for x in seances if chemin in self.avant else ():
+                try:
+                    x.volume = self.avant[chemin]
+                except wasapi.Rate:
+                    pass
         self._eteindre()
         self.detours.rouvrir()
 
@@ -292,7 +336,7 @@ def _ecouter(renvoi):
 
 def _dire(etat):
     try:
-        os.write(1, f"{etat}\n".encode())
+        os.write(1, f"{etat}\n".encode("utf-8", "replace"))
     except OSError:
         pass  # Vigie n'est plus là : la fin arrive par l'autre tuyau
 

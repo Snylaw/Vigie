@@ -122,9 +122,9 @@ class Detours:
         self.noter()
         return True
 
-    def rendre_les_autres(self, aiguillage, sauf=None):
+    def rendre_les_autres(self, aiguillage):
         """À celles qui se sont rouvertes."""
-        for chemin in [x for x in self.applis if x != sauf]:
+        for chemin in list(self.applis):
             self.rendre(aiguillage, chemin)
 
     def couper(self, ident):

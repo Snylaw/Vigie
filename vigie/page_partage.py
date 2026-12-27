@@ -1,4 +1,4 @@
-"""Écran Son, « Partage Discord » : le son d'une appli à un volume pour toi, à un autre pour ceux qui regardent ton partage."""
+"""Écran Son, « Partage Discord » : un volume pour toi, un autre pour ceux qui regardent, dès que tu partages quelque chose."""
 
 import threading
 import tkinter as tk
@@ -7,10 +7,9 @@ import partage
 from dessin import FOND, Bouton, Flot, LeLien, lier
 from page_son import Glissiere
 
-RELIRE_MS, SUIVRE_MS, GARDER_MS = 3000, 80, 500  # les applis ouvertes ; ce qu'un fil prépare ; après le dernier geste
-APPLIS_MAX = 8
-UN_INSTANT = "Un instant…"
-SEPARER, REMETTRE = "Séparer le son", "Remettre comme avant"
+RELIRE_MS, SUIVRE_MS, GARDER_MS = 1000, 80, 500  # les sorties et le volume de Windows ; ce qu'un fil prépare ; après le dernier geste
+ACTIVER, COUPER = "Activer", "Désactiver"
+PAR_DEFAUT = "S'il ne suit toujours pas, remets sa sortie audio sur « par défaut » dans ses options."
 
 
 class PagePartage(tk.Frame):
@@ -18,35 +17,31 @@ class PagePartage(tk.Frame):
         super().__init__(page, bg=FOND)
         self.page, self.app, self.px = page, page.app, page.px
         app, px = page.app, page.px
-        self.applis, self.libres, self.sept = None, [], False  # None : pas encore lues ; `sept` : le casque est en 5.1 ou en 7.1
-        self.chemin = self.libre = None
+        self.vue = None  # partage.Vue ; None : pas encore lue
+        self.libre, self.voulue = None, None  # la sortie empruntée ; celle que l'utilisateur a choisie, s'il l'a fait
         self.toi, self.autres = 100, 100
-        self.visible, self.travail, self.lecture, self.minuteurs = False, False, None, {}
+        self.visible, self.lecture, self.minuteurs = False, None, {}
 
         z = tk.Frame(self, bg=FOND)
         z.pack(fill="both", expand=True, padx=px(28))
-        app.texte(z, "Ce que tu partages sur Discord", 10, couleur="doux").pack(fill="x", pady=(0, px(8)))
-        self.choix = Flot(z, px, self._choisir)
-        self.choix.pack(fill="x")
-        self.rien = app.texte(z, "", 10)
-        self.rien.pack(fill="x")
-
         self.volumes = tk.Frame(z, bg=FOND)
-        self.volumes.pack(fill="x", pady=(px(8), 0))
-        self.glissieres, self.dits = {}, {}
-        for rang, (qui, titre, detail) in enumerate((("toi", "Toi", "ce que tu entends"), ("autres", "Les autres", "ce que tes potes entendent"))):
+        self.volumes.pack(fill="x")
+        self.glissieres, self.dits, self.details = {}, {}, {}
+        for rang, (qui, titre) in enumerate((("toi", "Toi"), ("autres", "Les autres"))):
             noms = tk.Frame(self.volumes, bg=FOND)
             noms.grid(row=rang, column=0, sticky="w", pady=px(8), padx=(0, px(18)))
             app.texte(noms, titre, 13, True).pack(anchor="w")
-            app.texte(noms, detail, 9, couleur="doux").pack(anchor="w")
-            self.glissieres[qui] = Glissiere(self.volumes, px, lambda v, qui=qui: self._regler(qui, v), bas=0, haut=100, longueur=420, pas=5)
+            self.details[qui] = app.texte(noms, "", 9, couleur="doux")
+            self.details[qui].pack(anchor="w")
+            self.glissieres[qui] = Glissiere(self.volumes, px, lambda v, qui=qui: self._regler(qui, v), bas=0, haut=100, longueur=340, pas=5)
             self.glissieres[qui].grid(row=rang, column=1, sticky="w")
             self.dits[qui] = app.grand(self.volumes, "", 17)
             self.dits[qui].grid(row=rang, column=2, sticky="w", padx=(px(12), 0))
+        self.volumes.columnconfigure(0, minsize=px(220))  # le volume de Windows change de largeur : les curseurs, non
 
         ligne = tk.Frame(z, bg=FOND)
         ligne.pack(fill="x", pady=(px(18), 0))
-        self.bouton = Bouton(ligne, px, SEPARER, self._basculer, principal=True)
+        self.bouton = Bouton(ligne, px, ACTIVER, self._basculer, principal=True)
         self.bouton.pack(side="left")
         self.phrase = app.texte(ligne, "", 10)
         self.phrase.pack(side="left", fill="x", expand=True, padx=(px(16), 0))
@@ -58,7 +53,7 @@ class PagePartage(tk.Frame):
         self.sorties = Flot(z, px, self._prendre)
         self.savoir = app.texte(z, "", 9, couleur="doux")
         self.savoir.pack(fill="x", pady=(px(10), px(16)))
-        for x in (self.rien, self.phrase, self.savoir):
+        for x in (self.phrase, self.savoir):
             x.bind("<Configure>", lambda e: e.widget.configure(wraplength=e.width))
 
     # ------------------------------------------------------------ ce qui se montre
@@ -67,18 +62,10 @@ class PagePartage(tk.Frame):
     def partage(self):
         return self.app.ouvrir_partage()
 
-    @property
-    def appli(self):
-        return next((a for a in self.applis or () if a.chemin.lower() == self.chemin), None)
-
-    @property
-    def nom(self):
-        return self.appli.nom if self.appli else partage.nommer(self.chemin) if self.chemin else ""
-
     def montrer(self):
+        if not self.visible and (dernier := self.page.choix.partage):
+            self.toi, self.autres, self.voulue = round(100 * dernier[1]), round(100 * dernier[2]), dernier[3]
         self.visible = True
-        if self.chemin is None and (dernier := self.page.choix.partage):
-            self.chemin, self.toi, self.autres = dernier[0], round(100 * dernier[1]), round(100 * dernier[2])
         self.dire_l_etat()
         self._lire()
 
@@ -97,150 +84,117 @@ class PagePartage(tk.Frame):
         self.minuteurs[quoi] = self.after(delai, action)
 
     def _lire(self):
-        """Les applis et les sorties, dans un fil à part : Windows peut être lent à répondre."""
+        """Dans un fil à part : Windows peut être lent à répondre."""
         if not self.lecture:
             lu = []
             self.lecture = threading.Thread(target=lambda: lu.append(partage.regarder()), daemon=True), lu
             self.lecture[0].start()
-        self._dans(SUIVRE_MS, "lire", self._lues)
+        self._dans(SUIVRE_MS, "lire", self._lue)
 
-    def _lues(self):
+    def _lue(self):
         fil, lu = self.lecture
         if fil.is_alive():
-            self._dans(SUIVRE_MS, "lire", self._lues)
+            self._dans(SUIVRE_MS, "lire", self._lue)
             return
         self.lecture = None
-        self.applis, libres, self.sept = lu[0] if lu else ([], [], False)
-        if not self.partage.en_cours:  # pendant un partage, la sortie empruntée ne paraît plus libre
-            self.libres = libres
-            if not any(s.ident == self.libre for s in libres):
-                self.libre = libres[0].ident if libres else None
-        if self.chemin is None and self.applis and self.applis[0].jeu:
-            self._viser(self.applis[0])
+        if lu:
+            if self.partage.en_cours and self.vue:  # la sortie empruntée ne paraît plus libre
+                lu[0] = lu[0]._replace(libres=self.vue.libres)
+            self.vue = lu[0]
+            libres = [s.ident for s in self.vue.libres]
+            self.libre = self.voulue if self.voulue in libres else libres[0] if libres else None
         self.dire_l_etat()
         self._dans(RELIRE_MS, "lire", self._lire)
 
     def dire_l_etat(self):
-        p, nom = self.partage, self.nom
-        proposees = [(a.nom, a.chemin.lower() == self.chemin, a.chemin.lower()) for a in (self.applis or ())[:APPLIS_MAX]]
-        if self.chemin and not any(x[1] for x in proposees):
-            proposees.insert(0, (nom, True, self.chemin))
-        self.choix.montrer(proposees)
-        self.rien.configure(text="" if proposees else UN_INSTANT if self.applis is None else lier("Aucune appli ne joue de son. Lance ton jeu : il apparaîtra ici."))
+        p, vue = self.partage, self.vue
         for qui in ("toi", "autres"):
             self.glissieres[qui].montrer(getattr(self, qui))
             self.dits[qui].configure(text=f"{getattr(self, qui)} %")
-        titre, couleur, phrase = self._phrase(p, nom)
-        self.page.champ.dire("Ton partage", f"{nom} · toi {self.toi} %, les autres {self.autres} %" if p.en_cours else "Un volume pour toi, un autre pour ceux qui regardent", "doux")
+        volume = "" if not vue or vue.volume is None else f" ({round(100 * vue.volume)} %)"
+        self.details["toi"].configure(text=f"100 % = ton volume Windows{volume}")
+        self.details["autres"].configure(text="100 % = le son en entier")
+        self.page.champ.dire("Ton partage", "Un volume pour toi, un autre pour ceux qui regardent", "doux")
+        titre, couleur, phrase = self._phrase(p)
         self.phrase.configure(text=lier(f"{titre} {phrase}".strip()), fg=self.app.c[couleur])
-        possible = bool(p.en_cours or (self.chemin and self.libre))
-        self.bouton.principal = not p.en_cours
-        self.bouton.activer(possible and not self.travail, UN_INSTANT if self.travail else REMETTRE if p.en_cours else SEPARER)
+        self.bouton.principal = not p.actif
+        self.bouton.activer(bool(p.actif or self.libre), COUPER if p.actif else ACTIVER)
         self._dire_la_sortie(p)
         self.savoir.configure(text=lier(self._bon_a_savoir()))
 
-    def _phrase(self, p, nom):
+    def _phrase(self, p):
         """(ce qui se passe, sa couleur, quoi faire)."""
-        if self.travail:
-            return "", "doux", ""
         if p.en_cours:
             return {
-                "marche": (f"C'est séparé : tu entends {nom} à {self.toi} %, tes potes à {self.autres} %.", "ok", ""),
-                "silence": (f"C'est prêt : {nom} ne joue rien pour l'instant.", "doux", ""),
-                "fermee": (f"{nom} est fermé.", "doux", "Relance-le, tes deux volumes reviendront tout seuls."),
-                "relance": (f"{nom} joue encore à l'ancien endroit.", "alerte", "Ferme-le et relance-le une fois. S'il ne suit toujours pas, remets sa sortie audio sur « par défaut » dans ses options."),
+                "marche": (f"Tu partages : tu entends à {self.toi} %, tes potes à {self.autres} %.", "ok", ""),
+                "silence": ("Tu partages, mais rien ne joue de son pour l'instant.", "doux", ""),
+                "relance": (f"{partage.nom_lisible(p.appli)} n'a pas suivi.", "alerte", f"Si c'est ce que tu partages, ferme-le et relance-le une fois. {PAR_DEFAUT}"),
                 "sans_casque": ("Je ne trouve plus ton casque.", "alerte", "Ça reprendra dès qu'il sera rebranché."),
-            }.get(p.etat, ("", "doux", UN_INSTANT))
-        if p.etat == "panne":
-            return "Ça n'a pas marché : le son est remis comme avant.", "panne", "Un autre logiciel réserve peut-être ton casque pour lui seul."
+            }.get(p.etat, ("Un instant…", "doux", ""))
+        if p.actif and p.etat == partage.PANNE:
+            return "Ça n'a pas marché : le son est remis comme avant.", "panne", "Un autre logiciel réserve peut-être ton casque pour lui seul. Vigie réessaiera à ton prochain partage."
         if attendent := p.en_attente:
             return f"Quand tu rouvriras {' et '.join(attendent)}, son volume redeviendra normal.", "doux", "Garde Vigie ouverte jusque-là, même fenêtre fermée."
-        if self.applis is not None and not self.libre:
+        if self.vue and not self.libre:
             return "Il manque une deuxième sortie audio que tu n'écoutes pas.", "alerte", ""
-        return "", "doux", ""
+        if p.actif:
+            return "C'est prêt.", "ok", f"Partage {'ton jeu ou ton écran' if not self.vue or self.vue.applis else 'ton écran entier'} sur Discord : ça se mettra en route tout seul."
+        return "Active-le une fois : ensuite, ça se met en route tout seul à chaque partage sur Discord.", "doux", ""
 
     def _dire_la_sortie(self, p):
-        nom = next((s.nom for s in self.libres if s.ident == self.libre), "")
-        self.par.configure(text=f"Le jeu {'passe' if p.en_cours else 'passera'} par « {nom} », que tu n'écoutes pas." if nom else "")
-        if len(self.libres) > 1 and not p.en_cours:
+        libres = self.vue.libres if self.vue else []
+        nom = next((s.nom for s in libres if s.ident == self.libre), "")
+        self.par.configure(text=f"Le son partagé {'passe' if p.en_cours else 'passera'} par « {nom} », que tu n'écoutes pas." if nom else "")
+        if len(libres) > 1 and not p.en_cours:
             self.autre.pack(side="left", padx=(self.px(10), 0))
         else:
             self.autre.pack_forget()
             self.sorties.pack_forget()
 
     def _bon_a_savoir(self):
-        if self.applis is not None and not self.libre and not self.partage.en_cours:
+        if not self.vue:
+            return ""
+        if not self.libre and not self.partage.en_cours:
             return "Une prise optique ou le son d'un écran suffit, même sans rien de branché derrière : ce PC n'en a pas de libre.\n\nSans elle, tu peux déjà t'en approcher : laisse le jeu à 100 % dans le mélangeur de Windows, baisse le volume de ton casque, puis remonte tes potes dans Discord avec un clic droit sur leur nom."
-        casque = "Ton casque est en 7.1 : sans cette séparation, Discord n'envoie à tes potes qu'un cinquième du son du jeu. " if self.sept else ""
-        return f"{casque}Pendant ce temps, tu entends le jeu en stéréo, avec 2 centièmes de seconde de retard. Le reste du PC ne change pas, Discord non plus."
+        casque = "Ton casque est en 7.1 : sans Vigie, Discord n'envoie à tes potes qu'un cinquième du son. " if self.vue.sept else ""
+        applis = "" if self.vue.applis else "\n\nSur ce Windows, Vigie ne voit que les partages de l'écran entier."
+        return f"{casque}Le temps d'un partage, tu entends tes jeux et tes applis en stéréo, avec 2 centièmes de seconde de retard. Discord ne change pas.\n\nSi tu partages l'écran entier, tes enregistrements (ShadowPlay, OBS…) peuvent perdre le son du jeu pendant ce temps.{applis}"
 
-    # ------------------------------------------------------------ choisir et régler
-
-    def _viser(self, a):
-        """Elle garde son volume du moment, et les autres l'entendent en entier."""
-        self.chemin, self.toi, self.autres = a.chemin.lower(), round(100 * a.volume), 100
-
-    def _choisir(self, chemin):
-        if chemin == self.chemin or self.travail:
-            return
-        dernier = self.page.choix.partage
-        if dernier and dernier[0] == chemin:
-            self.chemin, self.toi, self.autres = chemin, round(100 * dernier[1]), round(100 * dernier[2])
-        elif a := next((a for a in self.applis or () if a.chemin.lower() == chemin), None):
-            self._viser(a)
-        if self.partage.en_cours:
-            self._commencer()
-        self.dire_l_etat()
+    # ------------------------------------------------------------ régler
 
     def _regler(self, qui, valeur):
         setattr(self, qui, valeur)
-        if self.partage.en_cours:
-            self.partage.regler(self.toi / 100, self.autres / 100)
+        self.partage.regler(self.toi / 100, self.autres / 100)
         self._dans(GARDER_MS, "garder", self._garder)
         self.dire_l_etat()
 
     def _garder(self):
         self.minuteurs.pop("garder", None)
-        if self.chemin:
-            self.page.choix.partage = [self.chemin, self.toi / 100, self.autres / 100]
-            self.page.choix.garder()
+        self.page.choix.partage = [self.partage.actif, self.toi / 100, self.autres / 100, self.voulue]
+        self.page.choix.garder()
+
+    def _basculer(self):
+        if self.partage.actif:
+            self.partage.couper()
+        else:
+            self._activer()
+        self._garder()
+        self.dire_l_etat()
+
+    def _activer(self):
+        self.partage.activer(self.toi / 100, self.autres / 100, self.voulue)
 
     def _montrer_les_sorties(self):
         if self.sorties.winfo_manager():
             self.sorties.pack_forget()
             return
-        self.sorties.montrer([(s.nom, s.ident == self.libre, s.ident) for s in self.libres])
+        self.sorties.montrer([(s.nom, s.ident == self.libre, s.ident) for s in self.vue.libres])
         self.sorties.pack(fill="x", pady=(self.px(8), 0), after=self.passe)
 
     def _prendre(self, ident):
-        self.libre = ident
+        self.libre = self.voulue = ident
         self.sorties.pack_forget()
-        self.dire_l_etat()
-
-    # ------------------------------------------------------------ séparer et remettre
-
-    def _basculer(self):
-        if self.partage.en_cours:
-            self._faire(self.partage.arreter)
-        else:
-            self._commencer()
-
-    def _commencer(self):
+        if self.partage.actif:
+            self._activer()
         self._garder()
-        appli = next((a.chemin for a in self.applis or () if a.chemin.lower() == self.chemin), self.chemin)
-        self._faire(lambda: self.partage.commencer(appli, self.libre, self.toi / 100, self.autres / 100))
-
-    def _faire(self, action):
-        """Une demi-seconde de travail : pas dans le fil de la fenêtre, elle se figerait."""
-        self.travail = True
-        fil = threading.Thread(target=action, daemon=True)
-        fil.start()
-        self._attendre(fil)
-        self.dire_l_etat()
-
-    def _attendre(self, fil):
-        if fil.is_alive():
-            self.after(SUIVRE_MS, lambda: self._attendre(fil))
-            return
-        self.travail = False
         self.dire_l_etat()
