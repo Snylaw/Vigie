@@ -1,0 +1,16 @@
+# Fabriqué par fabriquer.py
+build/
+dist/
+__pycache__/
+*.pyc
+
+# Données de ce PC : mesures, réglages et sauvegardes de jeux
+journaux/
+maj/
+*.log
+
+# Clés et secrets
+*.key
+*.pem
+*.pfx
+.env*

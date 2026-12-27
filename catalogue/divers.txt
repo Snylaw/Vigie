@@ -1,0 +1,35 @@
+# Le reste de ce qui s'achète, par sorte : inutile de choisir un modèle précis.
+# Relevé le 2026-12-26 sur idealo.fr et comparateur-gamer.fr : le prix neuf le plus bas chez un marchand sérieux, arrondi.
+# genre ; pour quoi ; nom affiché ; prix neuf le moins cher sérieux, en euros
+# carte : la prise du processeur et la mémoire qu'elle porte
+carte ; AM4 DDR4 ; Carte mère B550 ; 88
+carte ; AM5 DDR5 ; Carte mère B850 ; 120
+carte ; LGA1700 DDR4 ; Carte mère B760 DDR4 ; 85
+carte ; LGA1700 DDR5 ; Carte mère B760 DDR5 ; 86
+carte ; LGA1851 DDR5 ; Carte mère B860 ; 105
+# memoire : sorte et Go en tout, en deux barrettes ; « portable » : les petites barrettes
+memoire ; DDR4 16 ; 16 Go de DDR4-3200 ; 130
+memoire ; DDR4 32 ; 32 Go de DDR4-3600 ; 260
+memoire ; DDR4 64 ; 64 Go de DDR4-3600 ; 640
+memoire ; DDR5 16 ; 16 Go de DDR5-6000 ; 280
+memoire ; DDR5 32 ; 32 Go de DDR5-6000 ; 550
+memoire ; DDR5 64 ; 64 Go de DDR5-6000 ; 1100
+memoire ; DDR4 16 portable ; 16 Go de DDR4-3200, format portable ; 120
+memoire ; DDR4 32 portable ; 32 Go de DDR4-3200, format portable ; 269
+memoire ; DDR5 16 portable ; 16 Go de DDR5-5600, format portable ; 279
+memoire ; DDR5 32 portable ; 32 Go de DDR5-5600, format portable ; 594
+# alimentation : watts
+alimentation ; 650 ; Alimentation de 650 W ; 55
+alimentation ; 750 ; Alimentation de 750 W ; 65
+alimentation ; 850 ; Alimentation de 850 W ; 78
+alimentation ; 1000 ; Alimentation de 1000 W ; 95
+# ventirad : watts du processeur qu'il refroidit bien
+ventirad ; 90 ; Ventirad simple tour ; 27
+ventirad ; 180 ; Grand ventirad double tour ; 45
+ventirad ; 260 ; Watercooling 360 mm ; 82
+# disque : sorte et Go
+disque ; NVMe 1000 ; SSD NVMe 1 To ; 145
+disque ; NVMe 2000 ; SSD NVMe 2 To ; 275
+disque ; NVMe 4000 ; SSD NVMe 4 To ; 520
+disque ; SATA 1000 ; SSD SATA 1 To ; 119
+disque ; SATA 2000 ; SSD SATA 2 To ; 240
