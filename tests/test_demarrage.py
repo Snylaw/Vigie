@@ -92,7 +92,7 @@ class TestProgrammeAPart(unittest.TestCase):
         enfant = f"import demarrage, time; demarrage.finir_avec_la_fenetre(lambda: {ranger}); print('la', flush=True); time.sleep(20)"
         parent = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {enfant!r}]); time.sleep(1)"
         debut = time.monotonic()
-        r = subprocess.run([sys.executable, "-c", parent], capture_output=True, text=True, timeout=30)  # attend aussi l'enfant, qui tient la sortie
+        r = subprocess.run([sys.executable, "-c", parent], capture_output=True, text=True, timeout=30, cwd=Path(demarrage.__file__).parent)  # attend aussi l'enfant, qui tient la sortie
         return r.stdout.split(), time.monotonic() - debut
 
     def test_s_arrete_avec_la_fenetre(self):

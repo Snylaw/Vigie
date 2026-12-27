@@ -1,0 +1,34 @@
+"""Lance les tests : python outils/tester.py
+
+    python outils/tester.py test_maj test_garde.TestLecture : seulement ceux-là
+
+Sans rien préciser, tous les tests passent, en plusieurs programmes à la fois. Ne pas les réunir en un seul :
+trop de fenêtres tkinter et de fils s'y croisent, et Python s'arrête net à la fin.
+"""
+
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+TESTS = RACINE / "tests"
+LONGS = ["test_demarrage"], ["test_bande"], ["test_page_liste", "test_page_optimiser"], ["test_page_config", "test_atelier"]
+
+
+def lancer():
+    """Lance tous les tests, les plus longs à part ; renvoie les programmes en cours."""
+    autres = [x.stem for x in sorted(TESTS.glob("test_*.py")) if not any(x.stem in groupe for groupe in LONGS)]
+    return [subprocess.Popen([sys.executable, os.path.abspath(__file__), *groupe], cwd=RACINE) for groupe in (autres, *LONGS)]
+
+
+def main(noms):
+    if not noms:
+        sys.exit(any([t.wait() for t in lancer()]))
+    sys.path[:0] = [str(TESTS), str(RACINE / "vigie")]  # signer et fabriquer sont à côté de ce fichier
+    unittest.main(module=None, argv=["tester.py", *noms])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

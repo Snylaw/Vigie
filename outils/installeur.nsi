@@ -1,5 +1,5 @@
 ; Installateur par utilisateur : aucun droit administrateur demandé.
-; Fabriqué par fabriquer.py, qui passe VERSION, SOURCE et SORTIE.
+; Fabriqué par outils/fabriquer.py, qui passe VERSION, SOURCE et SORTIE.
 Unicode true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
@@ -23,8 +23,8 @@ VIAddVersionKey "FileDescription" "Installation de ${NOM}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Usage personnel"
 
-!define MUI_ICON "icone.ico"
-!define MUI_UNICON "icone.ico"
+!define MUI_ICON "..\ressources\icone.ico"
+!define MUI_UNICON "..\ressources\icone.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Lancer ${NOM}"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Choisis où installer Vigie, puis clique sur Installer.$\r$\n$\r$\nSi elle est déjà sur ce PC, son dossier actuel est proposé. Choisis-en un autre pour la déplacer : tes mesures sont gardées."

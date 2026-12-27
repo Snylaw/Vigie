@@ -2,7 +2,7 @@
 
 L'outil tourne soit depuis ses sources, soit en version installée (« gelée » par PyInstaller).
 
-En ligne de commande : python demarrage.py activer | desactiver | menu
+En ligne de commande : python vigie/demarrage.py activer | desactiver | menu
 """
 
 import ctypes
@@ -13,12 +13,13 @@ import threading
 from pathlib import Path
 
 INSTALLE = getattr(sys, "frozen", False)
-RESSOURCES = Path(sys._MEIPASS) if INSTALLE else Path(__file__).resolve().parent
-PROGRAMME = Path(sys.executable) if INSTALLE else RESSOURCES / "surveille.pyw"
+_SOURCES = Path(__file__).resolve().parent.parent  # le dossier du projet ; ne sert pas à la version installée
+RESSOURCES = Path(sys._MEIPASS) if INSTALLE else _SOURCES / "ressources"
+PROGRAMME = Path(sys.executable) if INSTALLE else _SOURCES / "surveille.pyw"
 ICONE = RESSOURCES / "icone.ico"
 # Sert aux essais : un autre profil a ses propres journaux, raccourcis et icône.
 PROFIL = os.environ.get("SURVEILLE_PROFIL", "")
-JOURNAUX = (Path(os.environ["LOCALAPPDATA"]) / f"Vigie{PROFIL}" if INSTALLE else RESSOURCES) / "journaux"
+JOURNAUX = (Path(os.environ["LOCALAPPDATA"]) / f"Vigie{PROFIL}" if INSTALLE else _SOURCES) / "journaux"
 MENU = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
 DOSSIER = MENU / "Startup"
 # La fenêtre et le raccourci du menu portent le même nom interne : sans lui, la
