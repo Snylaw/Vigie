@@ -16,7 +16,7 @@ CHANGE = (
 )
 RESTE = (
     ("\ue72e", "Cette fenêtre n'a aucun droit de plus", "Seule une petite partie de Vigie les a. Elle est rangée là où les autres programmes ne peuvent pas la modifier, et ne tourne que quand elle sert."),
-    ("\uea18", "Windows garde le dernier mot", "Couper ses mises à jour, ou un programme qui se lance pour tous les comptes du PC : il te demandera toujours ton accord."),
+    ("\uea18", "Windows garde le dernier mot", "Installer un logiciel, couper les mises à jour de Windows ou un programme qui se lance pour tous les comptes du PC : il te demandera toujours ton accord."),
     ("\ue7a7", "Tu peux revenir en arrière", "Un bouton le retire ici, quand tu veux. Désinstaller Vigie le retire aussi."),
 )
 OU = "Pour les curieux : cette partie est dans le dossier « Program Files\\Vigie », et le Planificateur de tâches de Windows la lance quand Vigie en a besoin."
