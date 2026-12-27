@@ -1,5 +1,3 @@
-import importlib.machinery
-import importlib.util
 import queue
 import sys
 import tkinter as tk
@@ -7,9 +5,8 @@ import types
 import unittest
 from unittest import mock
 
-_lecteur = importlib.machinery.SourceFileLoader("surveille", "surveille.pyw")
-surveille = importlib.util.module_from_spec(importlib.util.spec_from_loader("surveille", _lecteur))
-_lecteur.exec_module(surveille)
+import surveille
+
 F = surveille.Fenetre
 NEUVE = {"version": "9.0.0", "notes": ["a"]}
 

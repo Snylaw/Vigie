@@ -2,7 +2,7 @@
 
 Sans elle, plus aucune mise à jour ne sera acceptée par les Vigie déjà installées : en garder une copie ailleurs.
 
-    python signer.py : crée la clé si elle n'existe pas, et affiche sa partie publique (CLE dans maj.py)
+    python outils/signer.py : crée la clé si elle n'existe pas, et affiche sa partie publique (CLE dans maj.py)
 """
 
 import ctypes

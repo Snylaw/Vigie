@@ -1,4 +1,4 @@
-"""python -m unittest"""
+"""python outils/tester.py test_moteur"""
 
 import ctypes
 import queue

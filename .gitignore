@@ -1,12 +1,12 @@
-# Fabriqué par fabriquer.py
-build/
-dist/
+# Fabriqué par outils/fabriquer.py
+/build/
+/dist/
 __pycache__/
 *.pyc
 
 # Données de ce PC : mesures, réglages et sauvegardes de jeux
-journaux/
-maj/
+/journaux/
+/maj/
 *.log
 
 # Clés et secrets

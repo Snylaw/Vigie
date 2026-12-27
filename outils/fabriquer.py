@@ -1,6 +1,6 @@
-"""Fabrique l'installateur : python fabriquer.py
+"""Fabrique l'installateur : python outils/fabriquer.py
 
-    python fabriquer.py --publier "Une nouveauté" "Une autre" : le signe et le met en ligne ; les Vigie installées le téléchargent dans la journée.
+    python outils/fabriquer.py --publier "Une nouveauté" "Une autre" : le signe et le met en ligne ; les Vigie installées le téléchargent dans la journée.
 
 Ne jamais supprimer une ancienne version de GitHub : ses fichiers peuvent encore servir aux suivantes.
 
@@ -17,12 +17,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-import maj
-import signer
-from maj import VERSION
+ICI = Path(__file__).resolve().parent
+RACINE = ICI.parent
+sys.path.insert(0, str(RACINE / "vigie"))
+
+import maj  # noqa: E402
+import signer  # noqa: E402
+import tester  # noqa: E402
+from maj import VERSION  # noqa: E402
 
 NOM = "Vigie"
-ICI = Path(__file__).resolve().parent
 # Sans numéro de version : le programme reste ainsi identique d'une version à l'autre, et n'est pas retéléchargé.
 FICHE = f"""VSVersionInfo(
   ffi=FixedFileInfo(),
@@ -47,35 +51,28 @@ def nsis():
 
 
 def preparer_source(dossier):
-    """Copie les modules de Vigie, sans les tests ni les outils de publication ; renvoie leurs noms."""
+    """Copie et compile les modules de Vigie ; renvoie leurs noms."""
     shutil.rmtree(dossier, ignore_errors=True)
     dossier.mkdir(parents=True)
-    fichiers = [x for x in ICI.glob("*.py") if not x.name.startswith("test_") and x.stem not in ("fabriquer", "signer")]
-    for x in [*fichiers, ICI / "surveille.pyw"]:
-        copie = dossier / f"{x.stem}.py"
+    fichiers = sorted((RACINE / "vigie").glob("*.py"))
+    for x in fichiers:
+        copie = dossier / x.name
         shutil.copyfile(x, copie)
         # Ni date ni chemin du PC dedans : même code, même fichier.
         py_compile.compile(copie, dossier / f"{x.stem}.pyc", dfile=copie.name, doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
     (dossier / "lanceur.py").write_text("import surveille\n\nsurveille.main()\n", "utf-8")
-    return sorted([x.stem for x in fichiers] + ["surveille"])
-
-
-def tester():
-    """Lance tous les tests, les plus longs à part ; renvoie les programmes en cours."""
-    longs = ["test_demarrage"], ["test_bande"], ["test_page_liste", "test_page_optimiser"], ["test_page_config", "test_atelier"]
-    autres = [x.stem for x in sorted(ICI.glob("test_*.py")) if not any(x.stem in groupe for groupe in longs)]
-    return [subprocess.Popen([sys.executable, "-m", "unittest", *groupe]) for groupe in (autres, *longs)]
+    return [x.stem for x in fichiers]
 
 
 def main():
-    os.chdir(ICI)
-    tests = tester()  # pendant la fabrication, pour gagner du temps
-    travail = ICI / "build"
+    os.chdir(RACINE)
+    tests = tester.lancer()  # pendant la fabrication, pour gagner du temps
+    travail = RACINE / "build"
     travail.mkdir(exist_ok=True)
     fiche = travail / "version.txt"
     fiche.write_text(FICHE, "utf-8")
     modules = preparer_source(travail / "source")
-    valeurs = {"SOURCE": str(travail / "source"), "MODULES": modules, "FICHIERS": [str(ICI / x) for x in ("icone.ico", "icone-panne.ico", "pieces.xz")], "NOM": NOM, "FICHE": str(fiche)}
+    valeurs = {"SOURCE": str(travail / "source"), "MODULES": modules, "FICHIERS": [str(RACINE / "ressources" / x) for x in ("icone.ico", "icone-panne.ico", "pieces.xz")], "NOM": NOM, "FICHE": str(fiche)}
     recette = travail / f"{NOM}.spec"
     recette.write_text("".join(f"{k} = {v!r}\n" for k, v in valeurs.items()) + RECETTE, "utf-8")
     subprocess.run(
@@ -85,10 +82,10 @@ def main():
     )
     if any([t.wait() for t in tests]):
         sys.exit("Des tests échouent : installateur non fabriqué.")
-    sortie = ICI / "dist" / f"{NOM}-{VERSION}-installation.exe"
+    sortie = RACINE / "dist" / f"{NOM}-{VERSION}-installation.exe"
     sortie.parent.mkdir(exist_ok=True)
     source = travail / "sortie" / NOM
-    subprocess.run([nsis(), "/V2", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}", f"/DSOURCE={source}", f"/DSORTIE={sortie}", "installeur.nsi"], check=True)
+    subprocess.run([nsis(), "/V2", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}", f"/DSOURCE={source}", f"/DSORTIE={sortie}", ICI / "installeur.nsi"], check=True)
     print(f"{sortie}  ({sortie.stat().st_size / 1e6:.1f} Mo)")
     return sortie
 
@@ -122,7 +119,7 @@ def deposer(installateur, precedente, notes, dossier):
     """Écrit dans `dossier` tout ce qu'une version met en ligne ; renvoie les fichiers."""
     shutil.rmtree(dossier, ignore_errors=True)
     dossier.mkdir(parents=True)
-    liste, morceaux = lister(ICI / "build/sortie" / NOM, precedente, VERSION)
+    liste, morceaux = lister(RACINE / "build/sortie" / NOM, precedente, VERSION)
     annonce = signer.annoncer(installateur, VERSION, notes, signer.COFFRE.read_bytes(), liste)
     if not maj.conforme(installateur, maj.lire_annonce(annonce)):
         sys.exit("Signature refusée : CLE, dans maj.py, ne correspond pas à la clé privée.")
@@ -135,7 +132,7 @@ def deposer(installateur, precedente, notes, dossier):
 
 def publier(installateur, notes, precedente):
     depot, etiquette = maj.PAGE.removeprefix("https://github.com/"), f"v{VERSION}"
-    fichiers = deposer(installateur, precedente, notes, ICI / "build/en-ligne")
+    fichiers = deposer(installateur, precedente, notes, RACINE / "build/en-ligne")
     texte = "\n".join(f"- {x}" for x in notes)
     # En brouillon d'abord : la version ne devient visible qu'une fois tous ses fichiers en ligne.
     subprocess.run(["gh", "release", "create", etiquette, *fichiers, "-R", depot, "--title", f"{NOM} {VERSION}", "--notes", texte, "--draft"], check=True)

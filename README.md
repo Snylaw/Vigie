@@ -15,3 +15,34 @@ Vigie regarde ici toutes les 2 minutes s'il existe une nouvelle version. Elle ne
 ## Tes données
 
 Les mesures restent sur ton PC. Vigie ne les envoie à personne.
+
+## Le code
+
+Vigie est écrite en Python, avec la bibliothèque standard seule. Pour la lancer depuis ses sources, double-clique sur `surveille.pyw`.
+
+| Dossier | Contenu |
+| --- | --- |
+| `vigie/` | Le programme : un fichier par sujet. |
+| `ressources/` | Les icônes et la liste des pièces de l'onglet Config. |
+| `tests/` | Les tests. |
+| `outils/` | La fabrication et la signature de l'installateur, et l'assemblage de la liste des pièces. |
+
+Dans `vigie/`, on s'y retrouve ainsi :
+
+- **La fenêtre :** `surveille`, les écrans `page_*`, `dessin`, `lisse` et `plateau` (l'icône près de l'heure).
+- **La connexion :** `moteur`, `debit`, `diagnostic`, `bande`, `wifi`, `liaisons`, `rythme`, `services`, `programmes`.
+- **Les jeux et les performances :** `performances`, `comparaison`, `photo`, `jeu`, `reglages_jeux`, `optimiser_jeux`, `priorites`.
+- **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
+- **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`.
+- **L'onglet Config :** `atelier`, `composants`, `configurateur`, `pieces`.
+- **Le reste :** `demarrage` (emplacements et raccourcis), `droits` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).
+
+```
+python outils/tester.py                 tous les tests
+python outils/tester.py test_maj        un seul fichier de tests
+python outils/fabriquer.py              l'installateur, dans dist/ (demande PyInstaller et NSIS)
+```
+
+## Licence
+
+Le code est sous [licence MIT](LICENSE). La liste des pièces, `ressources/pieces.xz`, ne l'est pas : elle vient de [BuildCores OpenDB](https://github.com/buildcores/buildcores-open-db) et reste sous [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr), sans usage commercial.

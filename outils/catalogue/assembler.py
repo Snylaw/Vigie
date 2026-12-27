@@ -1,4 +1,4 @@
-"""Assemble pieces.xz, le petit catalogue de l'écran Config : python catalogue/assembler.py <dossier de BuildCores OpenDB> <pieces.xz>
+"""Assemble pieces.xz, le petit catalogue de l'écran Config : python outils/catalogue/assembler.py <dossier de BuildCores OpenDB> <pieces.xz>
 
 Les fiches des pièces viennent de BuildCores OpenDB, une base libre refaite chaque jour ; les puissances et les prix, des
 trois tables de ce dossier, tenues à la main. Cet outil n'est pas livré avec Vigie.
@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
-sys.path.insert(0, str(ICI.parent))
+sys.path.insert(0, str(ICI.parents[1] / "vigie"))
 
 import pieces  # noqa: E402
 
