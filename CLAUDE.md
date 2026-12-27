@@ -32,8 +32,22 @@ Deux personnes travaillent sur Vigie en même temps, chacune avec son Claude : S
 
 ## Fusionner
 
-- L'autre personne relit et approuve la PR. On ne fusionne pas la sienne sans cet accord.
-- Fusionner avec « Squash and merge », puis supprimer la branche.
+Chacun peut fusionner sa propre PR sans attendre l'autre, si tout ceci est vrai juste avant :
+
+1. La branche contient le dernier `main`, et GitHub ne signale aucun conflit.
+2. Tout le diff a été relu.
+3. Tous les tests passent sur le commit exact qui sera fusionné.
+4. L'autre n'a laissé ni commentaire sans réponse, ni demande de changement.
+
+Ensuite, « Squash and merge », puis supprimer la branche. Le numéro du commit testé garantit que rien n'a été ajouté entre-temps :
+
+```
+gh pr merge <numéro> --squash --delete-branch --match-head-commit <commit testé>
+```
+
+- Un seul point manque : ne pas fusionner, et dire lequel.
+- Une PR qui change ces règles attend toujours l'accord de l'autre.
+- On ne fusionne pas la PR de l'autre, sauf si l'autre le demande.
 - En cas de conflit, ne jamais choisir une version en silence : montrer les deux, et décider avec l'autre personne.
 
 ## Interdit
@@ -48,5 +62,6 @@ Seul Snylaw publie, car la clé de signature reste sur son PC. Lui seul change `
 
 ## Pour Claude
 
-- Ne pousser, n'ouvrir une PR et ne fusionner que si la personne avec qui tu travailles le demande.
+- Ne pousser et n'ouvrir une PR que si la personne avec qui tu travailles le demande.
+- Fusionner sans redemander seulement si cette personne a donné son accord pour la fusion automatique de ses PR, et si tous les points de « Fusionner » sont vrais. Lui dire ensuite ce qui a été fusionné.
 - Dire franchement ce qui n'a pas été testé.
