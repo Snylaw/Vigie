@@ -114,6 +114,42 @@ class TestAdministrateur(Base):
         with mock.patch.object(droits, "lancer_en_administrateur", lambda *_: (subprocess.Popen([sys.executable, "-c", ""])._handle.Detach(), "")):
             self.assertEqual(c.en_administrateur([("trim", "0")]), ({("trim", "0")}, droits.ECHEC))
 
+    def test_acces_garde(self):
+        """La copie protégée fait tout ce qu'elle sait faire ; le reste passe par Windows, et seulement le reste."""
+        trim, limite, bios, coupe, depart = ("trim", "0"), ("limite", "60"), ("bios", "oui"), ("correctifs", "4"), ("depart", "Run\tx\tnon")
+        accords = []
+
+        def avec_accord(demandes, _):
+            accords.append(demandes)
+            return set(), ""
+
+        with mock.patch.object(c.acces, "garde", lambda: True), mock.patch.object(c, "_avec_accord", avec_accord), mock.patch.object(c.acces, "demander") as copie:
+            for demandes, code, refusees, demandees in (
+                ([trim, limite], c.RECU, set(), []),
+                ([trim, limite], c.RECU | 0b10, set(), [[limite]]),  # elle est plus ancienne, ou le pilote refuse hors de la séance
+                ([bios], c.RECU | 1, {bios}, []),  # déjà tenté avec tous les droits : Windows ne ferait pas mieux
+                ([trim, coupe], None, set(), [[trim, coupe]]),  # l'un des deux affaiblit le PC : un seul accord, pour les deux
+                ([depart], None, set(), [[depart]]),
+                ([trim], 0, set(), [[trim]]),  # une réponse qui n'en est pas une
+            ):
+                accords.clear()
+                copie.reset_mock()
+                copie.return_value = {"code": code}
+                self.assertEqual((c.en_administrateur(demandes), accords, copie.called), ((refusees, ""), demandees, code is not None), demandes)
+            copie.return_value = None  # elle ne répond pas
+            self.assertEqual((c.en_administrateur([trim]), accords[-1]), ((set(), ""), [trim]))
+
+    def test_ce_que_la_copie_protegee_refuse(self):
+        with mock.patch.object(c, "_commande") as faite:
+            demandes = ["correctifs=4", f"depart={quote('Tache' + chr(9) + chr(92) + 'x' + chr(9) + 'non')}"]
+            self.assertEqual((c.servir(demandes, protegee=True), faite.called), (c.RECU | 0b11, False))
+            self.assertEqual((c.servir(demandes), faite.called), (c.RECU, True))
+
+    def test_ce_qui_est_annonce(self):
+        for garde, un, deux in ((False, c.ACCORD, "Windows te demandera ton accord, puis il faudra redémarrer."), (True, "", "Il faudra redémarrer ensuite.")):
+            with mock.patch.object(c.acces, "garde", lambda: garde):
+                self.assertEqual((c.ensuite(["trim"]), c.ensuite(["cache"]), c.ensuite(["position"])), (un, deux, ""))
+
     def test_au_demarrage(self):
         """Un programme lancé pour tous les comptes : une marque dans le registre, ou une tâche planifiée."""
         ordres = []

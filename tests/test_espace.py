@@ -2,7 +2,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import acces
 from espace import A_VOIR, BIEN, GO, GRAVE, NEUTRE, Disque, conclure, jeux_steam, peser, reunir
 
 MAINTENANT = 1_800_000_000
@@ -72,6 +74,9 @@ class Conclusions(unittest.TestCase):
         self.assertEqual((r.titre, r.lignes[0].etat, r.lignes[0].lien), ("Un disque est à surveiller", GRAVE, "faire:disque\tC"))
         self.assertEqual(self.bilan(abimes={"D"}).titre, "Tu as assez de place")
         self.assertEqual(self.bilan(abimes={"C"}, sante="Warning").lignes[0].bouton, "")  # en mauvais état : le remplacer d'abord
+        for garde, prevenu in ((False, True), (True, False)):  # l'accès complet gardé : Windows ne demande plus rien
+            with mock.patch.object(acces, "garde", lambda: garde):
+                self.assertEqual("demandera ton accord" in self.bilan(abimes={"C"}).lignes[0].detail, prevenu)
 
     def test_sante(self):
         """Ce que le disque dit de lui-même passe avant la place."""

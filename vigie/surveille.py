@@ -14,6 +14,7 @@ from collections import Counter, deque
 from datetime import datetime
 from tkinter import messagebox, ttk
 
+import acces
 import apart
 import demarrage
 import diagnostic
@@ -22,7 +23,7 @@ import maj
 import plateau
 import rythme
 from dessin import COULEURS, FOND, Attente, Bouton, Cadran, Champ, Defilant, Heures, Releves, Telechargement, icone, lettre, lier, melange, ms, police, preparer_polices, releves
-from droits import ABSENT, OUVERT, Droits
+from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Surveillance, etat_memoire, nombre, ouvrir_dossier
 from programmes import INCONNU
@@ -149,7 +150,8 @@ class Fenetre(tk.Tk):
         self.derniere = None  # de quoi remplir l'aperçu dès son ouverture
         self.apercu = self.bulle = None
         self.droits = Droits(demarrage.IDENTITE)
-        self.droits_vus = self.droits.etat
+        self.droits.garde = acces.garde()
+        self.droits_vus = self._etat_des_droits()
         self.accord_demande = False  # celui de compter les images, une fois pour toutes
         self._styles()
         self._construire()
@@ -210,12 +212,12 @@ class Fenetre(tk.Tk):
         tk.Label(menu, text=NOM, font=lettre(18), fg=c["texte"], bg=FOND, bd=0, anchor="w").pack(fill="x", padx=px(22), pady=(px(22), px(20)))
         connexion = tk.Frame(self, bg=c["fond"])
         # Un écran par fonction. Une fonction : pour ne la charger qu'à sa première ouverture.
-        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes}
+        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes, "acces": self._creer_acces}
         self.menu = {}
         for cle, symbole, nom in (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"), ("optimiser", OPTIMISER, "Optimiser"), ("config", CONFIG, "Config"), ("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("pilotes", PILOTES, "Pilotes")):
             self.menu[cle] = self._entree(menu, symbole, nom, lambda cle=cle: self.aller(cle))
             self.menu[cle][0].pack(fill="x")
-        self.acces = self._entree(menu, CADENAS, "Accès limité", self.debloquer)
+        self.acces = self._entree(menu, CADENAS, "Accès limité", lambda: self.aller("acces"))
         self.version = self.texte(menu, f"Version {maj.VERSION}", 9, couleur="doux")
         self.version.pack(side="bottom", fill="x", padx=px(22), pady=(0, px(14)))
         self.acces[0].pack(side="bottom", fill="x", pady=(0, px(2)))
@@ -304,6 +306,11 @@ class Fenetre(tk.Tk):
 
         return PageConfig(self, self)
 
+    def _creer_acces(self):
+        from page_acces import PageAcces
+
+        return PageAcces(self, self)
+
     def _creer_plantages(self):
         from page_liste import PageListe
         from plantages import verifier
@@ -315,7 +322,7 @@ class Fenetre(tk.Tk):
 
         manque = ("Écran bleu", "Vigie ne peut pas lire quel pilote a causé l'écran bleu. Windows réserve ces fichiers à l'administrateur.")
         attente = "C'est en cours, et ça peut prendre 20 minutes. Tu peux continuer à utiliser ton PC : ne l'éteins pas, c'est tout."
-        return PageListe(self, self, lambda: verifier(self.droits.pannes), "Je relis les journaux de Windows.", 300, reparer, attente, manque, boutons=False)
+        return PageListe(self, self, lambda: verifier(self.droits.lire_pannes()), "Je relis les journaux de Windows.", 300, reparer, attente, manque, boutons=False)
 
     def _construire_direct(self, page):
         c, px = self.c, self.px
@@ -436,14 +443,25 @@ class Fenetre(tk.Tk):
 
     @property
     def acces_complet(self):
-        return self.droits.etat == OUVERT
+        return self.droits.visible == OUVERT
+
+    @property
+    def acces_perdu(self):
+        """Ouvert sans être gardé, il ne survivrait pas à une relance."""
+        return self.acces_complet and not self.droits.garde
 
     @property
     def ecran_affiche(self):
         return self.ecrans[self.ecran]
 
     def debloquer(self, toujours=False):
-        """Demande à Windows l'accord pour les mesures réservées à l'administrateur ; `toujours` : et celui de compter les images sans plus rien demander."""
+        """Demande à Windows l'accès complet, une fois pour toutes.
+
+        S'il n'a pas pu le garder : seulement jusqu'à la fermeture de Vigie. `toujours` y ajoute alors l'accord de compter les images sans plus rien demander."""
+        if self.droits.refus != ECHEC and acces.ici():
+            self.droits.autoriser(ctypes.windll.user32.GetParent(self.winfo_id()))
+            self._suivre_droits()
+            return
         if toujours and self.acces_complet:  # déjà ouvert sans lui : ne demander que celui-là
             self.ecrans["performances"].droits_changes(EN_ATTENTE)
             threading.Thread(target=self._demander_accord, daemon=True).start()
@@ -461,7 +479,7 @@ class Fenetre(tk.Tk):
         """`raison` : du refus de Windows, ou ""."""
         if not raison:
             self._retenir_accord()
-        self.ecrans["performances"].droits_changes(raison or self.droits.etat)
+        self.ecrans["performances"].droits_changes(raison or self.droits.visible)
 
     def _retenir_accord(self):
         """Windows a dit oui : a-t-il aussi gardé l'accord de compter les images ? Optimiser permet de le retirer."""
@@ -473,17 +491,31 @@ class Fenetre(tk.Tk):
         retenir("images", "non", self.surveillance.journal)
         self._montrer_bulle("C'est réglé pour de bon", "Vigie compte déjà les images par seconde de tes jeux. Après le prochain redémarrage de ton PC, elle le fera toute seule, sans rien te demander.")
 
+    def _etat_des_droits(self):
+        d = self.droits
+        return d.visible, d.garde, d.en_cours
+
     def _suivre_droits(self):
-        etat = self.droits.etat
-        if etat == self.droits_vus:
+        etat, garde, _ = vus = self._etat_des_droits()
+        if vus == self.droits_vus:
             return
-        self.droits_vus = etat
+        gardait, self.droits_vus = self.droits_vus[1], vus
         self.colorer_menu()
-        if etat == OUVERT and self.accord_demande:
+        if garde and not gardait and self.ecran != "acces":  # cet écran-là le dit déjà
+            self._montrer_bulle("Accès complet : c'est réglé pour de bon", "Vigie le gardera chaque fois que ton PC redémarre, sans rien te redemander. Pour le retirer : le cadenas, en bas à gauche.")
+        if etat == OUVERT and self.accord_demande and not garde:
+            self.accord_demande = False
             self._retenir_accord()
         for page in self.ecrans.values():
             if hasattr(page, "droits_changes"):
                 page.droits_changes(etat)
+
+    def _proposer_acces(self):
+        """À la première ouverture de la fenêtre. Ensuite, le cadenas y mène."""
+        journal = self.surveillance.journal
+        if acces.ici() and not self.droits.garde and "acces" not in journal.reglages():
+            journal.regler("acces", "proposé")
+            self.aller("acces")
 
     # ------------------------------------------------------------ disques
 
@@ -580,10 +612,10 @@ class Fenetre(tk.Tk):
             return
         if self._en_jeu():
             self.after(EN_JEU_MAJ_S * 1000, lambda: self._installer_maj(version, notes))
-        elif self.acces_complet or version == self.maj_refusee:
+        elif self.acces_perdu or version == self.maj_refusee:
             self.telechargement.suivre(f"Vigie {version} est prête", 1)
             self.telechargement.proposer()
-            perte = "Windows te redemandera ton accord pour l'accès complet.\n\n" if self.acces_complet else ""
+            perte = "Windows te redemandera ton accord pour l'accès complet.\n\n" if self.acces_perdu else ""
             self._montrer_bulle(f"Vigie {version} est prête", f"{self._nouveautes(notes)}\n\n{perte}Clique ici, puis sur « Relancer » en bas à gauche.", self.ouvrir, 30)
         elif self._occupee() or not self.telechargement.pleine:
             self.after(RELANCE_S * 1000, lambda: self._installer_maj(version, notes))
@@ -593,7 +625,7 @@ class Fenetre(tk.Tk):
     def _occupee(self):
         """Une relance couperait quelque chose : un test, une action, un incident en cours, ou toi en train de t'en servir."""
         s = self.surveillance
-        if s.en_test.is_set() or s.detecteur.incident or self.droits.etat == EN_ATTENTE:
+        if s.en_test.is_set() or s.detecteur.incident or self.droits.en_cours or self.droits.visible == EN_ATTENTE:
             return True
         if any(getattr(x, "occupee", False) for x in self.ecrans.values()):
             return True
@@ -668,9 +700,10 @@ class Fenetre(tk.Tk):
             # Un problème de connexion ou de disque se voit aussi depuis les autres écrans.
             dessin.configure(fg=c["alerte" if malades.get(nom) else "texte" if actif else "doux"])
         bloc, dessin, titre = self.acces
-        texte = "Accès complet" if self.acces_complet else "En attente…" if self.droits.etat == EN_ATTENTE else "Accès limité"
-        titre.configure(text=texte, fg=c["doux"])
-        dessin.configure(text=CADENAS_OUVERT if self.acces_complet else CADENAS, fg=c["doux"])
+        d, couleur = self.droits, c["texte" if self.ecran == "acces" else "doux"]
+        texte = "Accès complet,\ngardé au redémarrage" if d.garde else "Accès complet" if self.acces_complet else "En attente…" if d.visible == EN_ATTENTE else "Accès limité"
+        titre.configure(text=texte, fg=couleur, justify="left", font=police(10 if d.garde else 11))
+        dessin.configure(text=CADENAS_OUVERT if self.acces_complet else CADENAS, fg=couleur)
 
     def choisir(self, cle):
         self.onglet = cle
@@ -816,6 +849,7 @@ class Fenetre(tk.Tk):
         self.lift()
         self.focus_force()
         self._montrer_mesure()
+        self._proposer_acces()
         if self.ecran in ("config", "disques"):  # l'un s'est vidé quand la fenêtre s'est cachée, l'autre montrerait une vieille santé
             self.ecran_affiche.montrer()
 
@@ -971,6 +1005,7 @@ class Fenetre(tk.Tk):
             self._montrer_mesure(self.apercu)
         visible = self.state() in ("normal", "zoomed")
         self.surveillance.detailler = visible and self.ecran == "performances"
+        self.droits.regarde = visible
         if self.en_panne != bool(incident):
             self.en_panne = bool(incident)
             self.colorer_menu()
@@ -1103,6 +1138,8 @@ def main():
         from corrections import servir
 
         sys.exit(servir(sys.argv[sys.argv.index("--corriger") + 1 :]))
+    if "--autoriser" in sys.argv:  # lancé par acces.autoriser(), avec l'accord de Windows
+        sys.exit(acces.main(sys.argv[-2:]))
     if "--analyser-disques" in sys.argv:  # lancé par espace.verifier()
         from espace import analyser_vers
 
@@ -1127,6 +1164,8 @@ def main():
         if "--desinstaller" in sys.argv:
             demarrage.desactiver()
             demarrage.desactiver(demarrage.MENU)
+            if acces.garde():
+                acces.retirer()
         return
     noyau = ctypes.WinDLL("kernel32", use_last_error=True)
     verrou = noyau.CreateMutexW(None, False, ctypes.c_wchar_p(demarrage.IDENTITE))  # gardé jusqu'à la fin
@@ -1148,6 +1187,8 @@ def main():
         if suite.endswith("|0"):  # rendre le clavier au programme qui l'avait
             fenetre.update()
             ctypes.windll.user32.SetForegroundWindow(devant)
+    else:
+        fenetre._proposer_acces()
     fenetre.mainloop()
 
 

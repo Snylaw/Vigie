@@ -43,6 +43,23 @@ COLLECT(exe, a.binaries, a.datas, name=NOM, upx=False)
 """
 
 
+# La copie protégée (acces.py) n'a pas de fenêtre : inutile d'en charger le code.
+LANCEUR = """import sys
+
+if sys.argv[1:2] == ["--acces"]:
+    import os
+
+    for x in ("APPDATA", "LOCALAPPDATA"):  # lancée par Windows lui-même : elle n'a pas toujours les dossiers d'un utilisateur
+        os.environ.setdefault(x, os.environ["SystemRoot"])
+    import acces
+
+    sys.exit(acces.main(sys.argv[1:]))
+import surveille
+
+surveille.main()
+"""
+
+
 def nsis():
     for chemin in (shutil.which("makensis"), Path(os.environ["LOCALAPPDATA"]) / "tauri/NSIS/makensis.exe", Path("C:/Program Files (x86)/NSIS/makensis.exe")):
         if chemin and Path(chemin).exists():
@@ -60,7 +77,7 @@ def preparer_source(dossier):
         shutil.copyfile(x, copie)
         # Ni date ni chemin du PC dedans : même code, même fichier.
         py_compile.compile(copie, dossier / f"{x.stem}.pyc", dfile=copie.name, doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
-    (dossier / "lanceur.py").write_text("import surveille\n\nsurveille.main()\n", "utf-8")
+    (dossier / "lanceur.py").write_text(LANCEUR, "utf-8")
     return [x.stem for x in fichiers]
 
 

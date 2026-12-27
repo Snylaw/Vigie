@@ -181,11 +181,11 @@ class PagePerformances(tk.Frame):
             self.liste.column(cle, width=px(largeur), anchor="w")
         self.liste.pack(fill="both", expand=True, padx=px(28))
         self.liste.bind("<<TreeviewSelect>>", self._expliquer)
-        self.droits_changes(app.droits.etat)
+        self.droits_changes(app.droits.visible)
 
     def droits_changes(self, etat):
         self.accord, complet = self.app.droits.accord, self.app.acces_complet
-        if self.accord == DONNE or complet and self.accord != ABSENT:
+        if self.app.droits.garde or self.accord == DONNE or complet and self.accord != ABSENT:
             self.bandeau.pack_forget()
             return
         self.bandeau.manque, self.bandeau.nom, _ = ACCORDS[self.accord]
@@ -198,7 +198,7 @@ class PagePerformances(tk.Frame):
         self.app.debloquer(toujours=self.accord == ABSENT)
 
     def montrer(self):
-        self.droits_changes(self.app.droits.etat)  # l'accord a pu être retiré dans Optimiser
+        self.droits_changes(self.app.droits.visible)  # l'accord a pu être retiré dans Optimiser
         self.remplir()
 
     def liberer(self):

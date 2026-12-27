@@ -1,11 +1,13 @@
 import queue
 import sys
+import time
 import tkinter as tk
 import types
 import unittest
 from unittest import mock
 
 import surveille
+from droits import Droits
 
 F = surveille.Fenetre
 NEUVE = {"version": "9.0.0", "notes": ["a"]}
@@ -16,7 +18,7 @@ class TestAnnonce(unittest.TestCase):
 
     def setUp(self):
         self.jeu, self.plus_tard = False, []
-        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), version=mock.Mock(), px=int, ouvrir=None, acces_complet=False)
+        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), version=mock.Mock(), px=int, ouvrir=None, acces_perdu=False)
         f._en_jeu = lambda: self.jeu
         f.after = lambda ms, quoi: self.plus_tard.append((ms // 1000, quoi))
         f._montrer_bulle, f._relancer, f._occupee = mock.Mock(), mock.Mock(), mock.Mock(return_value=False)
@@ -58,35 +60,37 @@ class TestAnnonce(unittest.TestCase):
         self.assertEqual(self.suivant(), surveille.RELANCE_S)
         self.assertTrue(self.f._relancer.called)
 
-    def test_acces_complet_garde(self):
-        self.f.acces_complet = True
+    def test_acces_complet_a_garder(self):
+        self.f.acces_perdu = True
         self.f._maj_prete(NEUVE)
         self.assertEqual((self.f._relancer.called, self.f.telechargement.proposer.called), (False, True))
         self.assertIn("accès complet", self.f._montrer_bulle.call_args.args[1])
 
+    @mock.patch("surveille.acces.ici", lambda: None)
     def test_accord_de_compter_les_images(self):
         """Gardé par Windows : le dire, et retenir de quoi le retirer. Sinon, ne rien promettre."""
         for accord, demande, note, titre in ((surveille.ABSENT, True, False, "seulement pour aujourd'hui"), ("bientôt", True, True, "C'est réglé"), ("bientôt", False, False, None)):
-            f = types.SimpleNamespace(droits=mock.Mock(etat="fermé", accord=accord), droits_vus="fermé", acces_complet=False, ecrans={}, winfo_id=lambda: 0, colorer_menu=mock.Mock(), surveillance=mock.Mock(), _montrer_bulle=mock.Mock())
-            for nom in ("debloquer", "_suivre_droits", "_retenir_accord"):
+            f = types.SimpleNamespace(droits=mock.Mock(visible="fermé", garde=False, en_cours=False, accord=accord), droits_vus=("fermé", False, False), acces_complet=False, ecrans={}, winfo_id=lambda: 0, colorer_menu=mock.Mock(), surveillance=mock.Mock(), _montrer_bulle=mock.Mock())
+            for nom in ("debloquer", "_suivre_droits", "_etat_des_droits", "_retenir_accord"):
                 setattr(f, nom, types.MethodType(getattr(F, nom), f))
             f.debloquer(toujours=demande)
             self.assertEqual(f.droits.demander.call_args.args[1], demande)
             with mock.patch("corrections.retenir") as retenir:
-                for f.droits.etat in (surveille.EN_ATTENTE, "refusé"):
+                for f.droits.visible in (surveille.EN_ATTENTE, "refusé"):
                     f._suivre_droits()
                 self.assertEqual((f._montrer_bulle.called, retenir.called), (False, False))
-                f.droits.etat = surveille.OUVERT
+                f.droits.visible = surveille.OUVERT
                 f._suivre_droits()
                 f._suivre_droits()
             self.assertEqual(retenir.call_args_list, [mock.call("images", "non", f.surveillance.journal)] * note)
             self.assertEqual([titre in x.args[0] for x in f._montrer_bulle.call_args_list], [True] * bool(titre))
 
+    @mock.patch("surveille.acces.ici", lambda: None)
     def test_accord_demande_acces_complet_deja_ouvert(self):
         """Ouvert par le cadenas : ne redemander à Windows que l'accord de compter, sans fermer le reste."""
         for raison, accord, suite, titre in (("", "bientôt", surveille.OUVERT, "C'est réglé"), ("", surveille.ABSENT, surveille.OUVERT, "seulement pour aujourd'hui"), ("refusé", surveille.ABSENT, "refusé", None)):
             page, sorties = mock.Mock(), queue.Queue()
-            f = types.SimpleNamespace(droits=mock.Mock(etat=surveille.OUVERT, accord=accord), acces_complet=True, accord_demande=False, ecrans={"performances": page}, surveillance=mock.Mock(sorties=sorties), _montrer_bulle=mock.Mock(), _suivre_droits=mock.Mock(), winfo_id=lambda: 0)
+            f = types.SimpleNamespace(droits=mock.Mock(visible=surveille.OUVERT, accord=accord), acces_complet=True, accord_demande=False, ecrans={"performances": page}, surveillance=mock.Mock(sorties=sorties), _montrer_bulle=mock.Mock(), _suivre_droits=mock.Mock(), winfo_id=lambda: 0)
             f.plateau, f.after, f.points = mock.Mock(survole=False), mock.Mock(), []
             for nom in ("debloquer", "_demander_accord", "_accord_repondu", "_retenir_accord", "_relever", "_traiter"):
                 setattr(f, nom, types.MethodType(getattr(F, nom), f))
@@ -102,6 +106,57 @@ class TestAnnonce(unittest.TestCase):
             self.assertEqual((f.droits.demander.call_count, retenir.called), (1, titre == "C'est réglé"))
             self.assertEqual(page.droits_changes.call_args, mock.call(suite))
             self.assertEqual([titre in x.args[0] for x in f._montrer_bulle.call_args_list], [True] * bool(titre))
+
+    def fenetre(self, **autres):
+        f = types.SimpleNamespace(**{"droits": Droits("VigieTest"), "accord_demande": False, "ecran": "optimiser", "ecrans": {}, "winfo_id": lambda: 0, "colorer_menu": mock.Mock(), "surveillance": mock.Mock(), "_montrer_bulle": mock.Mock(), "aller": mock.Mock(), **autres})
+        for nom in ("debloquer", "_suivre_droits", "_etat_des_droits", "_proposer_acces"):
+            setattr(f, nom, types.MethodType(getattr(F, nom), f))
+        f.droits_vus = f._etat_des_droits()
+        return f
+
+    def test_acces_garde(self):
+        """Un seul accord de Windows, puis plus rien à demander. S'il n'a pas pu être gardé, le bouton suivant l'ouvre comme avant."""
+        with mock.patch("surveille.acces.ici", lambda: "ici"), mock.patch("surveille.acces.autoriser", side_effect=["", surveille.ECHEC]):
+            for refus, bulles in (("", 1), (surveille.ECHEC, 0)):
+                f = self.fenetre()
+                f.droits.demander = mock.Mock()
+                f.debloquer(toujours=True)
+                while f.droits.en_cours:
+                    time.sleep(0.01)
+                f._suivre_droits()
+                f._suivre_droits()
+                self.assertEqual((f.droits.refus, f.droits.garde, f._montrer_bulle.call_count, f.droits.demander.called), (refus, not refus, bulles, False))
+                if refus:
+                    f.acces_complet = False
+                    f.debloquer()
+                    self.assertTrue(f.droits.demander.called)
+
+    def test_propose_une_seule_fois(self):
+        reglages = {}
+        for ici, garde, va in ((None, False, []), ("ici", True, []), ("ici", False, [mock.call("acces")]), ("ici", False, [])):  # rien à recopier ; déjà donné ; première ouverture ; les suivantes
+            f = self.fenetre()
+            f.droits.garde = garde
+            f.surveillance.journal.reglages.return_value = reglages
+            f.surveillance.journal.regler = reglages.__setitem__
+            with mock.patch("surveille.acces.ici", lambda: ici):
+                f._proposer_acces()
+            self.assertEqual(f.aller.call_args_list, va, (ici, garde))
+        self.assertEqual(reglages, {"acces": "proposé"})
+
+    def test_mise_a_jour_sans_perdre_l_acces(self):
+        for garde, perdu in ((True, False), (False, True)):
+            self.assertEqual(F.acces_perdu.fget(types.SimpleNamespace(acces_complet=True, droits=types.SimpleNamespace(garde=garde))), perdu)
+
+    def test_l_exe_est_aussi_celui_qui_autorise(self):
+        with mock.patch.object(sys, "argv", ["Vigie.exe", "--autoriser", "Vigie"]), mock.patch("surveille.acces.main", return_value=77) as main, self.assertRaises(SystemExit) as fin:
+            surveille.main()
+        self.assertEqual((main.call_args.args, fin.exception.code), ((["--autoriser", "Vigie"],), 77))
+
+    def test_desinstaller_rend_l_acces(self):
+        for garde in (False, True):
+            with mock.patch.object(sys, "argv", ["Vigie.exe", "--desinstaller"]), mock.patch("surveille.plateau.arreter_autre"), mock.patch("surveille.demarrage.desactiver"), mock.patch("surveille.acces.garde", lambda: garde), mock.patch("surveille.acces.retirer") as retirer:
+                surveille.main()
+            self.assertEqual(retirer.called, garde)
 
     def test_le_lecteur_recoit_ses_ordres(self):
         """L'exe installé est aussi le second programme."""
@@ -186,15 +241,15 @@ class TestReprise(unittest.TestCase):
             self.assertEqual((f.deiconify.call_count, f.ecran_affiche.montrer.call_count), (1, fois), ecran)
 
     def test_occupee(self):
-        def occupee(test=False, incident=None, droits="fermé", page=None, etat="normal", devant=True, calme=99):
+        def occupee(test=False, incident=None, droits="fermé", en_cours=False, page=None, etat="normal", devant=True, calme=99):
             s = types.SimpleNamespace(en_test=mock.Mock(is_set=lambda: test), detecteur=types.SimpleNamespace(incident=incident))
-            f = types.SimpleNamespace(surveillance=s, droits=types.SimpleNamespace(etat=droits), ecrans={"a": page, "b": lambda: 0}, state=lambda: etat, _devant=lambda: devant)
+            f = types.SimpleNamespace(surveillance=s, droits=types.SimpleNamespace(visible=droits, en_cours=en_cours), ecrans={"a": page, "b": lambda: 0}, state=lambda: etat, _devant=lambda: devant)
             with mock.patch.object(surveille, "_sans_toucher_s", lambda: calme):
                 return F._occupee(f)
 
         for libre in ({}, {"etat": "withdrawn", "calme": 0}, {"devant": False, "calme": 4}, {"page": types.SimpleNamespace(occupee=False)}):
             self.assertFalse(occupee(**libre), libre)
-        for prise in ({"test": True}, {"incident": 1}, {"droits": surveille.EN_ATTENTE}, {"page": types.SimpleNamespace(occupee=True)}, {"calme": 4}, {"devant": False, "calme": 1}):
+        for prise in ({"test": True}, {"incident": 1}, {"droits": surveille.EN_ATTENTE}, {"droits": surveille.OUVERT, "en_cours": True}, {"page": types.SimpleNamespace(occupee=True)}, {"calme": 4}, {"devant": False, "calme": 1}):
             self.assertTrue(occupee(**prise), prise)
         self.assertGreaterEqual(surveille._sans_toucher_s(), 0)
 

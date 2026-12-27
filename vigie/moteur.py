@@ -926,6 +926,8 @@ class Surveillance:
             if self.en_test.is_set() or self.bande.en_cours:
                 self._finir(self.detecteur.interrompre())
                 juger_apres = t + 3
+            if self.droits:
+                self.droits.veiller(bool(self.detecteur.incident))
             avant, compteurs = compteurs, (r["index"], octets(r["index"]))
             recu = envoye = 0.0
             if avant and avant[0] == compteurs[0]:

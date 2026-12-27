@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 import droits
-from droits import ABSENT, ADMINISTRATEURS, BIENTOT, DONNE, ECHEC, FERME, JOURNAL, OUVERT, REFUSE, SANS_EFFET, Droits, pannes, suspects
+from droits import ABSENT, ADMINISTRATEURS, ATTENTE, BIENTOT, DONNE, ECHEC, FERME, JOURNAL, OUVERT, REFUSE, SANS_EFFET, Droits, pannes, suspects
 from performances import Etat, Resume
 from plantages import analyser
 from programmes import Programmes
@@ -205,6 +205,57 @@ class Accord(unittest.TestCase):
         self.groupe, self.jeton, self.lecture = [MOI], {JOURNAL}, None
         self.assertEqual([self.d.images_de(x) for x in (7, 7, None, 7)], [None] * 4)
         self.assertEqual((self.d.accord, len(self.compteurs), self.compteurs[0].arreter.called), (SANS_EFFET, 1, True))
+
+
+class Garde(unittest.TestCase):
+    """L'accès donné une fois pour toutes. La vraie copie et son tube sont dans test_acces.py."""
+
+    def test_autoriser(self):
+        for raison, visible in (("", OUVERT), (REFUSE, REFUSE), (ECHEC, ECHEC), (OSError, ECHEC)):
+            d, suite = Droits("VigieTest"), threading.Event()
+
+            def autoriser(fenetre):
+                suite.wait(5)
+                if raison is OSError:
+                    raise raison
+                return raison
+
+            with mock.patch("acces.autoriser", side_effect=autoriser) as demandee:
+                d.autoriser(5)
+                d.autoriser(5)  # un second clic ne demande pas deux fois
+                self.assertEqual(d.visible, ATTENTE)
+                suite.set()
+                while d.en_cours:
+                    time.sleep(0.01)
+            self.assertEqual((d.visible, d.garde, d.etat, demandee.call_args_list), (visible, not raison, FERME, [mock.call(5)]))
+
+    def test_deja_ouvert_pour_cette_fois(self):
+        """Le garder ne referme rien, même si Windows refuse."""
+        d = Droits("VigieTest")
+        d.etat, d.en_cours = OUVERT, True
+        self.assertEqual(d.visible, OUVERT)
+        d.en_cours, d.refus = False, REFUSE
+        self.assertEqual(d.visible, OUVERT)
+
+    def test_retirer(self):
+        for encore in (False, True):
+            d, vus = Droits("VigieTest"), []
+            d.garde, d.fil = True, mock.Mock(join=lambda _: vus.append(d._au_repos()))
+            with mock.patch("acces.retirer", side_effect=lambda: vus.append(d.en_cours)), mock.patch("acces.garde", lambda: encore), mock.patch("acces.lancer") as lancer:
+                d.retirer()
+                self.assertEqual((vus, d.garde, d.en_cours, d.rend, d.visible), ([True, True], encore, False, False, OUVERT if encore else FERME))
+                d.rend = True
+                d.veiller(True)
+                self.assertFalse(lancer.called)  # rien ne redémarre pendant qu'il s'en va
+
+    def test_tache_disparue(self):
+        """Supprimée à la main, ou arrêtée par un antivirus : l'accès redevient limité, et se redemande."""
+        d = Droits("VigieTest")
+        d.garde = True
+        with mock.patch("acces.lancer", side_effect=OSError):
+            d.veiller(True)
+            d.fil.join(5)
+        self.assertEqual((d.garde, d.visible), (False, ECHEC))
 
 
 class Groupe(unittest.TestCase):

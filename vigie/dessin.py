@@ -641,7 +641,7 @@ class Bandeau(tk.Frame):
         texte = {
             droits.ATTENTE: "Windows te demande ton accord dans une autre fenêtre.",
             droits.REFUSE: "Tu n'as pas donné ton accord : rien n'a changé.",
-            droits.ECHEC: "Windows n'a pas pu lancer la lecture. Réessaie dans un instant.",
+            droits.ECHEC: "Windows n'a pas pu garder l'accès complet. Réessaie : il durera jusqu'à ce que tu fermes Vigie.",
         }.get(etat, self.manque)
         self.texte.configure(text=texte)
         self.bouton.activer(not attente, "En attente…" if attente else "Réessayer" if etat in (droits.REFUSE, droits.ECHEC) else self.nom)

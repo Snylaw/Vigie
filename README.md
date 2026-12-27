@@ -6,7 +6,13 @@ Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où v
 
 [**Télécharger la dernière version**](https://github.com/Snylaw/Vigie/releases/latest) : prends le fichier `Vigie-…-installation.exe`.
 
-Pour Windows 10 et 11. L'installation ne demande aucun droit d'administrateur. Vigie n'en a besoin que si tu débloques l'accès complet ou si tu corriges un réglage qui touche tout le PC : Windows te demande alors ton accord. Windows peut afficher « Windows a protégé votre ordinateur », parce que l'installateur n'a pas de certificat payant : clique sur « Informations complémentaires », puis « Exécuter quand même ».
+Pour Windows 10 et 11. L'installation ne demande aucun droit d'administrateur. Windows peut afficher « Windows a protégé votre ordinateur », parce que l'installateur n'a pas de certificat payant : clique sur « Informations complémentaires », puis « Exécuter quand même ».
+
+## L'accès complet
+
+À sa première ouverture, Vigie te propose l'accès complet. Windows te demande ton accord une seule fois, puis il le garde, même quand ton PC redémarre. Vigie peut alors corriger les réglages de tout le PC en un clic, compter les images par seconde et voir quel programme télécharge.
+
+Tu peux dire non, ou le retirer quand tu veux : clique sur le cadenas, en bas à gauche. La fenêtre de Vigie n'a jamais ces droits. Seule une petite copie les a. Elle est rangée dans `Program Files`, où les autres programmes ne peuvent pas la modifier, et le Planificateur de tâches de Windows la lance quand Vigie en a besoin.
 
 ## Mises à jour
 
@@ -35,7 +41,7 @@ Dans `vigie/`, on s'y retrouve ainsi :
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
 - **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`.
 - **L'onglet Config :** `atelier`, `composants`, `configurateur`, `pieces`.
-- **Le reste :** `demarrage` (emplacements et raccourcis), `droits` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).
+- **Le reste :** `demarrage` (emplacements et raccourcis), `droits` et `acces` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).
 
 ```
 python outils/tester.py                 tous les tests
