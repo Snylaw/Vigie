@@ -1,3 +1,4 @@
+import itertools
 import json
 import random
 import tempfile
@@ -69,9 +70,19 @@ class TestCourbe(unittest.TestCase):
 
     def test_rien_ne_sature(self):
         self.assertEqual((e.marge(e.filtres(e.PLAT)), e.filtres(e.PLAT)), (0, []))
-        for r in e.PRESETS[CASQUE]:
+        for r in e.presets(CASQUE):
             suite = e.filtres(r.gains, (3,) * 10)
             self.assertLess(max(e.reponse(suite, f) for f in range(20, 20000, 90)) - e.marge(suite), 0.05, r.nom)
+
+    def test_presets(self):
+        """Chacun a son nom, passe dans un code, et s'entend : aucun n'est le sosie d'un autre."""
+        for ecran in (CASQUE, MICRO):
+            tous = e.presets(ecran)
+            self.assertEqual(len({r.nom for r in tous}), len(tous))
+            for r in tous:
+                self.assertEqual(e.lire(e.coder(ecran, r)), [(ecran, r)])
+            for a, b in itertools.combinations(tous, 2):
+                self.assertGreaterEqual(max(abs(x - y) for x, y in zip((*a.gains, a.volume), (*b.gains, b.volume))), 2, (a.nom, b.nom))
 
     def test_micro(self):
         self.assertEqual(len(e.filtres_micro(e.preset(MICRO, "Voix claire"))), 1 + 5)
@@ -170,8 +181,19 @@ class TestChoix(unittest.TestCase):
         self.c.jeu = self.c.reste = un
         self.c.ajouter(CASQUE, deux)
         self.assertEqual((self.c.jeu, self.c.reste, self.c.miens[CASQUE]), (deux, deux, [deux]))
-        self.c.retirer(CASQUE, deux.nom)
+        self.c.retirer(CASQUE, deux)
         self.assertEqual((self.c.jeu.nom, self.c.reste.nom, self.c.miens[CASQUE]), ("Pas et tirs", "Musique", []))
+
+    def test_retirer_un_brouillon(self):
+        """Celui des jeux n'est pas celui du reste du temps, même s'ils s'appellent tous les deux « Mon réglage »."""
+        hasard = random.Random(6)
+        self.c.jeu, self.c.reste = (essai(CASQUE, hasard, e.A_MOI) for _ in range(2))
+        jeu = self.c.jeu
+        self.c.retirer(CASQUE, self.c.reste)
+        self.assertEqual((self.c.jeu, self.c.reste.nom), (jeu, "Musique"))
+        self.c.reste = jeu
+        self.c.retirer(CASQUE, jeu)
+        self.assertEqual((self.c.jeu.nom, self.c.reste.nom), ("Pas et tirs", "Musique"))
 
     def test_correction(self):
         connus = {"Le mien": [1] * 10}

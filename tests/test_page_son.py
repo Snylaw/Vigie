@@ -107,7 +107,7 @@ class TestReglages(Base):
         """Tout est déjà choisi, et rien n'est écrit tant qu'on n'a touché à rien."""
         p = self.ouvrir()
         self.assertEqual((p.champ.titre["text"], p.champ.detail["text"]), ("Ton casque", "Logitech PRO X Wireless Gaming Headset · Musique"))
-        self.assertEqual(self.rangee(p.presets), ([x.nom for x in e.PRESETS[CASQUE]], ["Musique"]))
+        self.assertEqual(self.rangee(p.presets), ([x.nom for x in e.presets(CASQUE)], ["Musique"]))
         self.assertEqual(self.rangee(p.moments)[1], ["le reste du temps"])
         self.assertEqual((p.defauts.coche, p.auto.coche, p.modele["text"]), (True, True, "Logitech G PRO X LIGHTSPEED"))
         self.assertEqual(e.lire(p.code.entree.get()), [(CASQUE, e.preset(CASQUE, "Musique"))])
@@ -155,6 +155,36 @@ class TestReglages(Base):
         self.cliquer(p.jeter)
         self.assertEqual((self.rangee(p.presets)[1], self.garde().miens[CASQUE], p.jeter.winfo_manager()), (["Musique"], [], ""))
 
+    def usages(self):
+        return [usage["text"] for usage, _ in self.p.presets.lignes]
+
+    def test_supprimer_mon_reglage(self):
+        """Il laisse la place à celui dont il est parti."""
+        p = self.ouvrir()
+        self.assertEqual((p.jeter.winfo_manager(), self.usages()), ("", ["Jeux", "Musique", "Autres"]))  # ceux de Vigie restent
+        self.cliquer(p.presets, "Rock")
+        p.curseurs._changer(2, -4)
+        self.racine.update()
+        self.assertEqual((p.jeter.winfo_manager(), self.usages()[-1], self.rangee(p.presets.lignes[-1][1])), ("pack", "Les tiens", (["Mon réglage"], ["Mon réglage"])))
+        self.cliquer(p.jeter)
+        self.assertEqual(self.rangee(p.presets)[1], ["Mon réglage"])  # un seul clic ne suffit pas
+        self.cliquer(p.jeter)
+        self.assertEqual((self.rangee(p.presets)[1], self.garde().reste.nom, p.jeter.winfo_manager(), self.usages()), (["Rock"], "Rock", "", ["Jeux", "Musique", "Autres"]))
+        self.assertEqual(self.note(), "« Mon réglage » est supprimé.")
+
+    def test_supprimer_un_brouillon_relu(self):
+        """Vigie relancée ne sait plus d'où il vient : elle remet le sien."""
+        choix = e.Choix(self.app.dossier)
+        choix.jeu = choix.reste = e.Reglage(e.A_MOI, (1,) * 10)
+        choix.jeu = choix.jeu._replace(gains=(2,) * 10)
+        choix.garder()
+        p = self.ouvrir()
+        for _ in range(2):
+            self.cliquer(p.jeter)
+        self.assertEqual((self.rangee(p.presets)[1], self.garde().jeu.gains), (["Musique"], (2,) * 10))
+        self.cliquer(p.moments, "en jeu")
+        self.assertEqual(self.rangee(p.presets)[1], ["Mon réglage"])  # l'autre est toujours là
+
     def test_supprimer_se_desarme(self):
         p = self.ouvrir()
         p.choix.ajouter(CASQUE, e.Reglage("A", e.PLAT))
@@ -169,7 +199,7 @@ class TestReglages(Base):
         p = self.ouvrir()
         self.cliquer(p.ecrans[MICRO])
         self.assertEqual((p.champ.titre["text"], p.champ.detail["text"]), ("Ton micro", "Micro de bureau · Naturel"))
-        self.assertEqual((self.rangee(p.presets)[0], p.quand.winfo_manager(), p.du_casque.winfo_manager()), ([x.nom for x in e.PRESETS[MICRO]], "", ""))
+        self.assertEqual((self.rangee(p.presets)[0], p.quand.winfo_manager(), p.du_casque.winfo_manager()), ([x.nom for x in e.presets(MICRO)], "", ""))
         self.assertEqual((p.autre.winfo_manager(), p.coupe.coche), ("", True))  # un seul micro : rien d'autre à proposer
         self.touche(p.volume, "<Right>")
         self.cliquer(p.coupe)

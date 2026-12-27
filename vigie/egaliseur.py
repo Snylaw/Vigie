@@ -25,27 +25,53 @@ _GUID = re.compile(r"\{[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}")  #
 Reglage = namedtuple("Reglage", "nom gains volume coupe", defaults=[0, 0])  # `volume` et `coupe` : pour le micro seulement
 
 PLAT = (0,) * len(BANDES)
-PRESETS = {
-    CASQUE: (
-        Reglage("Neutre", PLAT),
-        Reglage("Pas et tirs", (-6, -5, -3, -1, 0, 1.5, 3, 4, 2, 0)),
-        Reglage("Voix des potes", (-4, -3, -2, 0, 1, 2.5, 3, 2, 0, -1)),
-        Reglage("Musique", (3, 2, 0.5, -0.5, -1, 0, 0.5, 1, 2, 2.5)),
-        Reglage("Basses", (6, 5, 3, 0.5, 0, 0, 0, 0, 0, 0)),
-        Reglage("Doux", (0, 0, 0, 0, 0, 0, -1, -2.5, -3.5, -2.5)),
-    ),
-    MICRO: (
-        Reglage("Naturel", PLAT, 0, 80),
-        Reglage("Voix claire", (0, 0, 0, -3, -1, 0, 1, 3, 1, 0), 2, 80),
-        Reglage("Radio", (0, 0, 3, -1, -2, 0, 1, 3, 2, 0), 0, 80),
-        Reglage("Adoucir les « s »", (0, 0, 0, 0, 0, 0, 0, -1, -4.5, -3), 0, 80),
-        Reglage("Micro trop faible", (0, 0, 0, -1, 0, 0, 1, 1, 0, 0), 10, 100),
-    ),
+PRESETS = {  # rangés par usage
+    CASQUE: {
+        "Jeux": (
+            Reglage("Pas et tirs", (-6, -5, -3, -1, 0, 1.5, 3, 4, 2, 0)),
+            Reglage("Pas à fond", (-12, -10, -7, -3, 0, 2, 5, 6, 3, -1)),
+            Reglage("Voix des potes", (-4, -3, -2, 0, 1, 2.5, 3, 2, 0, -1)),
+            Reglage("Grand spectacle", (5, 4.5, 2, -1, -2.5, -1, 1.5, 3.5, 4, 3.5)),
+        ),
+        "Musique": (
+            Reglage("Musique", (3, 2, 0.5, -0.5, -1, 0, 0.5, 1, 2, 2.5)),
+            Reglage("Basses", (6, 5, 3, 0.5, 0, 0, 0, 0, 0, 0)),
+            Reglage("Rap", (5, 5.5, 2.5, -1.5, -1, 1, 2, 1.5, 1, 0.5)),
+            Reglage("Rock", (2.5, 3, 2.5, 0.5, -1, 1, 3, 3, 1.5, 0)),
+            Reglage("Aigus", (0, 0, 0, 0, 0, 0.5, 1.5, 3, 4.5, 5)),
+        ),
+        "Autres": (
+            Reglage("Neutre", PLAT),
+            Reglage("Films et séries", (3, 2, 0, -1.5, 0.5, 2.5, 3, 2, 0.5, 0)),
+            Reglage("Doux", (0, 0, 0, 0, 0, 0, -1, -2.5, -3.5, -2.5)),
+            Reglage("Petit volume", (6, 4, 1.5, 0, 0, 0, -0.5, 0, 2, 4)),  # écouté doucement, l'oreille perd surtout les graves, puis les aigus
+        ),
+    },
+    MICRO: {
+        "Ta voix": (
+            Reglage("Naturel", PLAT, 0, 80),
+            Reglage("Voix claire", (0, 0, 0, -3, -1, 0, 1, 3, 1, 0), 2, 80),
+            Reglage("Voix chaude", (0, 1, 3, 1.5, -1, -0.5, 0, 1, 0, -1), 0, 80),
+            Reglage("Radio", (0, 0, 3, -1, -2, 0, 1, 3, 2, 0), 0, 80),
+            Reglage("Talkie-walkie", (-12, -12, -10, -4, 2, 5, 5, -2, -12, -12), 0, 120),
+        ),
+        "Corriger": (
+            Reglage("Micro trop faible", (0, 0, 0, -1, 0, 0, 1, 1, 0, 0), 10, 100),
+            Reglage("Voix étouffée", (0, 0, -2, -4, -2, 0, 2, 4.5, 4, 2), 1, 80),
+            Reglage("Adoucir les « s »", (0, 0, 0, 0, 0, 0, 0, -1, -4.5, -3), 0, 80),
+            Reglage("Moins de clavier", (0, 0, 0, 0, 0, 0, -1, -3, -6, -8), 0, 120),
+        ),
+    },
 }
+LES_TIENS = "Les tiens"  # la rangée des siens, après celles de Vigie
+
+
+def presets(ecran):
+    return [r for rangee in PRESETS[ecran].values() for r in rangee]
 
 
 def preset(ecran, nom):
-    return next((r for r in PRESETS[ecran] if r.nom == nom), None)
+    return next((r for r in presets(ecran) if r.nom == nom), None)
 
 
 def dire(g):
@@ -287,7 +313,7 @@ class Choix:
         return (casques() if connus is None else connus).get(self.modele, PLAT)
 
     def tous(self, ecran):
-        return [*PRESETS[ecran], *self.miens[ecran]]
+        return [*presets(ecran), *self.miens[ecran]]
 
     def trouver(self, ecran, nom):
         return next((r for r in self.tous(ecran) if r.nom == nom), None)
@@ -295,15 +321,16 @@ class Choix:
     def ajouter(self, ecran, r):
         """Remplace celui du même nom, partout où il sert."""
         self.miens[ecran] = [*(x for x in self.miens[ecran] if x.nom != r.nom), r]
-        self._remplacer(ecran, r.nom, lambda _: r)
+        self._remplacer(ecran, lambda x: x.nom == r.nom, lambda _: r)
 
-    def retirer(self, ecran, nom):
-        self.miens[ecran] = [x for x in self.miens[ecran] if x.nom != nom]
-        self._remplacer(ecran, nom, lambda sinon: preset(ecran, sinon))
+    def retirer(self, ecran, r):
+        """Partout où il sert. Celui des jeux et celui du reste du temps peuvent être deux « Mon réglage » différents : seul celui-ci s'en va."""
+        self.miens[ecran] = [x for x in self.miens[ecran] if x.nom != r.nom]
+        self._remplacer(ecran, lambda x: x == r if r.nom == A_MOI else x.nom == r.nom, lambda sinon: preset(ecran, sinon))
 
-    def _remplacer(self, ecran, nom, par):
+    def _remplacer(self, ecran, lequel, par):
         for place, (e, sinon) in PLACES.items():
-            if e == ecran and getattr(self, place).nom == nom:
+            if e == ecran and lequel(getattr(self, place)):
                 setattr(self, place, par(sinon))
 
     def recevoir(self, ecran, r):

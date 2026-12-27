@@ -13,14 +13,14 @@ import egaliseur
 import maj
 import son
 from dessin import COULEURS, FOND, Bouton, Champ, Coche, Flot, LeLien, Saisie, lier, melange, police
-from egaliseur import A_MOI, BANDES, CASQUE, MICRO, MOINS, PAS, PLAT, PLEIN, PLUS, PRESETS, Refus, Reglage, dire, frequence
+from egaliseur import A_MOI, BANDES, CASQUE, LES_TIENS, MICRO, MOINS, PAS, PLAT, PLEIN, PLUS, PRESETS, Refus, dire, frequence
 from lisse import Planche
 
 ZONES = (("explosions, moteurs", 0, 3), ("voix", 3, 6), ("pas", 6, 8), ("détails", 8, 10))  # ce qu'on entend sous chaque groupe de curseurs
 ENVOYER_MS, SUIVRE_MS = 120, 150  # après le dernier geste ; entre deux regards sur ce qui se passe à part
 ABSENT, A_POSER, ARRETE, EN_MARCHE = "absent", "à poser", "arrêté", "en marche"  # le moteur
 TELECHARGE, INSTALLE = "télécharge", "installe"
-JETER = "Le supprimer"
+JETER = "Supprimer ce réglage"
 APPAREIL = {CASQUE: ("ce casque", "Périphériques de lecture"), MICRO: ("ce micro", "Périphériques de capture")}  # où les cocher : sa fenêtre suit la langue de Windows
 RATE_MICRO = "Vigie n'arrive pas à ouvrir ton micro. Est-il branché ? Windows le bloque peut-être : Paramètres, Confidentialité et sécurité, Microphone."
 
@@ -153,6 +153,32 @@ class Curseurs(tk.Canvas):
         self.itemconfigure("image", image=self.photo)
 
 
+class Rangees(tk.Frame):
+    """Les presets, rangés par usage : le nom de l'usage à gauche, ses boutons à droite."""
+
+    def __init__(self, parent, app, agir):
+        super().__init__(parent, bg=FOND)
+        self.app, self.agir, self.lignes = app, agir, []
+        self.columnconfigure(0, minsize=app.px(84))
+        self.columnconfigure(1, weight=1)
+
+    def montrer(self, rangees):
+        """`rangees` : [(usage, [(nom, choisi)])]."""
+        px = self.app.px
+        while len(self.lignes) > len(rangees):
+            for x in self.lignes.pop():
+                x.destroy()
+        while len(self.lignes) < len(rangees):
+            i = len(self.lignes)
+            usage, flot = self.app.texte(self, "", 10, couleur="doux"), Flot(self, px, self.agir)
+            usage.grid(row=i, column=0, sticky="nw", pady=(px(5), 0))
+            flot.grid(row=i, column=1, sticky="ew", pady=(0, px(8)))
+            self.lignes.append((usage, flot))
+        for (usage, flot), (nom, choix) in zip(self.lignes, rangees):
+            usage.configure(text=nom)
+            flot.montrer([(lier(x), choisi, x) for x, choisi in choix])
+
+
 class Glissiere(tk.Canvas):
     """Le volume du micro, couché."""
 
@@ -272,7 +298,7 @@ class PageSon(tk.Frame):
         self.choix = egaliseur.Choix(app.dossier)
         self.ecran, self.en_jeu, self.visible = CASQUE, False, False
         self.brouillons = {CASQUE: None, MICRO: None}  # « Mon réglage » : jamais perdu en allant écouter un preset
-        self.nomme = ""  # le réglage dont celui-ci est parti
+        self.depart = {CASQUE: "", MICRO: ""}  # le réglage dont « Mon réglage » est parti
         self.presents, self.connus = {CASQUE: [], MICRO: []}, {}
         self.correction = PLAT
         self.etat, self.travail, self.avance, self.rate = ABSENT, "", 0, ""  # le moteur
@@ -300,10 +326,10 @@ class PageSon(tk.Frame):
         app.texte(self.quand, "Tu règles le son", 10, couleur="doux").pack(side="left", padx=(0, px(10)))
         self.moments = Flot(self.quand, px, self._choisir_moment)
         self.moments.pack(side="left", fill="x", expand=True)
-        self.presets = Flot(z, px, self.choisir)
+        self.presets = Rangees(z, app, self.choisir)
         self.presets.pack(fill="x")
         self.curseurs = Curseurs(z, px, self._regler)
-        self.curseurs.pack(fill="x", pady=(px(16), 0))
+        self.curseurs.pack(fill="x", pady=(px(10), 0))
 
         self.options = tk.Frame(z, bg=FOND)
         self.options.pack(fill="x", pady=(px(10), 0))
@@ -413,7 +439,6 @@ class PageSon(tk.Frame):
         if ecran != self.ecran:
             self._arreter_l_ecoute()
             self.ecran = ecran
-            self.nomme = ""
             self.dire("")
             self._montrer_le_mot("")
             self._replier()
@@ -444,17 +469,16 @@ class PageSon(tk.Frame):
         else:
             self.quand.pack_forget()
         self._serrer()
-        noms = [x.nom for x in self.choix.tous(self.ecran)]
         if r.nom == A_MOI:
             self.brouillons[self.ecran] = r
-        if self.brouillons[self.ecran]:
-            noms.append(A_MOI)
-        self.presets.montrer([(nom, nom == r.nom, nom) for nom in noms])
+        siens = [*self.choix.miens[self.ecran], *filter(None, [self.brouillons[self.ecran]])]
+        rangees = [*PRESETS[self.ecran].items(), *([(LES_TIENS, siens)] if siens else [])]
+        self.presets.montrer([(usage, [(x.nom, x.nom == r.nom) for x in rangee]) for usage, rangee in rangees])
         self.curseurs.montrer(r.gains, not micro)
         self._montrer_options()
         self.code.mettre(egaliseur.coder(self.ecran, r))
         self.jeter.configure(text=JETER)
-        if any(x.nom == r.nom for x in self.choix.miens[self.ecran]):
+        if any(x.nom == r.nom for x in siens):
             self.jeter.pack(side="left", padx=(px(14), 0))
         else:
             self.jeter.pack_forget()
@@ -505,7 +529,6 @@ class PageSon(tk.Frame):
     def choisir(self, nom):
         r = self.brouillons[self.ecran] if nom == A_MOI else self.choix.trouver(self.ecran, nom)
         self.nom.pack_forget()
-        self.nomme = "" if egaliseur.preset(self.ecran, nom) else self.nomme if nom == A_MOI else nom
         self._mettre(r)
 
     def _regler(self, gains):
@@ -515,7 +538,7 @@ class PageSon(tk.Frame):
         """Un curseur a bougé : ce n'est plus tout à fait le même réglage."""
         r = self.reglage
         if r.nom != A_MOI:
-            self.nomme = "" if egaliseur.preset(self.ecran, r.nom) else r.nom
+            self.depart[self.ecran] = r.nom
         self._mettre(r._replace(nom=A_MOI, **change))
 
     def _choisir_moment(self, en_jeu):
@@ -598,8 +621,8 @@ class PageSon(tk.Frame):
         if self.nom.winfo_manager():
             self.nom.pack_forget()
             return
-        r = self.reglage
-        self.nouveau.mettre(self.nomme if r.nom == A_MOI else "")
+        depart = self.depart[self.ecran]
+        self.nouveau.mettre("" if self.reglage.nom != A_MOI or egaliseur.preset(self.ecran, depart) else depart)
         self.nom.pack(fill="x", pady=(self.px(8), 0), before=self.note)
         self.dire("")
         self.nouveau.entree.focus_set()
@@ -616,18 +639,19 @@ class PageSon(tk.Frame):
             if self.reglage.nom == A_MOI:
                 self.brouillons[self.ecran] = None
             self.nom.pack_forget()
-            self.nomme = nom
             self._mettre(r, f"« {nom} » est gardé, avec son code à partager.")
 
     def _supprimer(self):
         if self.jeter["text"] == JETER:
             self.jeter.configure(text="Clique encore pour le supprimer")
             return
-        nom = self.reglage.nom
-        self.choix.retirer(self.ecran, nom)
+        r, avant = self.reglage, None
+        self.choix.retirer(self.ecran, r)
+        if r.nom == A_MOI:
+            self.brouillons[self.ecran] = None
+            avant = self.choix.trouver(self.ecran, self.depart[self.ecran])
         self.nom.pack_forget()
-        self.nomme = ""
-        self._mettre(self.reglage, f"« {nom} » est supprimé.")
+        self._mettre(avant or self.reglage, f"« {r.nom} » est supprimé.")
 
     def _copier(self):
         self.clipboard_clear()
@@ -647,7 +671,6 @@ class PageSon(tk.Frame):
         for ecran, r in reversed(recus):  # s'il y en a deux, finir sur celui du casque
             self.aller(ecran)
             r = self.choix.recevoir(ecran, r)
-            self.nomme = "" if egaliseur.preset(ecran, r.nom) else r.nom
             self._mettre(r)
         self._replier()
         self.recu.mettre("")
