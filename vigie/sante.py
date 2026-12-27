@@ -1,8 +1,8 @@
 """La santé des disques : ce que chacun dit de lui-même, et ce qu'il faut en penser.
 
 Aucun droit nécessaire : le disque est interrogé sans être ouvert en lecture. Un SSD NVMe répond par son journal de santé, un
-disque SATA par sa table « SMART », un disque USB par rien. Un disque endormi met quelques secondes à se réveiller : à lire hors
-de la fenêtre.
+disque SATA par sa table « SMART » et ses statistiques, un disque USB par rien. Un disque endormi met quelques secondes à se
+réveiller : à lire hors de la fenêtre.
 """
 
 import os
@@ -21,16 +21,21 @@ JOUR = 86400
 
 # `depuis` : quand ses premiers fichiers y ont été mis ; `vie` : % qui reste ; `coupures` : fois où le courant a manqué ; `chaud` : minutes passées
 # trop chaud ; `secteurs` : ceux qui sont abîmés ; `alerte` : il signale lui-même un problème. None : il ne le dit pas.
-Sante = namedtuple("Sante", "genre nom taille lettres depuis vie heures ecrit lu allumages coupures temp chaud reserve erreurs secteurs alerte", defaults=[None] * 12 + [False])
+# `numero` : le sien pour Windows ; `releve` : la réponse d'où tout cela vient, que `details` montre en entier.
+Sante = namedtuple("Sante", "genre nom taille lettres depuis vie heures ecrit lu allumages coupures temp chaud reserve erreurs secteurs alerte numero modele releve", defaults=[None] * 12 + [False, None, "", b""])
+
+
+def demander(numero, protocole, sorte, valeur, page=0, combien=SECTEUR, a_qui=50):
+    """Ce que le disque tient sur lui-même, ou b"" s'il ne le donne pas.
+
+    `protocole` : 2 pour SATA, 3 pour NVMe ; `sorte` : 1 son identité, 2 l'un de ses journaux ; `a_qui` : 50 au disque, 49 à son contrôleur.
+    """
+    question = struct.pack("<II10I", a_qui, 0, protocole, sorte, valeur, page, 40, combien, 0, 0, 0, 0)
+    x = espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1400, question, 48 + combien)
+    return x[8 + struct.unpack_from("<I", x, 24)[0] :][:combien] if x else b""
 
 
 # ---------------------------------------------------------------- SSD NVMe
-
-
-def _journal_nvme(numero):
-    question = struct.pack("<II10I", 50, 0, 3, 2, 2, 0, 40, SECTEUR, 0, 0, 0, 0)
-    x = espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1400, question, 48 + SECTEUR)
-    return x[8 + struct.unpack_from("<I", x, 24)[0] :][:SECTEUR] if x else b""
 
 
 def lire_nvme(x):
@@ -60,6 +65,26 @@ def lire_table(octets):
     return cases if len(cases) >= 4 and cases.keys() & {5, 9, 12} else {}
 
 
+def lire_statistiques(generale, usure):
+    """{champ: valeur} de deux pages que la norme SATA remplit pareil pour toutes les marques. None : le disque ne tient pas ce compte."""
+
+    def compte(page, ou, bits):
+        brut = int.from_bytes(page[ou : ou + 8], "little")
+        return brut & (1 << bits) - 1 if brut >> 62 == 3 else None  # deux bits : il le connaît, et il est à jour
+
+    ecrit, lu = ((compte(generale, ou, 48) or 0) * SECTEUR for ou in (24, 40))
+    return {"heures": compte(generale, 16, 32), "allumages": compte(generale, 8, 32), "ecrit": ecrit, "lu": lu, "use": compte(usure, 8, 8)}
+
+
+def _statistiques(numero, modele):
+    """Windows lit les mêmes pages à chaque démarrage. Sauf d'Intel : deux séries se bloquent à cette question, et leur table suffit."""
+    if modele.upper().startswith("INTEL") or not any(demander(numero, 2, 2, 0)[8:10]):  # la liste de ses journaux : le nº 4 est vide
+        return {}
+    liste = demander(numero, 2, 2, 4)
+    presentes = liste[9 : 9 + liste[8]] if liste else b""
+    return lire_statistiques(*(x if n in presentes and (x := demander(numero, 2, 2, 4, n))[2:3] == bytes([n]) else b"" for n in (1, 7)))
+
+
 def _valeur(_, valeur, brut):
     if not valeur and brut <= 1:  # case jamais remplie
         return None
@@ -76,6 +101,8 @@ def _brut(_, valeur, brut):
 
 def _sandisk(nom, _, brut):
     """Trois nombres de 16 bits ; le poids fort de l'un d'eux est le % usé."""
+    if not brut:  # case jamais remplie : un quart de ces modèles
+        return None
     bas, milieu, haut = brut & 0xFFFF, brut >> 16 & 0xFFFF, brut >> 32
     if re.search(r"SSD [UI]1[01]0|SDSSDP|SDSSDRC", nom):  # en centièmes
         return max(0, 100 - bas // 100)
@@ -84,53 +111,78 @@ def _sandisk(nom, _, brut):
     return max(0, 100 - (bas >> 8)) if bas < 4 or bas > 255 else None  # sinon, un ancien modèle qui compte à l'unité
 
 
-# Aucune norme : chaque marque range la vie qui reste dans sa propre case, et la compte à sa façon. D'où ce tableau, essayé sur 1 200 relevés réels :
-# (nom du modèle ou cases qui trahissent la puce, cases où est la vie, comment la lire, cases des écritures, leur unité).
+def _confirmee(_, valeur, brut):
+    """D'une marque inconnue : seulement si l'usure et ce qui reste, comptés à part, vont ensemble."""
+    return valeur if brut & 0xFF and valeur + (brut & 0xFF) == 100 else None
+
+
+# Chaque marque range la vie qui reste dans sa propre case, et la compte à sa façon. D'où ce tableau, essayé sur 1 200 relevés réels.
+# `qui` : nom du modèle, ou cases qui trahissent la puce ; `vies` : cases où est la vie, que `lire` comprend ; `ecritures` : leurs cases, et leur `unite`.
+Famille = namedtuple("Famille", "nom qui vies lire ecritures unite")
 _FAMILLES = (
-    ({160, 161, 164, 165, 166, 167}, (169,), _brut, (241,), MIO_32),  # Silicon Motion : ADATA, Transcend, Kingston KC600…
-    ({168, 173, 218, 231}, (231,), _brut, (241,), GIO),  # Phison : PNY, Kingston A400, Patriot…
-    ({171, 172, 177, 181, 182, 230, 231}, (231,), _valeur, (241,), GIO),  # SandForce : beaucoup de SSD de 2011 à 2014
-    (r"CT\d|CRUCIAL|MICRON|MTFD|M4-CT", (202, 177, 173), _valeur, (246, 241), SECTEUR),
-    (r"SAMSUNG SSD", (177, 173), _valeur, (241,), SECTEUR),
-    (r"SAMSUNG|MZ", (177, 173), _valeur, (), 0),
-    (r"INTEL", (233,), _valeur, (241, 225), MIO_32),
-    (r"SK ?HYNIX|HFS|SHGS", (177, 169), _valeur, (241,), GIO),
-    (r"KINGSTON SUV[45]00", (231,), _valeur, (241,), GIO),
-    (r"KINGSTON SA400", (231,), _brut, (241,), GIO),
-    (r"WD|SANDISK|SD[5-9]", (230,), _sandisk, (241,), GIO),
-    (r"TOSHIBA|THNS|KIOXIA|KSG", (173,), _sur_200, (241,), MIO_32),
+    Famille("silicon", {160, 161, 164, 165, 166, 167}, (169,), _brut, (241,), MIO_32),  # ADATA, Transcend, Kingston KC600…
+    Famille("phison", {168, 173, 218, 231}, (231,), _brut, (241,), GIO),  # PNY, Kingston A400, Patriot…
+    Famille("sandforce", {171, 172, 177, 181, 182, 230, 231}, (231,), _valeur, (241,), GIO),  # beaucoup de SSD de 2011 à 2014
+    Famille("crucial", r"CT\d|CRUCIAL|MICRON|MTFD|M4-CT", (202, 177, 173), _valeur, (246, 241), SECTEUR),
+    Famille("samsung", r"SAMSUNG SSD", (177, 173), _valeur, (241,), SECTEUR),
+    Famille("samsung", r"SAMSUNG|MZ", (177, 173), _valeur, (), 0),
+    Famille("intel", r"INTEL", (233,), _valeur, (241, 225), MIO_32),
+    Famille("hynix", r"SK ?HYNIX|HFS|SHGS", (177, 169), _valeur, (241,), GIO),
+    Famille("kingston", r"KINGSTON SUV[45]00", (231,), _valeur, (241,), GIO),
+    Famille("phison", r"KINGSTON SA400", (231,), _brut, (241,), GIO),
+    Famille("sandisk", r"WD|SANDISK|SD[5-9]", (230,), _sandisk, (241,), GIO),
+    Famille("toshiba", r"TOSHIBA|THNS|KIOXIA|KSG", (173,), _sur_200, (241,), MIO_32),
+    Famille("", {231}, (231,), _confirmee, (), 0),
 )
 
 
-def lire_usure(modele, cases, taille):
-    """(% de vie qui reste, octets écrits) d'un SSD SATA. None pour ce dont on n'est pas sûr."""
-    nom = modele.upper()
-    for qui, vies, lire_vie, ecritures, unite in _FAMILLES:
-        if qui <= cases.keys() if isinstance(qui, set) else re.match(qui, nom):
-            case = next((i for i in vies if i in cases), None)
-            brut = next((cases[i][1] for i in ecritures if i in cases), 0)
-            ecrit = brut * unite if brut * unite < 2e15 else brut * SECTEUR  # plus de 2 000 To : ce modèle compte en secteurs
-            if unite == MIO_32 and cases.get(167, (0, 0))[1] * taille > 100 * ecrit:
-                ecrit = brut * GIO  # trop peu pour avoir usé la mémoire à ce point : les puces récentes comptent ainsi
-            return case and lire_vie(nom, *cases[case]), ecrit or None
-    return None, None
+def famille(modele, cases):
+    """La ligne du tableau qui convient à ce SSD, ou None."""
+    return next((x for x in _FAMILLES if (x.qui <= cases.keys() if isinstance(x.qui, set) else re.match(x.qui, modele.upper()))), None)
 
 
-def lire_sata(genre, modele, taille, x):
-    """{champ: valeur} d'après la réponse de Windows : 4 octets pour la panne prévue, puis la table."""
+def _plausible(use, pleines):
+    """Beaucoup de SSD bon marché remplissent cette statistique n'importe comment. Un vrai s'use de 1 % toutes les 2 à 30 écritures complètes."""
+    return 2 * use <= pleines <= 30 * (use + 1)
+
+
+def lire_usure(modele, cases, taille, norme=None):
+    """(% de vie qui reste, octets écrits, octets lus) d'un SSD SATA. None pour ce dont on n'est pas sûr. `norme` : ses statistiques."""
+    norme = norme or {}
+    f, vie, ecrit, lu = famille(modele, cases), None, 0, 0
+    if f:
+        case = next((i for i in f.vies if i in cases), None)
+        vie = case and f.lire(modele.upper(), *cases[case])
+        brut = next((cases[i][1] for i in f.ecritures if i in cases), 0)
+        unite = f.unite if brut * f.unite < 2e15 else SECTEUR  # plus de 2 000 To : ce modèle compte en secteurs
+        if f.unite == MIO_32 and cases.get(167, (0, 0))[1] * taille > 100 * brut * unite:
+            unite = GIO  # trop peu pour avoir usé la mémoire à ce point : les puces récentes comptent ainsi
+        if f.nom == "sandisk" and modele.endswith("-1006"):
+            unite = GIO // 64
+        ecrit, lu = brut * unite, cases.get(242, (0, 0))[1] * unite if 241 in f.ecritures else 0
+    ecrit, lu, use = ecrit or norme.get("ecrit") or None, lu or norme.get("lu") or None, norme.get("use")
+    if use is not None and (f and f.nom == "sandisk" or vie is None and ecrit and taille and _plausible(use, ecrit / taille)):
+        vie = max(0, 100 - use)  # chez SanDisk et WD, elle est toujours juste, et leur case ment une fois sur trois
+    return vie, ecrit, lu
+
+
+def lire_sata(genre, modele, taille, x, norme=None):
+    """{champ: valeur} d'après la réponse de Windows : 4 octets pour la panne prévue, puis la table. `norme` : ses statistiques, s'il en tient."""
     cases, champs = lire_table(x[4:]), {"alerte": any(x[:4])}
     if not cases:
         return champs
+    norme = {k: n for k, n in (norme or {}).items() if k not in ("ecrit", "lu") or n < 20_000 * taille}  # au-delà, il répond n'importe quoi
 
     def brut(*numeros):
         return next((cases[i][1] for i in numeros if i in cases), 0)
 
     heures, temp = brut(9) & 0xFFFFFF, brut(194, 190) & 0xFF
-    champs |= {"heures": heures if 0 < heures < 150_000 else None, "allumages": brut(12) or None, "temp": temp if 0 < temp < 100 else None}
+    champs |= {"heures": heures if 0 < heures < 150_000 else norme.get("heures"), "allumages": brut(12) or norme.get("allumages"), "temp": temp if 0 < temp < 100 else None}
     if genre == DUR:
-        return champs | {"secteurs": (brut(5) & 0xFFFF) + max(n if n < 2**31 else 0 for n in (brut(197), brut(198)))}
-    vie, ecrit = lire_usure(modele, cases, taille)
-    return champs | {"vie": vie, "ecrit": ecrit, "coupures": brut(174, 235, 192)}
+        ecrit, lu = (norme.get(k) or brut(i) * SECTEUR or None for k, i in (("ecrit", 241), ("lu", 242)))
+        return champs | {"secteurs": (brut(5) & 0xFFFF) + max(n if n < 2**31 else 0 for n in (brut(197), brut(198))), "ecrit": ecrit, "lu": lu}
+    vie, ecrit, lu = lire_usure(modele, cases, taille, norme)
+    return champs | {"vie": vie, "ecrit": ecrit, "lu": lu, "coupures": brut(174, 235, 192)}
 
 
 # ---------------------------------------------------------------- interroger
@@ -147,14 +199,20 @@ def taille_de(numero):
     return struct.unpack_from("<Q", x, 24)[0] if x else 0
 
 
+def fiche_windows(numero):
+    """Ce que Windows retient d'un disque, quel que soit son branchement."""
+    return espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1400, struct.pack("<II4x", 0, 0), 1024)
+
+
+def texte(x, ou):
+    """Un des textes de cette fiche ; `ou` : 12 la marque, 16 le modèle, 20 le micrologiciel, 24 le numéro de série."""
+    debut = struct.unpack_from("<I", x, ou)[0]
+    return x[debut:].split(b"\0", 1)[0].decode("ascii", "replace") if debut else ""
+
+
 def lire_fiche(x):
     """(branchement, modèle) d'après la fiche que Windows tient sur le disque."""
-
-    def texte(ou):
-        debut = struct.unpack_from("<I", x, ou)[0]
-        return x[debut:].split(b"\0", 1)[0].decode("ascii", "replace") if debut else ""
-
-    marque, produit = texte(12), texte(16)
+    marque, produit = texte(x, 12), texte(x, 16)
     if marque.strip() in ("", "ATA", "NVMe"):
         marque = ""
     else:  # sur 8 lettres. Pour un disque SATA, ce sont les premières de son modèle : « CT500MX5 », puis « 00SSD1 »
@@ -164,8 +222,7 @@ def lire_fiche(x):
 
 def identite(numero):
     """(genre, modèle), ou None pour une image de disque, qui n'existe pas vraiment."""
-    chemin = rf"\\.\PhysicalDrive{numero}"
-    x = espace._interroger(chemin, 0x2D1400, struct.pack("<II4x", 0, 0), 1024)
+    x = fiche_windows(numero)
     branche, modele = lire_fiche(x) if x else (0, "")
     if branche in (14, 15):
         return None
@@ -173,7 +230,7 @@ def identite(numero):
         return USB, modele
     if branche == 17:
         return NVME, modele
-    plateaux = espace._interroger(chemin, 0x2D1400, struct.pack("<II4x", 7, 0), 12)
+    plateaux = espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1400, struct.pack("<II4x", 7, 0), 12)
     return DUR if plateaux and plateaux[8] else SSD, modele
 
 
@@ -210,12 +267,13 @@ def _lire(numero, lettres):
     qui = identite(numero)
     if not qui:
         return None
-    (genre, modele), taille, champs = qui, taille_de(numero), lire_nvme(_journal_nvme(numero))
+    (genre, modele), taille, releve = qui, taille_de(numero), demander(numero, 3, 2, 2)
+    champs = lire_nvme(releve)
     if champs:  # même derrière un contrôleur RAID, courant sur les portables
         genre = NVME
-    elif genre != USB and (x := espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1100, b"", 4 + SECTEUR)):
-        champs = lire_sata(genre, modele, taille, x)
-    return Sante(genre, nommer(modele) or genre, taille, lettres, _premiers_fichiers(lettres), **champs)
+    elif genre != USB and (releve := espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1100, b"", 4 + SECTEUR)):
+        champs = lire_sata(genre, modele, taille, releve, _statistiques(numero, modele))
+    return Sante(genre, nommer(modele) or genre, taille, lettres, _premiers_fichiers(lettres), **champs, numero=numero, modele=modele, releve=releve or b"")
 
 
 def lire():
