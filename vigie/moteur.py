@@ -8,8 +8,10 @@ import re
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
+import traceback
 from collections import Counter, deque
 from ctypes import wintypes
 from datetime import datetime
@@ -52,6 +54,8 @@ ACCES, OPERATEUR, LOIN = "entre box et opérateur", "chez l'opérateur", "au-del
 RELAIS_LENT_MS = 100
 REFAIRE_TRAJET_S = 1800
 CALME_S, CALME_RECU, CALME_ENVOYE = 10, 10, 2  # secondes, Mbit/s : ni gros téléchargement, ni stream
+RELANCE_S = 5  # avant de reprendre la surveillance après une erreur imprévue
+DATE = re.compile(r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?")  # comme l'écrit le journal
 RECHERCHE_MAX_S = 10  # au-delà, une recherche de réseaux n'explique plus un incident
 
 
@@ -534,6 +538,8 @@ class Journal:
         self.minute = None
         self.mesures = []
         self.verrou = threading.Lock()  # les réglages s'écrivent depuis plusieurs fils
+        self.choix = None  # les réglages, une fois lus
+        self.erreurs = set()  # déjà notées
         self._mettre_a_niveau()
 
     def _mettre_a_niveau(self):
@@ -615,18 +621,53 @@ class Journal:
         ligne = ";".join(fiche[k] for k in self.ENTETE_ESSAIS)
         (self.dossier / "essai.csv").write_text(f"{';'.join(self.ENTETE_ESSAIS)}\n{ligne}\n", "utf-8-sig")
 
+    def erreur(self):
+        """Note l'erreur en cours dans erreurs.txt, une seule fois si elle se répète."""
+        texte = traceback.format_exc()
+        if texte in self.erreurs:
+            return
+        self.erreurs.add(texte)
+        if sys.stderr:  # lancée depuis ses sources
+            sys.stderr.write(texte)
+        try:
+            with (self.dossier / "erreurs.txt").open("a", encoding="utf-8") as f:
+                f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}\n{texte}\n")
+        except OSError:
+            pass
+
+    def _choisis(self):
+        """Lus une seule fois. OSError si le fichier est là mais illisible : le réécrire effacerait de quoi annuler les corrections."""
+        if self.choix is None:
+            try:
+                texte = (self.dossier / "optimisations.csv").read_text("utf-8", "replace")
+            except FileNotFoundError:
+                texte = ""
+            self.choix = dict(x.split(";", 1) for x in texte.splitlines() if ";" in x)
+        return self.choix
+
     def reglages(self):
         """{nom: valeur} des optimisations choisies."""
-        try:
-            return dict(x.split(";", 1) for x in (self.dossier / "optimisations.csv").read_text("utf-8").splitlines() if ";" in x)
-        except OSError:
-            return {}
+        with self.verrou:
+            try:
+                return dict(self._choisis())
+            except OSError:
+                return {}
 
     def regler(self, nom, valeur):
         """Retient une optimisation ; une valeur vide l'oublie."""
         with self.verrou:
-            tous = {k: v for k, v in {**self.reglages(), nom: valeur}.items() if v}
-            (self.dossier / "optimisations.csv").write_text("".join(f"{k};{v}\n" for k, v in tous.items()), "utf-8")
+            self.choix = {k: v for k, v in {**self._choisis(), nom: valeur}.items() if v}
+            texte = "".join(f"{k};{v}\n" for k, v in self.choix.items())
+            chemin = self.dossier / "optimisations.csv"
+            nouveau = chemin.with_suffix(".tmp")
+            with nouveau.open("w", encoding="utf-8") as f:
+                f.write(texte)
+                f.flush()
+                os.fsync(f.fileno())  # sur le disque avant de remplacer l'ancien : le PC peut planter
+            try:
+                nouveau.replace(chemin)
+            except PermissionError:  # ouvert ailleurs : Windows permet souvent d'y écrire, pas de le remplacer
+                chemin.write_text(texte, "utf-8")
 
     def test(self, t):
         self._ecrire(
@@ -735,8 +776,8 @@ class Surveillance:
         self.photo = None  # [début de la partie, réglages à ce moment-là, chemin du jeu]
         self.detailler = False  # True : mesurer aussi la carte graphique hors d'un jeu
         self.fils = [
-            threading.Thread(target=self._boucle_reseau, daemon=True),
-            threading.Thread(target=self._boucle_mesures, daemon=True),
+            threading.Thread(target=self._tenir, args=(self._boucle_reseau,), daemon=True),
+            threading.Thread(target=self._tenir, args=(self._boucle_mesures,), daemon=True),
         ]
 
     def demarrer(self):
@@ -747,6 +788,18 @@ class Surveillance:
         self.arret.set()
         if self.fils[1].is_alive():
             self.fils[1].join(3)
+
+    def _tenir(self, boucle):
+        """Reprend la boucle après une erreur imprévue : sinon Vigie ne surveillerait plus rien, sans le dire."""
+        while True:
+            dernier = self.arret.is_set()  # encore un tour après l'arrêt : c'est en sortant que la boucle rend ce qu'elle a réglé
+            try:
+                return boucle()
+            except Exception:
+                self.journal.erreur()
+            if dernier:
+                return
+            self.arret.wait(RELANCE_S)
 
     def _boucle_reseau(self):
         echecs = 0

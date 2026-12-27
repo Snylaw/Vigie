@@ -88,7 +88,7 @@ class TestAnnonce(unittest.TestCase):
             page, sorties = mock.Mock(), queue.Queue()
             f = types.SimpleNamespace(droits=mock.Mock(etat=surveille.OUVERT, accord=accord), acces_complet=True, accord_demande=False, ecrans={"performances": page}, surveillance=mock.Mock(sorties=sorties), _montrer_bulle=mock.Mock(), _suivre_droits=mock.Mock(), winfo_id=lambda: 0)
             f.plateau, f.after, f.points = mock.Mock(survole=False), mock.Mock(), []
-            for nom in ("debloquer", "_demander_accord", "_accord_repondu", "_retenir_accord", "_relever"):
+            for nom in ("debloquer", "_demander_accord", "_accord_repondu", "_retenir_accord", "_relever", "_traiter"):
                 setattr(f, nom, types.MethodType(getattr(F, nom), f))
             with mock.patch("corrections.corriger", return_value=([], raison)) as corriger, mock.patch("corrections.retenir") as retenir:
                 f.debloquer()  # le cadenas, déjà ouvert : rien de plus
@@ -197,6 +197,21 @@ class TestReprise(unittest.TestCase):
         for prise in ({"test": True}, {"incident": 1}, {"droits": surveille.EN_ATTENTE}, {"page": types.SimpleNamespace(occupee=True)}, {"calme": 4}, {"devant": False, "calme": 1}):
             self.assertTrue(occupee(**prise), prise)
         self.assertGreaterEqual(surveille._sans_toucher_s(), 0)
+
+
+class TestErreurs(unittest.TestCase):
+    def test_un_message_rate_n_arrete_pas_les_suivants(self):
+        f = mock.Mock()
+        f._traiter.side_effect = [ValueError, True, False]  # raté, réussi, puis Vigie se ferme
+        for _ in range(3):
+            F._relever(f)
+        self.assertEqual((f.surveillance.journal.erreur.call_count, f.after.call_count), (1, 2))
+
+    def test_un_diagnostic_rate_sera_refait(self):
+        f = mock.Mock()
+        with mock.patch.object(surveille.diagnostic, "charger", side_effect=ValueError):
+            self.assertRaises(ValueError, F._diagnostiquer, f)
+        f.after.assert_called_once()
 
 
 if __name__ == "__main__":
