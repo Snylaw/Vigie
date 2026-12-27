@@ -1,7 +1,10 @@
+import gc
 import threading
 import unittest
 from unittest import mock
 
+import detours
+import direct
 import wasapi
 
 
@@ -34,6 +37,22 @@ class TestLecture(unittest.TestCase):
         self.assertEqual(wasapi.seances("rien"), [])
         with self.assertRaises(wasapi.Rate):
             wasapi.appareil("rien")
+
+    def test_rien_ne_reste(self):
+        """Chaque objet de Windows est rendu dès qu'il ne sert plus : renvoi.py les relit trois fois par seconde, pendant des heures."""
+        wasapi.ouvrir_com()
+
+        def lire():
+            for i in wasapi.idents():
+                wasapi.coupee(i), wasapi.a_part(i), wasapi.volume(i), wasapi.attenuation(i)
+                [(x.volume, x.muette, x.etat) for x in wasapi.seances(i)]
+            wasapi.par_defaut(), wasapi.sorties(), direct.en_direct(wasapi.par_defaut(), detours.ouverts({}))
+
+        gc.collect()
+        gc.disable()
+        self.addCleanup(gc.enable)
+        lire()
+        self.assertEqual([x for x in gc.get_objects() if isinstance(x, wasapi.Objet)], [])
 
     def test_attenuation(self):
         """Un volume réglé par l'appareil lui-même ne change pas ce qu'on écoute."""

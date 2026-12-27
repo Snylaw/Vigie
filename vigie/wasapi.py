@@ -52,7 +52,9 @@ class Objet(_P):
     """Un objet de Windows : objet(rang de la fonction, …). Relâché dès qu'il ne sert plus."""
 
     def __call__(self, rang, *a):
-        r = _APPEL(ctypes.cast(self, ctypes.POINTER(ctypes.POINTER(_P)))[0][rang])(self, *a)
+        # Sans ctypes.cast : il laisse une boucle entre deux objets, que seul le ramasse-miettes de Python défait. Rien ne serait rendu tout de suite.
+        table = _P.from_address(self.value).value
+        r = _APPEL(_P.from_address(table + rang * ctypes.sizeof(_P)).value)(self, *a)
         if r < 0:
             raise Rate(r & 0xFFFFFFFF)
         return r
