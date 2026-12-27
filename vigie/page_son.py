@@ -21,7 +21,7 @@ ENVOYER_MS, SUIVRE_MS = 120, 150  # après le dernier geste ; entre deux regards
 ABSENT, A_POSER, ARRETE, EN_MARCHE = "absent", "à poser", "arrêté", "en marche"  # le moteur
 TELECHARGE, INSTALLE = "télécharge", "installe"
 JETER = "Le supprimer"
-APPAREIL = {CASQUE: ("ce casque", "Playback devices"), MICRO: ("ce micro", "Capture devices")}
+APPAREIL = {CASQUE: ("ce casque", "Périphériques de lecture"), MICRO: ("ce micro", "Périphériques de capture")}  # où les cocher : sa fenêtre suit la langue de Windows
 RATE_MICRO = "Vigie n'arrive pas à ouvrir ton micro. Est-il branché ? Windows le bloque peut-être : Paramètres, Confidentialité et sécurité, Microphone."
 
 
@@ -241,9 +241,9 @@ class Moteur(tk.Frame):
         if page.travail == TELECHARGE:
             return "Je télécharge Equalizer APO…", f"{page.avance} %. Ensuite, Windows te demandera ton accord.", "Un instant…", ""
         if page.travail == INSTALLE:
-            debut, fin = ("Elle est en anglais : Next, I Agree, Next, Install. Dans la liste, coche", "Clique sur OK, puis sur Finish.") if page.etat == ABSENT else ("Coche", "Clique sur OK.")
+            debut, fin = ("Clique sur Next, I Agree, Next, puis Install. Dans la liste, coche", "Ensuite, OK à chaque fenêtre, puis Finish.") if page.etat == ABSENT else ("Coche", "Ensuite, OK à chaque fenêtre.")
             a_cocher = [f"« {a.nom} » sous « {APPAREIL[e][1]} »" for e in page.presents if (a := page._branche(e)) and (e == page.ecran or page.etat == ABSENT)]
-            return "À toi de jouer, dans la fenêtre d'Equalizer APO", f"{debut} {', et '.join(a_cocher)}. {fin} Le son du PC se coupe quelques secondes, le temps de son test : c'est normal.", "En attente…", ""
+            return "À toi de jouer, dans la fenêtre d'Equalizer APO", f"{debut} {', et '.join(a_cocher)}. {fin} Le son du PC se coupe pendant son test : c'est normal.", "En attente…", ""
         if page.etat == EN_MARCHE:
             if page.ecran == MICRO:
                 return "C'est en marche : les autres t'entendent avec ce réglage", "Dans tes jeux et tes applis, même quand Vigie est fermée.", "", "Couper"
