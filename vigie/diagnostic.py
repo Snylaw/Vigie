@@ -4,6 +4,7 @@ Chaque règle est une fonction qui renvoie des Constat ; aucune ne touche au ré
 """
 
 import csv
+import re
 from collections import Counter, namedtuple
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 import liaisons
 import rythme
 from bande import BON_SIGNAL, est_lente, meme_box
-from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OK, OPERATEUR, SERVICE, classer, nombre
+from moteur import ACCES, CAUSES, DATE, DNS, LIGNE, LOCAL, LOIN, OK, OPERATEUR, SERVICE, classer, nombre
 from performances import LIBRE, PLAFOND, VERDICTS, Resume
 from programmes import INCONNU
 
@@ -50,11 +51,26 @@ class Historique:
         return sum(int(m["mesures"]) for m in self.minutes) / 3600
 
 
+_ENTIER, _ENTIER_OU_RIEN = re.compile(r"[0-9]+"), re.compile(r"[0-9]*")
+# Les colonnes que Vigie calcule. « fin » est vide pendant un essai.
+FORMES = {
+    "minute": DATE, "début": DATE, "heure": DATE, "fin": re.compile(f"({DATE.pattern})?"), "mesures": _ENTIER, "durée (s)": _ENTIER,
+    "box max (ms)": _ENTIER_OU_RIEN, "internet max (ms)": _ENTIER_OU_RIEN, "pire temps (ms)": _ENTIER_OU_RIEN, "images/s": _ENTIER_OU_RIEN, "images/s au pire": _ENTIER_OU_RIEN,
+}
+
+
 def _lire(chemin):
+    """Les lignes d'un journal. Celles qu'une coupure de courant ou un tableur a abîmées sont sautées : une seule empêcherait Vigie de s'ouvrir."""
     try:
-        with chemin.open(newline="", encoding="utf-8-sig") as f:
-            yield from csv.DictReader(f, delimiter=";")
-    except OSError:
+        with chemin.open(newline="", encoding="utf-8-sig", errors="replace") as f:
+            lignes = csv.DictReader(f, delimiter=";", restval="")
+            formes = [(nom, FORMES[nom]) for nom in lignes.fieldnames or () if nom in FORMES]
+            if not any(forme is DATE for _, forme in formes):  # en-tête illisible
+                return
+            for x in lignes:
+                if all(forme.fullmatch(x[nom]) for nom, forme in formes):
+                    yield x
+    except (OSError, csv.Error):
         return
 
 

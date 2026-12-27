@@ -89,6 +89,53 @@ class Fichiers(unittest.TestCase):
             self.assertEqual(lignes[1].split(";")[1:8], ["2", "2", "0", "6", "6", "5", "60"])
 
 
+class Reglages(unittest.TestCase):
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.dossier, self.fichier = dossier.name, Path(dossier.name, "optimisations.csv")
+        Journal(self.dossier).regler("avant_trim", "1")
+
+    def test_illisible_n_efface_rien(self):
+        """Occupé un instant : l'écrire sans l'avoir lu ferait oublier comment annuler les corrections."""
+        j = Journal(self.dossier)
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError):
+            self.assertEqual(j.reglages(), {})
+            self.assertRaises(OSError, j.regler, "wifi", "1")
+        j.regler("wifi", "1")
+        self.assertEqual(Journal(self.dossier).reglages(), {"avant_trim": "1", "wifi": "1"})
+
+    def test_ecriture_coupee(self):
+        """Le PC s'arrête pendant l'écriture : l'ancien fichier est toujours entier."""
+        with mock.patch("moteur.os.fsync", side_effect=OSError):
+            self.assertRaises(OSError, Journal(self.dossier).regler, "wifi", "1")
+        self.assertEqual(Journal(self.dossier).reglages(), {"avant_trim": "1"})
+
+    def test_ouvert_ailleurs(self):
+        with self.fichier.open():  # Windows refuse alors de le remplacer
+            Journal(self.dossier).regler("wifi", "1")
+        self.assertEqual(Journal(self.dossier).reglages(), {"avant_trim": "1", "wifi": "1"})
+
+
+class Reprise(unittest.TestCase):
+    def tenir(self, *resultats, arret=False):
+        """Fait tourner une boucle qui échoue ; renvoie (nombre de tours, erreurs notées)."""
+        with tempfile.TemporaryDirectory() as d, mock.patch("moteur.RELANCE_S", 0), mock.patch("moteur.sys.stderr", None):
+            s = Surveillance(d)
+            if arret:
+                s.arret.set()
+            boucle = mock.Mock(side_effect=resultats)
+            s._tenir(boucle)
+            notees = Path(d, "erreurs.txt")
+            return boucle.call_count, notees.read_text("utf-8").count("Traceback") if notees.exists() else 0
+
+    def test_la_surveillance_reprend(self):
+        self.assertEqual(self.tenir(OSError("a"), OSError("a"), ValueError("b"), None), (4, 2))  # la même erreur : notée une fois
+
+    def test_s_arrete_quand_meme(self):
+        self.assertEqual(self.tenir(OSError("a"), None, arret=True), (1, 1))
+
+
 class Lieu(unittest.TestCase):
     TRAJETS = [("8.8.8.8", [2, 6, 7, 8], 9), ("9.9.9.9", [2, 5, 6, 8], 9)]  # relevés chez Orange
 

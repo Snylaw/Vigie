@@ -120,7 +120,7 @@ class TestPhoto(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for prises, attendu in ((["a=1", "a=1"], "a=1"), (["a=1", "a=2"], "")):  # réglage changé en pleine partie
                 s = types.SimpleNamespace(journal=Journal(d), sorties=mock.Mock(), photo=[5, prises[0], "x.exe"], _photographier=lambda p, prises=prises: p.__setitem__(1, prises[1]))
-                Surveillance._finir_partie(s, {**partie(90, 50), "réglages": ""})
+                Surveillance._finir_partie(s, {"début": "2026-12-23 10:00:00", **partie(90, 50), "réglages": ""})
                 self.assertEqual(lire_parties(d)[-1]["réglages"], attendu)
 
     def test_une_seule_photo_par_partie(self):
