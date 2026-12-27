@@ -15,7 +15,7 @@ import diagnostic
 import maj
 import pieces
 from atelier import FREIN, INCONNU, NEUF, Atelier, Carte, Legende, Lien, Ligne, Pilules, Recherche, euros
-from dessin import COULEURS, FOND, Attente, Bouton, Champ, Defilant, LeLien, chiffre, lettre, lier, melange, police
+from dessin import COULEURS, FOND, Attente, Bouton, Champ, Defilant, Flot, LeLien, Saisie, chiffre, lettre, lier, melange, police
 from lisse import Planche
 
 GUETTER_MS, LONG_MS, FRAPPE_MS, PRIX_MS = 50, 300, 150, 1000  # entre deux regards ; au-delà, la silhouette se montre ; après la dernière lettre tapée ; entre deux regards sur les prix
@@ -487,43 +487,6 @@ class LeRenvoi(tk.Frame):
         self.lien.configure(text=f"{bloc.texte}  ›")
 
 
-class Flot(tk.Frame):
-    """Des boutons à la suite, sur autant de rangées qu'il en faut."""
-
-    ECART = 8
-
-    def __init__(self, parent, px, agir):
-        super().__init__(parent, bg=FOND, height=1)
-        self.px, self.agir, self.choix = px, agir, None
-        self.bind("<Configure>", lambda e: self._ranger(e.width))
-
-    def montrer(self, choix):
-        """`choix` : [(texte, choisi, action)]."""
-        if choix == self.choix:
-            return
-        boutons = self.winfo_children()
-        for x in boutons[len(choix) :]:
-            x.destroy()
-        for i, (texte, choisi, action) in enumerate(choix):
-            if i < len(boutons):
-                boutons[i].principal = choisi
-                boutons[i].configure(text=texte, command=lambda action=action: self.agir(action))
-            else:
-                Bouton(self, self.px, texte, lambda action=action: self.agir(action), principal=choisi, hauteur=30)
-        self.choix = choix
-        self._ranger(self.winfo_width())
-
-    def _ranger(self, large):
-        x = y = 0
-        for b in self.winfo_children():
-            l = b.winfo_reqwidth()
-            if x and x + l > large > 1:
-                x, y = 0, y + self.px(30 + self.ECART)
-            b.place(x=x, y=y)
-            x += l + self.px(self.ECART)
-        self.configure(height=y + self.px(30) if self.winfo_children() else 1)
-
-
 class LesPilules(Flot):
     BAS = 10
 
@@ -536,51 +499,29 @@ class LesPilules(Flot):
         self.montrer(bloc.choix)
 
 
-class LaRecherche(tk.Canvas):
+class LaRecherche(Saisie):
     """Où taper le nom de son boîtier. Ce qui est tapé reste pendant que les réponses changent dessous."""
 
-    BAS, EXEMPLE = 10, "Par exemple : H510 Flow"
+    BAS = 10
 
     def __init__(self, volet, bloc):
-        px = volet.px
-        super().__init__(volet.contenu, bg=FOND, width=1, height=px(38), highlightthickness=0, cursor="xterm")
-        self.volet, self.px, self.bloc, self.minuteur, self.photo = volet, px, bloc, None, None
-        c = COULEURS
-        self.create_image(0, 0, anchor="nw", tags="plaque")
-        self.entree = tk.Entry(self, font=police(10), bg=c["survol"], fg=c["texte"], insertbackground=c["texte"], selectbackground=c["ok"], selectforeground=FOND, relief="flat", bd=0, highlightthickness=0)
-        self.entree.insert(0, bloc.texte)
-        self.exemple = tk.Label(self.entree, text=self.EXEMPLE, font=police(10), bg=c["survol"], fg=c["doux"], bd=0, padx=px(1), pady=0, cursor="xterm")
-        self.create_window(px(16), px(19), anchor="w", window=self.entree, tags="entree")
-        self.exemple.bind("<Button-1>", lambda _: self.entree.focus_set())
-        self.bind("<Button-1>", lambda _: self.entree.focus_set())
-        self.entree.bind("<KeyRelease>", lambda _: self._attendre())
-        for evenement in ("<FocusIn>", "<FocusOut>"):
-            self.entree.bind(evenement, lambda _: self.after_idle(self._peindre))
-        self.bind("<Configure>", lambda _: self._peindre())
-        self._montrer_exemple()
+        super().__init__(volet.contenu, volet.px, "Par exemple : H510 Flow", self._attendre)
+        self.volet, self.bloc, self.minuteur = volet, bloc, None
+        self.mettre(bloc.texte)
         self.entree.focus_set()
 
     def recevoir(self, bloc):
         """Seulement si le texte a changé ailleurs qu'ici : un boîtier vient d'être choisi."""
         self.bloc = bloc
         if self.entree.get() != bloc.texte:
-            self.entree.delete(0, "end")
-            self.entree.insert(0, bloc.texte)
-            self._montrer_exemple()
+            self.mettre(bloc.texte)
 
     def destroy(self):
         if self.minuteur:
             self.after_cancel(self.minuteur)
         super().destroy()
 
-    def _montrer_exemple(self):
-        if self.entree.get():
-            self.exemple.place_forget()
-        else:
-            self.exemple.place(x=self.px(2), rely=0.5, anchor="w")
-
     def _attendre(self):
-        self._montrer_exemple()
         if self.minuteur:
             self.after_cancel(self.minuteur)
         self.minuteur = self.after(FRAPPE_MS, self._chercher)
@@ -590,18 +531,6 @@ class LaRecherche(tk.Canvas):
         if self.entree.get() != self.bloc.texte:
             self.bloc = Recherche(self.entree.get())
             self.volet.agir(("chercher", self.bloc.texte))
-
-    def _peindre(self):
-        l, h = self.winfo_width(), self.px(38)
-        if l < 40:
-            return
-        plan = Planche(l, h, FOND)
-        plan.rectangle(0, 0, l, h, h / 2, COULEURS["survol"])
-        if self.focus_get() is self.entree:
-            plan.contour(0, 0, l, h, h / 2, COULEURS["ok"], self.px(2))
-        self.photo = plan.vers()
-        self.itemconfigure("plaque", image=self.photo)
-        self.itemconfigure("entree", width=l - 2 * self.px(16))
 
 
 BLOCS = {Tete: LaTete, Carte: UneCarte, Ligne: UneLigne, Legende: LaLegende, Lien: LeRenvoi, Pilules: LesPilules, Recherche: LaRecherche}
