@@ -1,3 +1,4 @@
+import gc
 import tempfile
 import time
 import tkinter as tk
@@ -263,6 +264,7 @@ class TestVraieBulle(unittest.TestCase):
     def test_un_clic(self):
         """Hors de l'écran : le titre a sa couleur, et un clic ferme la bulle avant d'ouvrir quoi que ce soit."""
         racine = tk.Tk()
+        self.addCleanup(gc.collect)  # après l'avoir détruite : ramassée plus tard par un autre fil, elle arrêterait Python net
         self.addCleanup(racine.destroy)
         racine.withdraw()
         dessin.preparer_polices(racine)
