@@ -161,9 +161,9 @@ class _Lancement(ctypes.Structure):  # SHELLEXECUTEINFOW
     ]
 
 
-def lancer_en_administrateur(fichier, options, fenetre=None):
-    """(processus, "") ou (None, REFUSE | ECHEC). Windows demande son accord à l'utilisateur."""
-    x = _Lancement(taille=ctypes.sizeof(_Lancement), masque=0x40 | 0x100 | 0x400, fenetre=fenetre, verbe="runas", fichier=fichier, options=options)
+def lancer_en_administrateur(fichier, options, fenetre=None, visible=False):
+    """(processus, "") ou (None, REFUSE | ECHEC). Windows demande son accord à l'utilisateur. `visible` : pour un programme qui a sa propre fenêtre."""
+    x = _Lancement(taille=ctypes.sizeof(_Lancement), masque=0x40 | 0x100 | 0x400, fenetre=fenetre, verbe="runas", fichier=fichier, options=options, montrer=visible)
     if ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteExW(ctypes.byref(x)) and x.processus:
         return x.processus, ""
     return None, REFUSE if ctypes.get_last_error() == 1223 else ECHEC

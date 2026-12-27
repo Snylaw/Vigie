@@ -258,6 +258,22 @@ class Garde(unittest.TestCase):
         self.assertEqual((d.garde, d.visible), (False, ECHEC))
 
 
+class Demande(unittest.TestCase):
+    def test_visible_ou_non(self):
+        """L'installateur d'un autre s'affiche ; la partie de Vigie qui a des droits n'a rien à montrer. `shell32` est faux : Windows ne demande rien."""
+        vus, vraie = [], ctypes.WinDLL
+
+        def lancer(x):
+            vus.append((x._obj.verbe, x._obj.fichier, x._obj.montrer))
+            x._obj.processus = 7
+            return True
+
+        with mock.patch.object(ctypes, "WinDLL", lambda nom, **options: mock.Mock(ShellExecuteExW=lancer) if nom == "shell32" else vraie(nom, **options)):
+            for visible, montrer in ((False, 0), (True, 1)):
+                self.assertEqual(droits.lancer_en_administrateur("x.exe", "", visible=visible), (7, ""))
+                self.assertEqual(vus.pop(), ("runas", "x.exe", montrer))
+
+
 class Groupe(unittest.TestCase):
     def test_vraies_lectures(self):
         self.assertTrue(droits._nom_du_groupe())

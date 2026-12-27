@@ -216,9 +216,9 @@ class TestInstaller(Dossier):
         self.lancer = mock.patch.object(droits, "lancer_en_administrateur", side_effect=self.pendant).start()
         self.reponse, self.modifiable = (None, ""), None
 
-    def pendant(self, programme, options, fenetre):
+    def pendant(self, programme, options, fenetre, visible=False):
         """Windows demande l'accord : c'est là qu'un autre programme pourrait échanger le fichier."""
-        self.lance = programme, options, fenetre
+        self.lance = programme, options, fenetre, visible
         try:
             Path(programme).write_bytes(b"MZ autre chose")
             self.modifiable = True
@@ -228,7 +228,7 @@ class TestInstaller(Dossier):
 
     def test_officiel(self):
         self.assertEqual(apo.installer(str(self.exe), 42), "")
-        self.assertEqual((self.lance, self.modifiable, self.exe.exists()), ((str(self.exe), "", 42), False, False))
+        self.assertEqual((self.lance, self.modifiable, self.exe.exists()), ((str(self.exe), "", 42, True), False, False))
 
     def test_echange_avant(self):
         self.exe.write_bytes(b"MZ pas officiel")
@@ -243,7 +243,7 @@ class TestInstaller(Dossier):
         with mock.patch.object(apo, "lire", lambda chemin, nom: str(self.ou) if nom == "InstallPath" else None):
             self.assertEqual((apo.brancher(), self.lancer.called), (droits.ECHEC, False))
             (self.ou / "DeviceSelector.exe").write_bytes(b"MZ")
-            self.assertEqual((apo.brancher(7), self.lance), ("", (str(self.ou / "DeviceSelector.exe"), "", 7)))
+            self.assertEqual((apo.brancher(7), self.lance), ("", (str(self.ou / "DeviceSelector.exe"), "", 7, True)))
 
 
 if __name__ == "__main__":

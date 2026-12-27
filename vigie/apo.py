@@ -208,7 +208,7 @@ def brancher(fenetre=None):
 
 
 def _attendre(programme, fenetre):
-    processus, raison = droits.lancer_en_administrateur(str(programme), "", fenetre)
+    processus, raison = droits.lancer_en_administrateur(str(programme), "", fenetre, visible=True)
     if processus:
         noyau = ctypes.WinDLL("kernel32")
         noyau.WaitForSingleObject(ctypes.c_void_p(processus), ctypes.c_uint(0xFFFFFFFF))
