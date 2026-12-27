@@ -475,6 +475,18 @@ class TestMoteur(Base):
         p.montrer()
         self.assertEqual(self.moteur()[1], ["L'installer", "Sans l'installer"])
 
+    def test_consignes(self):
+        """Ce qu'il faut cocher dans la fenêtre de l'installateur, avec les noms de ce PC."""
+        p = self.ouvrir()
+        p.travail = page_son.INSTALLE
+        p.moteur.montrer()
+        dit = p.moteur.detail["text"].replace("\xa0", " ")
+        self.assertIn(f"coche « {CASQUE_UN.nom} » sous « Playback devices », et « {MICRO_UN.nom} » sous « Capture devices ». Clique sur OK, puis sur Finish.", dit)
+        p.etat, p.choix.appareils = page_son.A_POSER, {CASQUE: DEUX}
+        p.moteur.montrer()
+        dit = p.moteur.detail["text"].replace("\xa0", " ")
+        self.assertTrue(dit.startswith(f"Coche « {CASQUE_DEUX.nom} » sous « Playback devices ». Clique sur OK. Le son"), dit)
+
     def test_pas_deux_fois(self):
         p = self.ouvrir()
         p.travail = page_son.TELECHARGE

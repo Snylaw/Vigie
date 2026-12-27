@@ -241,9 +241,9 @@ class Moteur(tk.Frame):
         if page.travail == TELECHARGE:
             return "Je télécharge Equalizer APO…", f"{page.avance} %. Ensuite, Windows te demandera ton accord.", "Un instant…", ""
         if page.travail == INSTALLE:
-            a_cocher = [f"« {x[0].nom} » sous « {APPAREIL[e][1]} »" for e, x in page.presents.items() if x and (e == page.ecran or page.etat == ABSENT)]
-            fin = "Le son du PC se coupe quelques secondes, le temps de son test : c'est normal."
-            return "À toi de jouer, dans la fenêtre d'Equalizer APO", f"Elle est en anglais. Coche {', et '.join(a_cocher)}, puis clique sur OK. {fin}", "En attente…", ""
+            debut, fin = ("Elle est en anglais : Next, I Agree, Next, Install. Dans la liste, coche", "Clique sur OK, puis sur Finish.") if page.etat == ABSENT else ("Coche", "Clique sur OK.")
+            a_cocher = [f"« {a.nom} » sous « {APPAREIL[e][1]} »" for e in page.presents if (a := page._branche(e)) and (e == page.ecran or page.etat == ABSENT)]
+            return "À toi de jouer, dans la fenêtre d'Equalizer APO", f"{debut} {', et '.join(a_cocher)}. {fin} Le son du PC se coupe quelques secondes, le temps de son test : c'est normal.", "En attente…", ""
         if page.etat == EN_MARCHE:
             if page.ecran == MICRO:
                 return "C'est en marche : les autres t'entendent avec ce réglage", "Dans tes jeux et tes applis, même quand Vigie est fermée.", "", "Couper"
