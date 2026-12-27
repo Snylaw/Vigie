@@ -152,11 +152,12 @@ class TestAnnonce(unittest.TestCase):
             surveille.main()
         self.assertEqual((main.call_args.args, fin.exception.code), ((["--autoriser", "Vigie"],), 77))
 
-    def test_desinstaller_rend_l_acces(self):
+    def test_desinstaller_rend_tout(self):
+        """L'accès complet, et le moteur audio à ses réglages d'avant."""
         for garde in (False, True):
-            with mock.patch.object(sys, "argv", ["Vigie.exe", "--desinstaller"]), mock.patch("surveille.plateau.arreter_autre"), mock.patch("surveille.demarrage.desactiver"), mock.patch("surveille.acces.garde", lambda: garde), mock.patch("surveille.acces.retirer") as retirer:
+            with mock.patch.object(sys, "argv", ["Vigie.exe", "--desinstaller"]), mock.patch("surveille.plateau.arreter_autre"), mock.patch("surveille.demarrage.desactiver"), mock.patch("surveille.acces.garde", lambda: garde), mock.patch("surveille.acces.retirer") as retirer, mock.patch("apo.rendre") as rendre:
                 surveille.main()
-            self.assertEqual(retirer.called, garde)
+            self.assertEqual((retirer.called, rendre.called), (garde, True))
 
     def test_le_lecteur_recoit_ses_ordres(self):
         """L'exe installé est aussi le second programme."""
