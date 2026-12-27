@@ -868,7 +868,21 @@ class Fenetre(tk.Tk):
 
     # ------------------------------------------------------------ affichage
 
+    def report_callback_exception(self, *_):
+        """Une erreur dans un clic ou un minuteur : tkinter ne la montrerait à personne."""
+        self.surveillance.journal.erreur()
+
     def _relever(self):
+        encore = True
+        try:
+            encore = self._traiter()
+        except Exception:  # un message raté ne doit pas arrêter les suivants
+            self.surveillance.journal.erreur()
+        if encore:
+            self.after(200, self._relever)
+
+    def _traiter(self):
+        """Ce que les fils à part ont déposé. Renvoie False quand l'outil vient de se fermer."""
         derniere = None
         try:
             while True:
@@ -903,7 +917,7 @@ class Fenetre(tk.Tk):
                     self.voisins = reste[0]
                 elif genre == "plateau":
                     if not self._suivre_plateau(reste[0]):
-                        return
+                        return False
                 elif genre == "etape":
                     self.etape.configure(text=reste[0])
                 elif genre == "test":
@@ -918,7 +932,7 @@ class Fenetre(tk.Tk):
         if self.plateau.survole and not self.plateau.souris_dessus():
             self._fermer_apercu()
         self._suivre_droits()
-        self.after(200, self._relever)
+        return True
 
     def _verdict(self, incident):
         """(état du schéma, icône, titre, détail, couleur, lieu de la panne)."""
@@ -1030,14 +1044,14 @@ class Fenetre(tk.Tk):
         self.explication.configure(text=self.fiches[choix[0]] if choix else "")
 
     def _diagnostiquer(self, relancer=True):
+        if relancer:  # d'abord : une erreur ne doit pas arrêter les suivants
+            self.after(60000, self._diagnostiquer)
         historique = diagnostic.charger(self.dossier)
         self._montrer_rythme(historique.rythme)
         constats = diagnostic.diagnostiquer(self.reseau, self.voisins, historique, self.test)
         if constats != self.constats:  # ne pas redessiner sous les yeux pour rien
             self.constats = constats
             self._afficher_constats()
-        if relancer:
-            self.after(60000, self._diagnostiquer)
 
     def _montrer_rythme(self, r):
         self.heures.montrer(r)

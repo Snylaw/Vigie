@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from moteur import CAUSES, LOCAL, SERVICE
+from moteur import CAUSES, DATE, LOCAL, SERVICE
 
 JOURS = 28
 DEBUT_JOUR = 5  # h : une soirée qui finit à 2 h du matin compte pour un seul jour
@@ -40,12 +40,13 @@ def _temps(chemin, garder):
         return _lus[chemin.name]
     temps = Counter()
     try:
-        with chemin.open(newline="", encoding="utf-8-sig") as f:
+        with chemin.open(newline="", encoding="utf-8-sig", errors="replace") as f:
             lignes = csv.reader(f, delimiter=";")
             combien, ou = map(next(lignes).index, ("mesures", "liaison"))
             for x in lignes:
-                temps[x[0][:13], x[ou]] += int(x[combien])
-    except (OSError, ValueError, StopIteration, IndexError):
+                if len(x) > max(combien, ou) and x[combien].isdecimal() and DATE.fullmatch(x[0]):  # sinon abîmée
+                    temps[x[0][:13], x[ou]] += int(x[combien])
+    except (OSError, ValueError, StopIteration, csv.Error):
         pass
     if garder:
         _lus[chemin.name] = dict(temps)

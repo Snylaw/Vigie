@@ -127,6 +127,44 @@ class Charge(unittest.TestCase):
         self.assertIn("pas pu", titres(regles_test(test((2, 6), (2, 6, 0, None), (2, 6, 0, None)))))
 
 
+class JournauxAbimes(unittest.TestCase):
+    """Une ligne abîmée est sautée, les autres comptent : Vigie doit toujours s'ouvrir."""
+
+    JOUR, MAINTENANT = "2026-12-23", datetime(2026, 12, 23, 14, 30)
+
+    def charger(self, nom, abimer):
+        minutes = [f"{self.JOUR} 10:{m:02};3;28;0;6;30;0;60;Wi-Fi 5 GHz;88;4,0;3,3" for m in range(40)]
+        with tempfile.TemporaryDirectory() as d:
+            for fichier, entete, lignes in (
+                (f"mesures-{self.JOUR}.csv", Journal.ENTETE_MINUTES, minutes),
+                ("incidents.csv", Journal.ENTETE_INCIDENTS, [f"{self.JOUR} 10:0{n}:00;{self.JOUR} 10:0{n}:30;30;Coupure;Ligne internet;364;Câble;;non;non;;;;" for n in (1, 2)]),
+                ("lags.csv", Journal.ENTETE_LAGS, [f"{self.JOUR} 10:05:00;Ce PC;Câble;x"]),
+            ):
+                octets = "\n".join([";".join(entete), *lignes, ""]).encode("utf-8-sig")
+                Path(d, fichier).write_bytes(abimer(octets) if fichier.startswith(nom) else octets)
+            h = charger(d, self.MAINTENANT)
+        return round(h.heures * 60), len(h.incidents), len(h.lags)
+
+    def test_lignes_sautees(self):
+        def francais(octets):  # réenregistré par un tableur
+            return octets.replace(b"2026-12-23", b"23/12/2026")
+
+        for nom, abimer, attendu in (
+            ("aucun", None, (40, 2, 1)),
+            ("mesures", lambda x: x + b"2026-12-23 10:41;3", (40, 2, 1)),
+            ("mesures", lambda x: x + b"\0" * 300, (40, 2, 1)),
+            ("mesures", lambda x: x.replace(b";60;", b";soixante;", 1), (39, 2, 1)),
+            ("mesures", lambda x: x.replace(b";28;", b";\xff;", 1), (39, 2, 1)),
+            ("mesures", francais, (0, 2, 1)),
+            ("incidents", lambda x: x + b"2026-12-23 10:03:00;2026", (40, 2, 1)),
+            ("incidents", francais, (40, 0, 1)),
+            ("incidents", lambda x: x.decode("utf-8-sig").encode("cp1252"), (40, 0, 1)),
+            ("lags", lambda x: x + b"2026-1", (40, 2, 1)),
+        ):
+            with self.subTest(nom=nom, attendu=attendu):
+                self.assertEqual(self.charger(nom, abimer), attendu)
+
+
 class Passe(unittest.TestCase):
     def test_chargement_cumule_et_limite_a_7_jours(self):
         with tempfile.TemporaryDirectory() as d:
