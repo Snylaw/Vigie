@@ -101,6 +101,12 @@ def rafraichir_pieces():
     return bool(r and r.get("neuve"))
 
 
+def prendre_le_moteur(suivre=None):
+    """Télécharge l'installateur du moteur audio de l'écran Son ; son chemin, ou "" si ça a raté."""
+    r = _a_part("moteur", 1800, suivre)
+    return r.get("fichier", "") if r else ""
+
+
 def vient_d_etre_installee():
     """(réussie, version, notes) à la première ouverture après une mise à jour, sinon None."""
     try:
@@ -413,6 +419,11 @@ def servir(action, reponse):
         elif action == "pieces":
             demarrage.finir_avec_la_fenetre()
             repondre(neuve=_reprendre_les_pieces())
+        elif action == "moteur":
+            import apo
+
+            demarrage.finir_avec_la_fenetre()
+            repondre(fichier=apo.telecharger(avance))
         elif action == "acces":
             import acces
 
