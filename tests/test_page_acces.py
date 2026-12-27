@@ -14,6 +14,8 @@ class TestAcces(Ecran):
         super().setUp()
         self.app.droits = self.d = Droits("VigieTest")
         self.app.debloquer, self.app.colorer_menu = mock.Mock(), mock.Mock()
+        mock.patch.object(acces, "ici", lambda: self.ici).start()
+        self.ici = "ici"
 
     def page(self):
         p = PageAcces(self.racine, self.app)
@@ -45,6 +47,10 @@ class TestAcces(Ecran):
         ):
             dit = self.etat(p, **valeurs)
             self.assertEqual((titre in dit[0], dit[1]), (True, boutons), dit)
+
+    def test_depuis_les_sources(self):
+        self.ici = None
+        self.assertEqual(self.etat(self.page()), ("Accès limité", ["Débloquer", "Plus tard"]))
 
     def test_boutons(self):
         p = self.page()

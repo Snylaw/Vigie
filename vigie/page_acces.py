@@ -10,7 +10,7 @@ from droits import ATTENTE, ECHEC, FERME, OUVERT, REFUSE
 # (icône, titre, détail). Les quatre premières sont celles des écrans qui y gagnent.
 CHANGE = (
     ("\ue945", "Corriger en un clic", "Vigie change les réglages de tout le PC sans que Windows te redemande ton accord à chaque fois."),
-    ("\ue701", "Voir qui télécharge", "Elle compte tout ce que chaque programme reçoit. Sans cet accès, une bonne partie lui échappe."),
+    ("\ue701", "Voir qui télécharge", "Elle sait bien mieux quel programme prend ta connexion. Sans cet accès, une bonne partie lui échappe."),
     ("\uec4a", "Compter les images par seconde", "Dès maintenant, et à chaque partie."),
     ("\uebe8", "Expliquer un écran bleu", "Elle lit quel pilote l'a causé."),
 )
@@ -81,10 +81,12 @@ class PageAcces(tk.Frame):
             dire, oui, autre = ("L'accès n'a pas pu être gardé", "La partie protégée de Vigie n'a pas démarré : un antivirus l'a peut-être arrêtée. Tu peux ouvrir l'accès complet jusqu'à ce que tu fermes Vigie.", "alerte"), "Réessayer", JUSTE_UNE_FOIS
         elif d.visible == OUVERT:
             dire, oui, autre = ("Accès complet, jusqu'à ce que tu fermes Vigie", "Autorise-la une fois pour toutes, et tu n'auras plus à le refaire.", "ok"), "Autoriser Vigie", ""
+        elif not acces.ici():  # lancée depuis ses sources
+            dire, oui, autre = ("Accès limité", "Pour pouvoir le garder, fabrique d'abord Vigie (outils/fabriquer.py). Sinon, il s'ouvre jusqu'à ce que tu la fermes.", "doux"), "Débloquer", "Plus tard"
         elif REFUSE in (d.refus, d.etat):
             dire, oui, autre = ("Tu n'as pas donné ton accord", "Rien n'a changé. Tu peux réessayer quand tu veux.", "doux"), "Réessayer", "Plus tard"
         else:
-            dire, oui, autre = ("Autorise Vigie une fois pour toutes", self.retrait or "Windows te demande ton accord maintenant, puis plus jamais, même quand ton PC redémarre.", "doux"), "Autoriser Vigie", "Plus tard"
+            dire, oui, autre = ("Autorise Vigie une fois pour toutes", self.retrait or "Windows te demande ton accord maintenant, puis il le garde, même quand ton PC redémarre.", "doux"), "Autoriser Vigie", "Plus tard"
         self.champ.dire(*dire)
         self._bouton(self.oui, "En attente…" if oui is None else oui, oui is not None)
         self._bouton(self.autre, autre, True)
