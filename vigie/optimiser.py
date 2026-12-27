@@ -9,6 +9,7 @@ import time
 from collections import namedtuple
 from datetime import datetime
 
+import acces
 import bascules
 import controle
 import corrections
@@ -136,8 +137,8 @@ def _deux_positions(cle, nom, allumee, aide, oter, mettre, eteinte=""):
 
 
 def _corriges(cles, attente=()):
-    """[Reglage] de ce que Vigie a corrigé et peut remettre comme avant. La localisation a déjà sa tuile."""
-    restent, reglages = [x for x in cles if x != "position"], []
+    """[Reglage] de ce que Vigie a corrigé et peut remettre comme avant. La localisation a déjà sa tuile, et l'accès complet, son écran."""
+    restent, reglages = [x for x in cles if x != "position" and not (x == "images" and acces.garde())], []
     while restent:
         groupe = next((g for g in ENSEMBLES if restent[0] in g), restent[:1])
         siennes = " ".join(x for x in groupe if x in restent)

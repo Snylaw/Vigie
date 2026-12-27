@@ -1,7 +1,8 @@
 """Les corrections que Vigie fait elle-même : appliquer, relire pour être sûr, et garder la valeur d'avant pour pouvoir annuler.
 
-Celles qui touchent tout le PC demandent l'administrateur. Un second programme s'en charge, lancé avec l'accord de Windows :
-il n'accepte que les clés et les valeurs de la liste ci-dessous, puis s'arrête. La fenêtre, elle, reste sans droits.
+Celles qui touchent tout le PC demandent l'administrateur. Un second programme s'en charge : il n'accepte que les clés et les
+valeurs de la liste ci-dessous, puis s'arrête. Windows demande son accord pour le lancer, sauf si l'accès complet est gardé
+(acces.py). La fenêtre, elle, reste sans droits.
 """
 
 import ctypes
@@ -17,6 +18,7 @@ from collections import namedtuple
 from ctypes import wintypes
 from urllib.parse import quote, unquote
 
+import acces
 import droits
 import oublis
 from materiel import octets
@@ -345,12 +347,18 @@ CORRECTIONS = {
 ACCORD = "Windows te demandera ton accord."
 
 
+def a_demander(cle, valeur):
+    """Faut-il l'accord de Windows même quand l'accès complet est gardé ? N'importe quel programme peut s'adresser à la copie protégée : elle ne fait rien qui affaiblirait le PC."""
+    return cle == "depart" or (cle, valeur) == ("correctifs", "4")
+
+
 def ensuite(cles):
     """Ce qui attend l'utilisateur au clic sur « Corriger »."""
     c = [CORRECTIONS[x] for x in cles]
+    accord = acces.annonce(ACCORD) if any(x.permis for x in c) else ""
     if any(x.redemarrer for x in c):
-        return ACCORD.replace(".", ", puis il faudra redémarrer.")
-    return ACCORD if any(x.permis for x in c) else ""
+        return ACCORD.replace(".", ", puis il faudra redémarrer.") if accord else "Il faudra redémarrer ensuite."
+    return accord
 
 
 # ---------------------------------------------------------------- côté administrateur
@@ -399,15 +407,15 @@ AUTRES = {
 }
 
 
-def servir(demandes):
-    """Applique les « clé=valeur » reçues. Le code de fin dit lesquelles ont échoué, un bit chacune."""
+def servir(demandes, protegee=False):
+    """Applique les « clé=valeur » reçues. Le code de fin dit lesquelles ont échoué, un bit chacune. `protegee` : sans que Windows ait redemandé son accord."""
     echecs = 0
     for i, demande in enumerate(demandes[:30]):
         cle, _, valeur = demande.partition("=")
         valeur = unquote(valeur)
         permis, faire = AUTRES.get(cle) or (CORRECTIONS[cle].permis, CORRECTIONS[cle].mettre) if cle in AUTRES or cle in CORRECTIONS else ("", None)
         try:
-            if permis and re.fullmatch(permis, valeur):
+            if permis and re.fullmatch(permis, valeur) and not (protegee and a_demander(cle, valeur)):
                 faire(valeur)
             else:
                 echecs |= 1 << i
@@ -430,10 +438,24 @@ def _devant():
 
 def en_administrateur(demandes, attendre_ms=ATTENDRE_MS):
     """`demandes` : [(clé, valeur)]. Renvoie ({celles qui sont refusées}, "" ou la raison : droits.REFUSE, droits.ECHEC)."""
-    gele = getattr(sys, "frozen", False)
-    programme = sys.executable if gele else os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-    options = "--corriger " + " ".join(f"{cle}={quote(valeur, safe='')}" for cle, valeur in demandes)
-    processus, raison = droits.lancer_en_administrateur(programme, options if gele else f'"{os.path.abspath(__file__)}" {options}', _devant())
+    if acces.garde() and not any(a_demander(*x) for x in demandes) and (r := acces.demander("corriger", *_en_mots(demandes), limite_s=attendre_ms / 1000)):
+        refusees = _refusees(demandes, r["code"])
+        reglages = [x for x in demandes if x in refusees and x[0] in CORRECTIONS]
+        if not reglages:
+            return refusees, ""
+        # La copie ne connaît pas encore ce réglage, ou n'y arrive pas hors de la session : comme avant, avec l'accord de Windows.
+        encore, raison = _avec_accord(reglages, attendre_ms)
+        return refusees - {*reglages} | encore, raison
+    return _avec_accord(demandes, attendre_ms)
+
+
+def _en_mots(demandes):
+    return [f"{cle}={quote(valeur, safe='')}" for cle, valeur in demandes]
+
+
+def _avec_accord(demandes, attendre_ms):
+    options = " ".join(("--corriger", *_en_mots(demandes)))
+    processus, raison = droits.lancer_en_administrateur(*droits._programme(options, __file__), _devant())
     if not processus:
         return set(demandes), raison
     code = wintypes.DWORD()
@@ -441,7 +463,11 @@ def en_administrateur(demandes, attendre_ms=ATTENDRE_MS):
     _k.CloseHandle(processus)
     if not fini or not code.value & RECU:
         return set(demandes), droits.ECHEC
-    return {x for i, x in enumerate(demandes) if code.value & 1 << i}, ""
+    return _refusees(demandes, code.value), ""
+
+
+def _refusees(demandes, code):
+    return {x for i, x in enumerate(demandes) if code & 1 << i or not code & RECU}
 
 
 def _appliquer(valeurs, en_plus=()):

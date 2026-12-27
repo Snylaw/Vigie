@@ -39,7 +39,7 @@ class TestPage(Ecran):
         self.journal = Journal(dossier.name)
         a = self.app = FausseApp()
         a.dossier, a.memoire_go, a.duree, a.debloquer = dossier.name, 32, str, mock.Mock()
-        a.droits = types.SimpleNamespace(etat=FERME, accord=ABSENT)
+        a.droits = types.SimpleNamespace(visible=FERME, garde=False, accord=ABSENT)
         a.surveillance = types.SimpleNamespace(parties=mock.Mock(en_cours=lambda: None), sonde=types.SimpleNamespace(carte=None))
 
     def page(self):
@@ -80,13 +80,17 @@ class TestPage(Ecran):
         p.montrer()
         self.racine.update()
         self.assertIn("une seule fois", self.dire(p)[0])
+        self.app.droits.garde = self.app.acces_complet = True  # la copie protégée les compte
+        p.droits_changes(OUVERT)
+        self.racine.update()
+        self.assertIsNone(self.dire(p))
 
     def test_acces_complet_ouvert(self):
         """Ouvert par le cadenas, il ne dure pas : l'accord de compter reste à proposer. Donné, il n'y a plus rien à dire."""
         self.app.acces_complet = True
         self.journal.partie(partie())
         for accord, propose in ((ABSENT, True), (BIENTOT, False), (SANS_EFFET, False), (DONNE, False)):
-            self.app.droits = types.SimpleNamespace(etat=OUVERT, accord=accord)
+            self.app.droits = types.SimpleNamespace(visible=OUVERT, garde=False, accord=accord)
             p = self.page()
             self.assertEqual(bool(self.dire(p)), propose, accord)
             self.assertEqual(p.comparaison.detail["text"], MODE_D_EMPLOI)  # rien d'autre ne manque

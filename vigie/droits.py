@@ -1,8 +1,8 @@
 """Ce que Windows réserve à l'administrateur : images par seconde, téléchargements exacts, pilote d'un écran bleu.
 
 La fenêtre, elle, reste sans droits : sinon tout ce qu'elle ouvre (navigateur, jeu) en hériterait.
-Un second programme, lancé avec l'accord de Windows, lit ces mesures et les envoie chaque seconde
-par un tube. Il ne reçoit aucun ordre, et s'arrête dès que la fenêtre n'écoute plus.
+Un second programme lit ces mesures et les envoie chaque seconde par un tube. Il ne reçoit aucun ordre, et s'arrête
+dès que la fenêtre n'écoute plus. Windows demande son accord pour le lancer : à chaque fois, ou une seule (acces.py).
 
 Les images par seconde, seules, peuvent s'en passer : Windows laisse les compter ceux qui sont dans son groupe
 « Utilisateurs du journal de performances ». Un seul accord y met ce compte, et la fenêtre compte alors elle-même.
@@ -21,6 +21,9 @@ from ctypes import wintypes
 FERME, ATTENTE, REFUSE, ECHEC, OUVERT = "fermé", "attente", "refusé", "échec", "ouvert"
 ABSENT, BIENTOT, DONNE, SANS_EFFET = "absent", "bientôt", "donné", "sans effet"  # l'accord de compter les images, donné une fois pour toutes
 TOUJOURS = "toujours"
+LANCER_S = 20  # le temps qu'une tâche planifiée démarre
+GARDER_S = 30  # l'accès gardé : le lecteur s'arrête quand il n'a pas servi pendant ce temps
+RELANCER_S = 10  # et ne repart pas plus souvent que ça, même s'il s'arrête tout seul
 IMAGES_MIN = 5  # images par seconde en dessous desquelles un programme ne nous intéresse pas
 MINIDUMPS = r"C:\Windows\Minidump"
 
@@ -33,6 +36,7 @@ for _fonction, _retour, *_arguments in (
     (_k.CreateFileW, _H, wintypes.LPCWSTR, _D, _D, ctypes.c_void_p, _D, _D, _H),
     (_k.WaitForSingleObject, _D, _H, _D),
     (_k.CloseHandle, wintypes.BOOL, _H),
+    (_k.PeekNamedPipe, wintypes.BOOL, _H, ctypes.c_void_p, _D, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p),
 ):
     _fonction.restype, _fonction.argtypes = _retour, _arguments
 _INVALIDE = _H(-1).value
@@ -59,8 +63,13 @@ def _mon_identifiant():
     return _identifiant(ctypes.c_void_p.from_buffer(x).value)
 
 
+seance = None  # la copie protégée tourne hors de toute séance : elle y met le compte qui l'a autorisée
+
+
 def _identifiant_de_la_seance():
     """Celui qui est devant l'écran : Windows a pu demander le mot de passe d'un autre compte pour donner son accord."""
+    if seance:
+        return seance
     w, noms = ctypes.WinDLL("wtsapi32", use_last_error=True), []
     for quoi in (7, 5):  # domaine, nom
         texte = ctypes.c_wchar_p()
@@ -115,6 +124,33 @@ def bientot():
     return accorde() == "oui" and not _dans_le_jeton(JOURNAL)
 
 
+# ---------------------------------------------------------------- le tube entre les deux programmes
+
+
+def creer_tube():
+    """(nom, tube) côté fenêtre ; tube : None si Windows refuse. Un seul client, sur ce PC."""
+    nom = f"Vigie-{os.urandom(16).hex()}"
+    tube = _k.CreateNamedPipeW(rf"\\.\pipe\{nom}", 3 | 0x80000, 1 | 8, 1, 0, 1 << 16, 0, None)
+    return nom, None if tube == _INVALIDE else tube
+
+
+def attendre_au_bout(tube, encore):
+    """Vrai quand l'autre programme est au bout du tube. `encore()` patiente un peu, et renvoie faux quand il ne viendra plus."""
+    while True:
+        if _k.ConnectNamedPipe(tube, None) or ctypes.get_last_error() in (535, 232):  # là, ou déjà reparti : sa réponse attend dans le tube
+            return bool(_k.SetNamedPipeHandleState(tube, ctypes.byref(_D(0)), None, None))  # lecture qui attend
+        if not encore():
+            return False
+
+
+def rejoindre(nom):
+    """Le tube, côté programme qui a des droits, ou None. SECURITY_ANONYMOUS : la fenêtre ne peut pas les lui emprunter par là."""
+    if not re.fullmatch(r"Vigie-[0-9a-f]{32}", nom):
+        return None
+    tube = _k.CreateFileW(rf"\\.\pipe\{nom}", 0xC0000000, 0, None, 3, 0x100000, None)
+    return None if tube == _INVALIDE else tube
+
+
 # ---------------------------------------------------------------- côté fenêtre
 
 
@@ -133,6 +169,13 @@ def lancer_en_administrateur(fichier, options, fenetre=None):
     return None, REFUSE if ctypes.get_last_error() == 1223 else ECHEC
 
 
+def _programme(options, module):
+    """(programme, options) pour relancer Vigie, ou ce module quand elle tourne depuis ses sources."""
+    if getattr(sys, "frozen", False):
+        return sys.executable, options
+    return os.path.join(os.path.dirname(sys.executable), "pythonw.exe"), f'"{os.path.abspath(module)}" {options}'
+
+
 class Droits:
     def __init__(self, identite="Vigie", lancer=lancer_en_administrateur):
         self.identite, self._lancer = identite, lancer
@@ -141,12 +184,25 @@ class Droits:
         self.fin = threading.Event()
         self.compteur = None  # celui de la fenêtre, pendant une partie ; False : pas pour cette partie
         self.sourd = False  # accord donné, mais Windows refuse quand même
+        self.seule = None  # pendant une partie : la fenêtre sait-elle en compter les images sans le lecteur ?
+        self.garde = False  # accès donné une fois pour toutes : la copie protégée fait alors le lecteur
+        self.en_cours, self.refus = False, ""  # Windows attend la réponse, ou reprend ses droits ; ce qu'il a répondu la dernière fois
+        self.rend = False  # l'accès est en train d'être rendu : le lecteur doit libérer ses fichiers
+        self.regarde = False  # la fenêtre se voit
+        self.besoin = self.lance = -float("inf")  # la dernière fois que le lecteur a servi, et qu'il est parti
         self._oublier()
 
     def _oublier(self):
         self.images = {}  # {processus: durée en ms de chacune de ses images, sur la dernière seconde}
         self.tcp = {}  # {processus: (octets reçus depuis le début, chemin)}
         self.pannes = None  # {fichier d'écran bleu: pilote impliqué}
+
+    @property
+    def visible(self):
+        """L'état à montrer : l'accès gardé reste complet quand le lecteur se repose."""
+        if self.garde or self.etat == OUVERT:
+            return OUVERT
+        return ATTENTE if self.en_cours else self.refus or self.etat
 
     @property
     def accord(self):
@@ -160,6 +216,8 @@ class Droits:
 
     def images_de(self, jeu):
         """Durée en ms des images de ce processus sur la dernière seconde, ou None. À chaque mesure, et avec None hors d'une partie : le comptage s'arrête alors."""
+        if not jeu:
+            self.seule = None
         if self.etat == OUVERT or not jeu:
             if self.compteur:
                 self.compteur.arreter()
@@ -174,35 +232,78 @@ class Droits:
                 else:
                     self.sourd = True
                     compteur.arreter()
+            self.seule = bool(self.compteur)
         return self.compteur.prendre().get(jeu) if self.compteur else None
 
+    def veiller(self, utile):
+        """À chaque mesure. L'accès gardé, le lecteur ne tourne que s'il sert : fenêtre ouverte, incident, ou jeu dont lui seul peut compter les images."""
+        t = time.monotonic()
+        if utile or self.regarde or self.seule is False:
+            self.besoin = t
+            if self.garde and not self.rend and self.etat == FERME and t - self.lance > RELANCER_S:
+                self.lance = t
+                self.demander()
+
+    def lire_pannes(self):
+        """{fichier d'écran bleu: pilote impliqué}, ou None si Windows ne nous laisse pas les lire."""
+        if not self.garde:
+            return self.pannes
+        import acces
+
+        return (acces.demander("pannes") or {}).get("pannes")
+
+    def autoriser(self, fenetre=None):
+        """L'accès complet, une fois pour toutes : Windows ne demande son accord que cette fois-là."""
+        if not self.en_cours:
+            self.en_cours = True
+            threading.Thread(target=self._autoriser, args=(fenetre,), daemon=True).start()
+
+    def _autoriser(self, fenetre):
+        import acces
+
+        try:
+            self.refus = acces.autoriser(fenetre)
+            self.garde = not self.refus
+        except OSError:
+            self.refus = ECHEC
+        finally:
+            self.en_cours = False
+
+    def retirer(self):
+        """Rend l'accès gardé : `garde` dit ensuite si c'est fait. Dure quelques secondes."""
+        import acces
+
+        self.en_cours = self.rend = True
+        try:
+            if self.fil:
+                self.fil.join(3)
+            acces.retirer()
+            self.garde = acces.garde()
+        finally:
+            self.en_cours = self.rend = False
+
     def demander(self, fenetre=None, toujours=False):
-        """`toujours` : du même accord, celui de compter les images sans plus jamais le redemander."""
+        """L'accès complet jusqu'à la fermeture de Vigie. `toujours` : du même accord, celui de compter les images sans plus jamais le redemander."""
         if self.etat not in (ATTENTE, OUVERT):
-            self.etat = ATTENTE
+            self.etat, self.refus = ATTENTE, ""
             self.fil = threading.Thread(target=self._suivre, args=(fenetre, toujours), daemon=True)
             self.fil.start()
 
     def _suivre(self, fenetre, toujours):
-        nom = f"Vigie-{os.urandom(16).hex()}"
-        # Un seul client, sur ce PC. Rien n'est jamais écrit d'ici : le droit ne sert qu'à régler le tube.
-        tube = _k.CreateNamedPipeW(rf"\\.\pipe\{nom}", 3 | 0x80000, 1 | 8, 1, 0, 1 << 16, 0, None)
-        if tube == _INVALIDE:
+        nom, tube = creer_tube()
+        if not tube:
             self.etat = ECHEC
             return
-        gele = getattr(sys, "frozen", False)
-        programme = sys.executable if gele else os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-        options = f"--mesures-admin {nom} {self.identite}{f' {TOUJOURS}' * toujours}"
-        self.processus, raison = self._lancer(programme, options if gele else f'"{os.path.abspath(__file__)}" {options}', fenetre)
-        etat = raison or ECHEC
+        self.processus, raison = self._lancer_la_copie(nom) if self.garde else self._lancer(*_programme(f"--mesures-admin {nom} {self.identite}{f' {TOUJOURS}' * toujours}", __file__), fenetre)
+        etat, limite = raison or ECHEC, time.monotonic() + LANCER_S
         try:
-            if self.processus and self._attendre(tube):
+            if not raison and attendre_au_bout(tube, lambda: self._encore(limite)):
                 import msvcrt
 
                 fichier, tube = os.fdopen(msvcrt.open_osfhandle(tube, os.O_RDONLY), "rb"), None
                 with fichier:
                     self.etat = OUVERT
-                    while not self.fin.is_set() and (ligne := fichier.readline(1 << 20)):
+                    while not self.fin.is_set() and not self._au_repos() and (ligne := fichier.readline(1 << 20)):
                         self._recevoir(json.loads(ligne))
                 etat = FERME
         except (OSError, ValueError):
@@ -211,18 +312,34 @@ class Droits:
             if tube:
                 _k.CloseHandle(tube)
             self._oublier()
+            if etat == ECHEC:
+                self.garde = False  # la tâche a disparu, ou un antivirus l'arrête : il reste l'accord à chaque fois
             self.etat = etat
 
-    def _attendre(self, tube):
-        """Vrai quand le lecteur est au bout du tube ; faux s'il s'est arrêté avant."""
-        while not self.fin.is_set():
-            if _k.ConnectNamedPipe(tube, None) or ctypes.get_last_error() == 535:
-                return bool(_k.SetNamedPipeHandleState(tube, ctypes.byref(_D(0)), None, None))  # lecture qui attend
-            if _k.WaitForSingleObject(self.processus, 50) == 0:
-                return False
-        return False
+    @staticmethod
+    def _lancer_la_copie(nom):
+        import acces
+
+        try:
+            acces.lancer(nom, "mesures")
+        except OSError:
+            return None, ECHEC
+        return None, ""
+
+    def _encore(self, limite):
+        """Le lecteur peut-il encore arriver ? Lancé par une tâche, on n'a que l'heure pour le savoir."""
+        if self.processus:
+            return not self.fin.is_set() and _k.WaitForSingleObject(self.processus, 50) != 0
+        return not self.fin.wait(0.05) and time.monotonic() < limite
+
+    def _au_repos(self):
+        return self.rend or self.garde and time.monotonic() - self.besoin > GARDER_S
 
     def _recevoir(self, x):
+        if "version" in x:
+            import acces
+
+            acces.tenir_a_jour(x)
         if "pannes" in x:
             self.pannes = x["pannes"]
         if "images" in x:
@@ -233,7 +350,7 @@ class Droits:
     def fermer(self):
         """Attend aussi la fin du lecteur : une mise à jour doit pouvoir remplacer ses fichiers."""
         self.fin.set()
-        if self.etat == OUVERT:
+        if self.etat == OUVERT and not self.garde:  # la copie protégée a ses propres fichiers
             self.fil.join(3)
         if self.processus:
             _k.WaitForSingleObject(self.processus, 4000)
@@ -488,31 +605,33 @@ def pannes(dossier=MINIDUMPS, fabricant=_fabricant):
 
 
 def servir(nom, identite, toujours=""):
-    if not re.fullmatch(r"Vigie-[0-9a-f]{32}", nom) or not re.fullmatch(r"\w{1,40}", identite) or toujours not in ("", TOUJOURS):
+    if not re.fullmatch(r"\w{1,40}", identite) or toujours not in ("", TOUJOURS) or not re.fullmatch(r"Vigie-[0-9a-f]{32}", nom):
         return
     if toujours:  # avant d'ouvrir le tube : la fenêtre, qui l'attend, regarde ensuite si c'est fait
         try:
             accorder("oui")
         except OSError:
             pass
-    # SECURITY_ANONYMOUS : la fenêtre ne peut pas emprunter les droits de ce programme par le tube.
-    tube = _k.CreateFileW(rf"\\.\pipe\{nom}", 0x40000000, 0, None, 3, 0x100000, None)
-    if tube == _INVALIDE:
-        return
-    import msvcrt
+    if tube := rejoindre(nom):
+        import msvcrt
 
+        with os.fdopen(msvcrt.open_osfhandle(tube, 0), "wb", buffering=0) as sortie:
+            diffuser(sortie, identite, lambda: {"pannes": pannes()})
+
+
+def envoyer(sortie, x):
+    sortie.write(json.dumps(x, separators=(",", ":")).encode() + b"\n")
+
+
+def diffuser(sortie, identite, d_abord):
+    """Les mesures, chaque seconde, jusqu'à ce que la fenêtre n'écoute plus. `d_abord()` : le premier message."""
     images = _Images(identite)
     try:
-        with os.fdopen(msvcrt.open_osfhandle(tube, 0), "wb", buffering=0) as sortie:
-
-            def envoyer(x):
-                sortie.write(json.dumps(x, separators=(",", ":")).encode() + b"\n")
-
-            envoyer({"pannes": pannes()})
-            tcp = _Tcp()
-            while True:
-                time.sleep(1)
-                envoyer({"images": images.prendre(), "tcp": tcp.lire()})
+        envoyer(sortie, d_abord())
+        tcp = _Tcp()
+        while True:
+            time.sleep(1)
+            envoyer(sortie, {"images": images.prendre(), "tcp": tcp.lire()})
     except OSError:
         pass  # la fenêtre est fermée
     finally:

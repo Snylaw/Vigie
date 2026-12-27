@@ -17,6 +17,7 @@ from collections import Counter, deque, namedtuple
 from ctypes import wintypes
 
 import menage
+from acces import annonce
 from pilotes import DEBUT, Resultat, executer
 
 GRAVE, A_VOIR, BIEN, NEUTRE = range(4)  # mêmes rangs que dans pilotes : la page est commune
@@ -265,7 +266,7 @@ def _souci(d, sante, abime, etat):
     if sante not in SAIN:
         return Ligne(GRAVE, titre, "Windows signale que ce disque est en mauvais état. Sauvegarde tes fichiers importants dès maintenant, puis fais-le remplacer.")
     if abime:
-        return Ligne(GRAVE, titre, "Windows y a trouvé des erreurs de rangement : des fichiers peuvent devenir illisibles. Sauvegarde ce qui compte, puis laisse-le réparer : quelques minutes, sans rien effacer. Il te demandera ton accord.", "Réparer", f"faire:disque\t{d.lettre}")
+        return Ligne(GRAVE, titre, "Windows y a trouvé des erreurs de rangement : des fichiers peuvent devenir illisibles. Sauvegarde ce qui compte, puis laisse-le réparer : quelques minutes, sans rien effacer." + annonce(" Il te demandera ton accord."), "Réparer", f"faire:disque\t{d.lettre}")
     if part < 0.05 or (d.lettre == "C" and d.libre < 10 * GO):
         return Ligne(GRAVE, titre, PRESQUE_PLEIN + " : Windows et les jeux peuvent ralentir, et les mises à jour échouer.")
     return Ligne(A_VOIR, titre, MANQUE) if part < 0.12 else None

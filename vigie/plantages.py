@@ -9,6 +9,7 @@ import re
 from collections import Counter, namedtuple
 from datetime import datetime, timedelta
 
+from acces import annonce
 from pilotes import DEBUT, Resultat, executer
 from programmes import nom_lisible
 
@@ -163,7 +164,7 @@ _PILOTE_FAUTIF = "Un pilote a fait une erreur.", "Mets tes pilotes à jour, et r
 _MEMOIRE = "Windows a trouvé des données abîmées en mémoire : une barrette défectueuse, un réglage trop poussé ou un pilote.", "Windows sait la tester : il redémarre, et ça prend une vingtaine de minutes. Si tu as poussé le processeur ou la mémoire, remets d'abord les réglages d'origine.", ("Tester la mémoire", "mdsched.exe")
 _CARTE = "La carte graphique ou son pilote ne répondait plus.", "Mets à jour le pilote de la carte graphique et annule ses réglages poussés, s'il y en a.", PILOTES
 _PIECE = "Le processeur ou une autre pièce a signalé une erreur.", "Remets les réglages d'origine si tu as poussé le PC, et vérifie qu'il ne chauffe pas. Si ça revient, une pièce est sans doute en cause.", RIEN
-_STOCKAGE = "Windows n'arrivait plus à lire ou à écrire sur le disque.", "Sauvegarde tes fichiers importants dès maintenant, puis laisse Windows vérifier ses disques : quelques minutes, sans rien effacer. Il te demandera ton accord.", VERIFIER
+_STOCKAGE = "Windows n'arrivait plus à lire ou à écrire sur le disque.", "Sauvegarde tes fichiers importants dès maintenant, puis laisse Windows vérifier ses disques : quelques minutes, sans rien effacer.", VERIFIER
 _BLEUS = (
     ("9f", "Un appareil n'a pas suivi quand le PC entrait en veille ou en sortait. C'est presque toujours un pilote : réseau, USB ou carte graphique.", "Mets tes pilotes à jour.", PILOTES),
     ("116 117 119 10e 113 141", *_CARTE),
@@ -232,7 +233,7 @@ def _expliquer(groupe):
     if t.genre == DISQUE:
         if t.cle == "usé":
             return "Un disque annonce sa panne", "Il se surveille lui-même et pense lâcher bientôt.", "Sauvegarde tes fichiers importants dès maintenant, puis remplace-le.", ("Voir les disques", "ecran:disques")
-        return f"Erreur de lecture d'un disque, {fois}", "Un disque a mal répondu ; ça peut aussi être une clé USB retirée trop tôt.", "Si ce n'était pas une clé USB, sauvegarde tes fichiers importants, puis laisse Windows vérifier ses disques : quelques minutes, sans rien effacer. Il te demandera ton accord.", VERIFIER
+        return f"Erreur de lecture d'un disque, {fois}", "Un disque a mal répondu ; ça peut aussi être une clé USB retirée trop tôt.", "Si ce n'était pas une clé USB, sauvegarde tes fichiers importants, puis laisse Windows vérifier ses disques : quelques minutes, sans rien effacer.", VERIFIER
     if t.genre == FIGE:
         return f"{t.nom} : figé {fois}", "Il ne répondait plus et a dû être fermé.", _REPARABLE if t.windows else "Si ça revient, mets-le à jour ou réinstalle-le.", RIEN
     # La cause la plus fréquente ; à égalité, la plus récente.
@@ -253,7 +254,8 @@ def _ligne(groupe, etat):
     dates = f"Dernière fois {_quand(groupe[-1].quand)}." if len(groupe) > 1 else f"{_quand(groupe[0].quand)}.".capitalize()
     if etat == ANCIEN:
         return Ligne(etat, titre, detail=f"{dates} {explication}")
-    return Ligne(etat, titre, detail=f"{dates} {explication} {conseil}", bouton=bouton, lien=lien)
+    accord = annonce(" Il te demandera ton accord.") if (bouton, lien) == VERIFIER else ""
+    return Ligne(etat, titre, detail=f"{dates} {explication} {conseil}{accord}", bouton=bouton, lien=lien)
 
 
 def _grouper(plantages):
@@ -285,7 +287,7 @@ def analyser(lignes, maintenant=None, pilotes=None):
         detail = f"{len(touches)} programmes sans rapport ont planté sur une erreur de mémoire : la cause est peut-être commune. {_MEMOIRE[1]}"
         sortie.insert(0, Ligne(GRAVE, "Piste : la mémoire du PC", detail, *_MEMOIRE[2]))
     if any(t.genre == BLEU or t.windows for t in recents):
-        detail = "Il compare ses propres fichiers aux originaux et remplace ceux qui sont abîmés, sans toucher aux tiens. Compte 10 à 20 minutes, avec internet. Windows te demandera ton accord."
+        detail = "Il compare ses propres fichiers aux originaux et remplace ceux qui sont abîmés, sans toucher aux tiens. Compte 10 à 20 minutes, avec internet." + annonce(" Windows te demandera ton accord.")
         sortie += [Ligne(None, "Si ça continue"), Ligne(ANCIEN, "Faire réparer Windows", detail, "Réparer Windows", "faire:windows\t")]
     if anciens:
         sortie.append(Ligne(None, f"Il y a plus de {RECENT_J} jours"))

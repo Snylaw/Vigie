@@ -14,7 +14,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 TESTS = RACINE / "tests"
-LONGS = ["test_demarrage"], ["test_bande"], ["test_page_liste", "test_page_optimiser"], ["test_page_config", "test_atelier"]
+LONGS = ["test_demarrage"], ["test_bande"], ["test_acces", "test_page_acces"], ["test_page_liste", "test_page_optimiser"], ["test_page_config", "test_atelier"]
 
 
 def lancer():
@@ -26,6 +26,7 @@ def lancer():
 def main(noms):
     if not noms:
         sys.exit(any([t.wait() for t in lancer()]))
+    os.environ["SURVEILLE_PROFIL"] = "Tests"  # jamais l'accès complet de la vraie Vigie : un test corrigerait pour de bon
     sys.path[:0] = [str(TESTS), str(RACINE / "vigie")]  # signer et fabriquer sont à côté de ce fichier
     unittest.main(module=None, argv=["tester.py", *noms])
 

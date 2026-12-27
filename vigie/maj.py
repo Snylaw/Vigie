@@ -413,6 +413,11 @@ def servir(action, reponse):
         elif action == "pieces":
             demarrage.finir_avec_la_fenetre()
             repondre(neuve=_reprendre_les_pieces())
+        elif action == "acces":
+            import acces
+
+            demarrage.finir_avec_la_fenetre()
+            repondre(fait=acces.renouveler())
         else:
             demarrage.finir_avec_la_fenetre()
             annonce = _preparer(avance)
