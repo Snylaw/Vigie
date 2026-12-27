@@ -75,10 +75,12 @@ class Ecran(unittest.TestCase):
         return self.racine.tk.splitlist(self.racine.tk.call("after", "info"))
 
     def attendre(self, vrai):
+        """Avec la vraie boucle de Tk, comme Vigie : hors d'elle, un autre fil attend une seconde par image morte qu'il ramasse."""
         fin = time.monotonic() + 5
         while not vrai() and time.monotonic() < fin:
+            self.racine.after(5, self.racine.quit)
+            self.racine.mainloop()
             self.racine.update()
-            time.sleep(0.002)
         self.assertTrue(vrai())
 
     def touche(self, widget, nom):

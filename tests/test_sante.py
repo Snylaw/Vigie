@@ -111,6 +111,40 @@ class Pieges(unittest.TestCase):
         for usures, compte, voulu in ((124, 21836, 21836 * 2**30), (17, 54365, 54365 * 2**25), (3, 1200, 1200 * 2**25), (0, 0, None)):
             self.assertEqual(lire_usure("ADATA SU630", lire_cases(f"{puce}{usures} 241:100:{compte}"), 960 * 10**9)[1], voulu)
 
+    def test_sandisk_et_wd(self):
+        """Un quart de ces modèles laisse sa case vide. Ce que la norme dit de l'usure, lui, est toujours juste."""
+        wd = "5:100:0 9:100:5325 230:1:"
+        vie = lambda modele, brut, use=None: lire_usure(modele, lire_cases(wd + str(brut)), 480 * 10**9, {"use": use})[0]
+        self.assertEqual([vie("WDC WDS480G2G0A-00JH30", 0, use) for use in (None, 7, 0, 100, 140)], [None, 93, 100, 0, 0])
+        plein = 0x5900 << 16 | 7  # « 89 % usé » d'après sa case
+        self.assertEqual([vie("SanDisk SDSSDH3 250G", plein, use) for use in (None, 7)], [11, 93])
+        # Ceux que HP met dans ses PC comptent ce qu'ils écrivent par 16 Mio.
+        ecrit = lire_usure("SanDisk SD8SN8U-256G-1006", lire_cases("5:100:0 230:100:784 241:100:305853 242:100:209836"), 256 * 10**9)[1:]
+        self.assertEqual(ecrit, (305853 * 2**24, 209836 * 2**24))
+
+    def test_norme(self):
+        """Pour les autres marques, leur table d'abord ; la norme ne fait que combler les trous, et seulement si elle tient debout."""
+        to = 10**12
+        lu = lambda modele, cases, taille=to, **norme: lire_usure(modele, lire_cases(cases), taille, norme)
+        self.assertEqual(lu("CT500MX500SSD1", "202:90:10 246:100:4000000", use=55, ecrit=9 * to), (90, 4_000_000 * 512, None))
+        self.assertEqual(lu("Marque inconnue", "9:100:10", use=5, ecrit=50 * to, lu=20 * to), (95, 50 * to, 20 * to))
+        for use, pleines, voulu in ((5, 9, None), (5, 10, 95), (5, 180, 95), (5, 181, None), (0, 0.5, 100), (0, 31, None), (100, 900, 0), (100, 100, None)):
+            self.assertEqual(lu("Marque inconnue", "9:100:10", use=use, ecrit=pleines * to)[0], voulu, (use, pleines))
+        self.assertEqual([lu("Marque inconnue", "9:100:10", **x)[0] for x in ({"use": 5}, {"use": 5, "ecrit": 50 * to, "taille": 0}, {"ecrit": 50 * to})], [None] * 3)
+
+    def test_marque_inconnue(self):
+        """La case 231 n'est crue que si l'usure et ce qui reste, comptés à part, font 100."""
+        self.assertEqual([self.vie("Marque inconnue", f"9:100:10 231:{v}:{b}") for v, b in ((97, 3), (97, 0x0A000003), (100, 100), (100, 0), (99, 0), (90, 90), (0, 100))], [97, 97, None, None, None, None, 0])
+
+    def test_disque_dur_ecrit(self):
+        cases = {5: (100, 0), 9: (100, 500), 12: (100, 40), 241: (100, 2 * 10**9), 242: (100, 10**9)}
+        lu = lambda cases, **norme: {k: v for k, v in lire_sata(DUR, "ST2000DM008", 2 * 10**12, bytes(4) + table(cases), norme).items() if k in ("ecrit", "lu", "heures", "allumages")}
+        self.assertEqual(lu(cases), {"heures": 500, "allumages": 40, "ecrit": 1024 * 10**9, "lu": 512 * 10**9})
+        self.assertEqual(lu(cases, ecrit=7, lu=8, heures=9, allumages=6), {"heures": 500, "allumages": 40, "ecrit": 7, "lu": 8})
+        self.assertEqual(lu({5: (100, 0), 9: (100, 0), 1: (1, 0), 2: (1, 0)}, heures=9, allumages=6, ecrit=0, lu=0), {"heures": 9, "allumages": 6, "ecrit": None, "lu": None})
+        # Plus de 20 000 fois sa capacité : le disque répond n'importe quoi.
+        self.assertEqual(lu(cases, ecrit=4 * 10**16, lu=4 * 10**16 - 1), {"heures": 500, "allumages": 40, "ecrit": 1024 * 10**9, "lu": 4 * 10**16 - 1})
+
     def test_table(self):
         normale = {5: (100, 0), 9: (100, 500), 12: (100, 40), 194: (60, 38 | 20 << 16)}
         lu = lire_sata(DUR, "", 0, bytes(4) + table(normale))
@@ -131,6 +165,77 @@ class Pieges(unittest.TestCase):
         self.assertEqual(lu(c190=35)["temp"], 35)
         self.assertEqual([lu(c197=x, c198=y)["secteurs"] for x, y in ((8, 8), (0, 965), (0xFFFFFFFF, 0))], [8, 965, 0])
         self.assertEqual(lu(c5=0x7E00000003F8)["secteurs"], 1016)
+
+
+def page(numero, **mots):
+    """Une page de statistiques : {position: valeur}, avec les deux bits qui la disent tenue à jour, sauf avis contraire."""
+    x = bytearray(512)
+    x[2] = numero
+    for ou, n in mots.items():
+        struct.pack_into("<Q", x, int(ou[1:]), n if n >> 56 else n | 3 << 62)
+    return bytes(x)
+
+
+class Statistiques(unittest.TestCase):
+    """Ce que la norme SATA fait compter à tous de la même façon."""
+
+    # Celles d'un vrai WD Green de 480 Go.
+    GENERALE = page(1, o8=0xC0000000000008E5, o16=0xC0000000000014CD, o24=0xC0000009301C6009, o40=0xC0000011F92B9B22)
+    USURE = page(7, o8=0xE000000000000007)
+
+    def test_vrai_disque(self):
+        lu = sante.lire_statistiques(self.GENERALE, self.USURE)
+        self.assertEqual(lu, {"heures": 5325, "allumages": 2277, "ecrit": 0x9301C6009 * 512, "lu": 0x11F92B9B22 * 512, "use": 7})
+        self.assertEqual(lu["ecrit"] // 2**30, 18_816)  # ce que dit aussi sa table
+
+    def test_pas_tenue_a_jour(self):
+        """Un compteur que le disque ne tient pas n'est pas un zéro."""
+        for bits in (0, 1, 2):
+            self.assertEqual(sante.lire_statistiques(page(1, o16=5325 | bits << 62 | 1 << 56), page(7, o8=7 | bits << 62 | 1 << 56)), dict.fromkeys(("heures", "allumages", "use")) | {"ecrit": 0, "lu": 0})
+        self.assertEqual(sante.lire_statistiques(b"", page(7, o8=0xE0000000FFFFFF07))["use"], 7)  # un seul octet compte
+        self.assertEqual(sante.lire_statistiques(b"", b""), dict.fromkeys(("heures", "allumages", "use")) | {"ecrit": 0, "lu": 0})
+
+    def demandes(self, modele, journaux):
+        """(ce qu'on en tire, ce qu'on a demandé) à un disque qui tient ces `journaux`, {(numéro, page): 512 octets}."""
+        faites = []
+
+        def demander(numero, protocole, sorte, valeur, page=0):
+            faites.append((valeur, page))
+            self.assertEqual((numero, protocole, sorte), (3, 2, 2))
+            return journaux.get((valeur, page), b"")
+
+        with mock.patch.object(sante, "demander", demander):
+            return sante._statistiques(3, modele), faites
+
+    def test_ce_qui_est_demande(self):
+        """Seulement ce que le disque annonce tenir. À ceux d'Intel, rien : deux séries se bloquent."""
+        annuaire, liste = bytes(8) + b"\x08\0" + bytes(502), bytes(8) + bytes([3, 0, 1, 7]) + bytes(500)
+        tout = {(0, 0): annuaire, (4, 0): liste, (4, 1): self.GENERALE, (4, 7): self.USURE}
+        lu, faites = self.demandes("WDC WDS480G2G0A-00JH30", tout)
+        self.assertEqual((lu["use"], lu["heures"], faites), (7, 5325, [(0, 0), (4, 0), (4, 1), (4, 7)]))
+        self.assertEqual(self.demandes("INTEL SSDSA2CW120G3", tout), ({}, []))
+        self.assertEqual(self.demandes("X", {**tout, (0, 0): bytes(512)}), ({}, [(0, 0)]))
+        self.assertEqual(self.demandes("X", {}), ({}, [(0, 0)]))
+        lu, faites = self.demandes("X", {**tout, (4, 0): bytes(8) + bytes([2, 0, 1]) + bytes(501)})
+        self.assertEqual((lu["use"], lu["heures"], faites), (None, 5325, [(0, 0), (4, 0), (4, 1)]))
+        lu, _ = self.demandes("X", {**tout, (4, 7): self.GENERALE})  # une autre page que celle demandée
+        self.assertEqual((lu["use"], lu["heures"]), (None, 5325))
+
+    def test_question(self):
+        """Ce qui part vers Windows, et où est la réponse."""
+        vues = []
+
+        def repondre(chemin, code, question, taille, ou=44):
+            vues.append((chemin, code, struct.unpack("<12I", question), taille))
+            return (bytes(24) + struct.pack("<I", ou) + bytes(ou - 20) + b"ici").ljust(taille, b"\0")
+
+        with mock.patch.object(espace, "_interroger", repondre):
+            x = sante.demander(3, 2, 2, 4, 7)
+        with mock.patch.object(espace, "_interroger", lambda *a: repondre(*a, ou=32)):
+            self.assertEqual(sante.demander(3, 2, 2, 4), b"ici" + bytes(509))  # jamais plus que demandé
+        self.assertEqual((x[:3], vues[:1]), (b"ici", [(r"\\.\PhysicalDrive3", 0x2D1400, (50, 0, 2, 2, 4, 7, 40, 512, 0, 0, 0, 0), 560)]))
+        with mock.patch.object(espace, "_interroger", lambda *_: None):
+            self.assertEqual(sante.demander(3, 2, 2, 4), b"")
 
 
 class Nvme(unittest.TestCase):

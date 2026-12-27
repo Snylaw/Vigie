@@ -117,6 +117,21 @@ class Bouton(tk.Button):
         super().configure(image=self.photo, fg=encre, activeforeground=encre, cursor="hand2" if self.actif else "")
 
 
+class LeLien(tk.Label):
+    """Un texte qui se clique."""
+
+    def __init__(self, parent, px, texte, action, couleur="ok", fond=FOND):
+        super().__init__(parent, text=texte, font=police(9), fg=COULEURS[couleur], bg=fond, bd=0, padx=0, pady=0, cursor="hand2", takefocus=True, highlightthickness=1, highlightbackground=fond, highlightcolor=COULEURS["ok"])
+        self.couleur = couleur
+        self.bind("<Enter>", lambda _: self.configure(fg=COULEURS["texte"]))
+        self.bind("<Leave>", lambda _: self.configure(fg=COULEURS[couleur]))
+        for evenement in ("<Button-1>", "<Return>", "<space>"):
+            self.bind(evenement, lambda _: action())
+
+    def sur(self, fond):
+        self.configure(bg=fond, highlightbackground=fond)
+
+
 class Champ(tk.Frame):
     """Le haut d'un écran : le verdict, coloré seulement quand quelque chose ne va pas."""
 

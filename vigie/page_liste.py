@@ -7,10 +7,11 @@ import time
 import tkinter as tk
 from collections import deque
 
-from dessin import RONDS_PAR_RANGEE, TRAITS, Attente, Bandeau, Champ, anneau, chiffre, icone, lier, police
+from dessin import COULEURS, RONDS_PAR_RANGEE, TRAITS, Attente, Bandeau, Champ, anneau, chiffre, icone, lier, police
 from lisse import Planche
 
 PRESQUE_PLEIN = 0.9
+FOND, DEPLIER, REPLIER = COULEURS["fond"], "\ue70d", "\ue70e"
 EN_COURS = "Vérification en cours…"
 GUETTER_MS = 100  # entre deux coups d'œil à une action en cours
 
@@ -42,6 +43,40 @@ class Carte:
 
     def dire(self, phrase):
         self.detail.configure(text=lier(phrase))
+
+
+class Titre(tk.Frame):
+    """Un titre qui se déplie : un clic, Entrée ou Espace appelle `montrer(ouvert)`. La page retient ceux qui sont `ouverts`, par leur texte ou leur `cle`."""
+
+    def __init__(self, page, parent, texte, montrer, gras=True, couleur="texte", devant=False, cle=None):
+        px, c = page.app.px, COULEURS
+        super().__init__(parent, bg=FOND, cursor="hand2", takefocus=True, highlightthickness=px(1), highlightbackground=FOND, highlightcolor=c["ok"])
+        self.page, self.cle, self.montrer, self.ouvert = page, texte if cle is None else cle, montrer, False
+        self.nom = page.app.texte(self, lier(texte), 10, gras, couleur)
+        self.chevron = tk.Label(self, text=DEPLIER, font=icone(8), fg=c["doux"], bg=FOND, bd=0, padx=0, pady=0)
+        if devant:
+            self.chevron.pack(side="left", padx=(px(3), px(13)))
+        self.nom.pack(side="left")
+        if not devant:
+            self.chevron.pack(side="left", padx=px(8), pady=(px(2), 0))
+        for x in (self, self.nom, self.chevron):
+            x.bind("<Button-1>", lambda _: self.basculer())
+        for touche in ("<Return>", "<space>"):
+            self.bind(touche, lambda _: self.basculer())
+
+    def basculer(self):
+        self.afficher(not self.ouvert)
+        (self.page.ouverts.add if self.ouvert else self.page.ouverts.discard)(self.cle)
+
+    def afficher(self, ouvert):
+        self.ouvert = ouvert
+        self.chevron.configure(text=REPLIER if ouvert else DEPLIER)
+        self.montrer(ouvert)
+
+    def reprendre(self):
+        """Comme l'utilisateur l'avait laissé avant la dernière vérification."""
+        if self.cle in self.page.ouverts:
+            self.afficher(True)
 
 
 class PageListe(tk.Frame):

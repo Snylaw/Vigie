@@ -15,7 +15,7 @@ import diagnostic
 import maj
 import pieces
 from atelier import FREIN, INCONNU, NEUF, Atelier, Carte, Legende, Lien, Ligne, Pilules, Recherche, euros
-from dessin import COULEURS, FOND, Attente, Bouton, Champ, Defilant, chiffre, lettre, lier, melange, police
+from dessin import COULEURS, FOND, Attente, Bouton, Champ, Defilant, LeLien, chiffre, lettre, lier, melange, police
 from lisse import Planche
 
 GUETTER_MS, LONG_MS, FRAPPE_MS, PRIX_MS = 50, 300, 150, 1000  # entre deux regards ; au-delà, la silhouette se montre ; après la dernière lettre tapée ; entre deux regards sur les prix
@@ -275,21 +275,6 @@ class Plan(tk.Canvas):
 
 
 # ---------------------------------------------------------------- volet
-
-
-class LeLien(tk.Label):
-    """Un texte qui se clique."""
-
-    def __init__(self, parent, px, texte, action, couleur="ok", fond=FOND):
-        super().__init__(parent, text=texte, font=police(9), fg=COULEURS[couleur], bg=fond, bd=0, padx=0, pady=0, cursor="hand2", takefocus=True, highlightthickness=1, highlightbackground=fond, highlightcolor=COULEURS["ok"])
-        self.couleur = couleur
-        self.bind("<Enter>", lambda _: self.configure(fg=COULEURS["texte"]))
-        self.bind("<Leave>", lambda _: self.configure(fg=COULEURS[couleur]))
-        for evenement in ("<Button-1>", "<Return>", "<space>"):
-            self.bind(evenement, lambda _: action())
-
-    def sur(self, fond):
-        self.configure(bg=fond, highlightbackground=fond)
 
 
 class Case(tk.Canvas):
