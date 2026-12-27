@@ -1,6 +1,8 @@
 import unittest
 from datetime import datetime
+from unittest import mock
 
+import acces
 from plantages import A_VOIR, ANCIEN, BLEU, COUPURE, GRAPHIQUE, GRAVE, analyser, expliquer_appli, lire
 
 MAINTENANT = datetime(2026, 12, 23, 21, 0)
@@ -111,6 +113,13 @@ class Bilan(unittest.TestCase):
         self.assertIn("fait partie de Windows. S'il recommence, fais réparer Windows, plus bas.", r.lignes[0].detail)
         # Un pilote rangé chez Windows n'est pas à lui.
         self.assertEqual(propose(self.bilan(appli("2026-12-20T10:00:00", "NVDisplay.exe", dossier="C:\\Windows\\System32\\DriverStore\\nv\\"))), [])
+
+    def test_accord_annonce(self):
+        """Seulement si Windows va vraiment le demander."""
+        lignes = evenement("2026-12-20T10:00:00", "disk", 7), coupure("2026-12-10T10:00:00", "278")
+        for garde, prevenus in ((False, ["faire:disque\t", "faire:windows\t"]), (True, [])):
+            with mock.patch.object(acces, "garde", lambda: garde):
+                self.assertEqual(sorted(x.lien for x in self.bilan(*lignes).lignes if "demandera ton accord" in x.detail), prevenus)
 
     def test_pieces_a_verifier(self):
         disque = lambda numero: evenement("2026-12-20T10:00:00", "disk", numero)

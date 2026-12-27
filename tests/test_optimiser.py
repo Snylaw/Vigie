@@ -163,6 +163,12 @@ class TestCorriger(unittest.TestCase):
         self.assertEqual([jeu.positions[i].lien for i in (0, 1)], ["faire:remettre\ttaille\tPartie", "faire:taille\tPartie"])
         self.assertTrue(jeu.nom.startswith("Partie "))
 
+    def test_images_comprises_dans_l_acces_complet(self):
+        """Gardé, il se retire en entier dans son écran : pas une deuxième tuile pour un bout de lui."""
+        for garde, tuiles in ((False, ["images", "horloge"]), (True, ["horloge"])):
+            with mock.patch.object(optimiser.acces, "garde", lambda: garde):
+                self.assertEqual([x.cle for x in optimiser._corriges(["images", "horloge"])], tuiles)
+
     def test_retirer_l_accord_de_compter(self):
         """Rien à redémarrer : Vigie cesse de compter aussitôt."""
         with mock.patch.object(corrections, "annuler", lambda cles, journal: (cles, "")), mock.patch.object(corrections, "corriger", lambda cles, journal: (cles, "")):

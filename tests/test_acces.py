@@ -100,6 +100,12 @@ class Regles(Essai):
         with mock.patch.object(sys, "executable", str(bonne / "Vigie.exe")):
             self.assertEqual(acces._moi(), (bonne, "Vigie", MOI))
 
+    def test_lancee_par_windows_lui_meme(self):
+        """Sans les dossiers d'un utilisateur dans son environnement."""
+        env = {x: v for x, v in os.environ.items() if x.upper() not in ("APPDATA", "LOCALAPPDATA", "USERPROFILE", "TEMP", "TMP")}
+        r = subprocess.run([sys.executable, "-B", "-c", fabriquer.LANCEUR, "--acces", acces.ESSAI], cwd=VIGIE, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(r.returncode, acces.FAIT)
+
     def test_ordres_illisibles(self):
         for mot in ("", "zz", "7b7d", json.dumps(["Vigie-0", "pannes"]).encode().hex(), json.dumps([["x"], "pannes"]).encode().hex()):
             self.assertEqual(acces.main(["--acces", mot]), 1, mot)

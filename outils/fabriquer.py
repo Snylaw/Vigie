@@ -47,6 +47,10 @@ COLLECT(exe, a.binaries, a.datas, name=NOM, upx=False)
 LANCEUR = """import sys
 
 if sys.argv[1:2] == ["--acces"]:
+    import os
+
+    for x in ("APPDATA", "LOCALAPPDATA"):  # lancée par Windows lui-même : elle n'a pas toujours les dossiers d'un utilisateur
+        os.environ.setdefault(x, os.environ["SystemRoot"])
     import acces
 
     sys.exit(acces.main(sys.argv[1:]))
