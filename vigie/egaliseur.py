@@ -188,7 +188,7 @@ def marge(suite):
 def casques():
     """{nom: dix gains} : ce qui corrige chaque casque mesuré en laboratoire."""
     try:
-        return json.loads(lzma.decompress((RESSOURCES / CASQUES).read_bytes()))
+        return json.loads(lzma.decompress((RESSOURCES / CASQUES).read_bytes(), memlimit=2_000_000))
     except (OSError, ValueError, lzma.LZMAError):
         return {}
 

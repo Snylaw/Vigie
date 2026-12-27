@@ -56,7 +56,9 @@ def main():
     if len(casques) != len(chemins):
         sys.exit("Deux casques ont le même nom.")
     sortie = RACINE / "ressources" / "casques.xz"
-    sortie.write_bytes(lzma.compress(json.dumps(casques, ensure_ascii=False, separators=(",", ":")).encode(), preset=9 | lzma.PRESET_EXTREME))
+    # Un petit dictionnaire : celui d'origine ferait prendre 64 Mo à Vigie, le temps de déplier.
+    filtres = [{"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 16}]
+    sortie.write_bytes(lzma.compress(json.dumps(casques, ensure_ascii=False, separators=(",", ":")).encode(), filters=filtres))
     print(f"{len(casques)} casques, {sortie.stat().st_size / 1000:.0f} Ko")
 
 
