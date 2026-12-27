@@ -5,16 +5,22 @@ import unittest
 from unittest import mock
 
 import dessin
+import details
 import espace
 import sante
+from details import Compteur, Details, Info
 from espace import A_VOIR, BIEN, GO, GRAVE, NEUTRE, Disque, Ligne
-from page_disques import Chiffres, PageDisques
+from page_disques import Chiffres, Infos, PageDisques
+from page_liste import Titre
 from pilotes import Resultat
 from sante import DUR, NVME, USB, Case, Sante
 from test_page_liste import Ecran
 
 SSD = Sante(NVME, "Crucial P3", 500 * 10**9, "C", time.time() - 900 * 86400, 79, 9000, 33 * 10**12, 18 * 10**12, 1300, 17, 41, 0, 100, 0)
 VIEUX = Sante(DUR, "WD10EZEX", 10**12, "DE", secteurs=24, heures=41000)
+COMPTEURS = [Compteur(1, "Alerte critique", "Aucune"), Compteur(2, "Température", "72 °C", True), Compteur(0x0F, "Entrées du journal d'erreurs", "675")]
+NOTES = [Compteur(9, "Heures allumé", "4\u202f200 h", False, 100, 100), Compteur(0xA7, "Blocs défectueux d'origine, par puce", "1\u202f234\u202f567", False, 253, 253), Compteur(0xA5, "Un compteur au nom bien trop long pour tenir sur une seule ligne du tableau", "001B02E80292", True, 1, 1)]
+QUI = [Info("Modèle", "CT500P3SSD8"), Info("Numéro de série", "SERIE123", True), Info("Fonctions", "S.M.A.R.T., NCQ, TRIM, DevSleep, cache d'écriture, économie d'énergie")]
 MUET = Sante(USB, "Elements", 10**12, "D")
 IDEES = [Ligne(None, "Idées pour libérer de la place"), Ligne(NEUTRE, "Corbeille : 2,0 Go", "Des fichiers.", "Vider", "faire:x")]
 
@@ -175,6 +181,66 @@ class TestDisques(Ecran):
         textes = self.textes(self.finie().zone.contenu)
         self.assertFalse([x for x in textes if x.startswith("Santé")])
         self.assertIn("Corbeille : 2,0 Go", textes)
+
+    def test_toutes_ses_infos(self):
+        """Repliées au départ, et rien n'est dessiné. Une fois ouvertes, elles le restent quand la santé est relue ; le numéro de série, lui, se recache."""
+        self.disques = [SSD._replace(numero=0), SSD._replace(numero=1, nom="Autre"), MUET]
+        lire = lambda s: Details(QUI, COMPTEURS, "Une explication.")
+        with mock.patch.object(details, "lire", lire):
+            p = self.finie()
+            titres, infos = self.dedans(p.bloc, Titre), self.dedans(p.bloc, Infos)
+            self.assertEqual(([x.cle for x in titres], [len(x.find_all()) for x in infos]), ([0, 1], [0, 0]))  # le disque USB sans numéro n'en a pas
+            titres[0].basculer()
+            self.racine.update()
+            ecrits = lambda x: [x.itemcget(i, "text") for i in x.find_all() if x.type(i) == "text"]
+            self.assertCountEqual(ecrits(infos[0]), ["Modèle", "CT500P3SSD8", "Numéro de série", Infos.CACHE, "Fonctions", QUI[2].valeur, "N°", "Compteur", "Valeur", "Une explication."] + [y for x in COMPTEURS for y in (f"{x.numero:02X}", x.nom, x.valeur)])
+            self.assertEqual([infos[0].itemcget(i, "fill") for i in infos[0].find_all() if infos[0].type(i) == "text" and infos[0].itemcget(i, "text") == "72 °C"], [dessin.COULEURS["alerte"]])
+            self.assertFalse(infos[1].winfo_ismapped())
+            self.touche(infos[0].lien, "<Return>")
+            self.assertEqual((infos[0].lien["text"], "SERIE123" in ecrits(infos[0]), Infos.CACHE in ecrits(infos[0])), ("Masquer", True, False))
+            self.touche(infos[0].lien, "<Return>")
+            self.assertEqual((infos[0].lien["text"], "SERIE123" in ecrits(infos[0])), ("Afficher", False))
+            infos[0]._devoiler()
+            p.montrer()
+            self.attendre(lambda: not p.lecture)
+            self.racine.update()
+            infos = self.dedans(p.bloc, Infos)
+            self.assertEqual([x.winfo_ismapped() for x in infos], [1, 0])
+            self.dedans(p.bloc, Titre)[0].basculer()
+            self.racine.update()
+            self.assertEqual(([x.winfo_ismapped() for x in infos], p.ouverts), ([0, 0], set()))
+            self.assertIn(Infos.CACHE, ecrits(infos[0]))
+            self.assertNotIn("SERIE123", "".join(ecrits(infos[0])))
+
+    def test_infos_en_panne(self):
+        """Un disque qui répond de travers garde sa fiche. Celui qui n'a rien à dire n'a pas de titre à déplier."""
+        self.disques = [SSD._replace(numero=0), MUET._replace(numero=1)]
+        with mock.patch.object(details, "lire", lambda s: Details([], [], "") if s.nom == MUET.nom else 1 / 0):
+            p = self.finie()
+            [titre], [infos] = self.dedans(p.bloc, Titre), self.dedans(p.bloc, Infos)
+            titre.basculer()
+            self.racine.update()
+        self.assertEqual([infos.itemcget(i, "text") for i in infos.find_all()], ["Erreur", "ZeroDivisionError : division by zero"])
+        self.assertLessEqual({SSD.nom, MUET.nom}, set(self.textes(p.bloc)))
+
+    def test_infos_a_l_etroit(self):
+        """Rien ne se recouvre ni ne dépasse, avec ou sans les notes, du plus large au plus étroit que permet la fenêtre."""
+        for compteurs in (NOTES, COMPTEURS, []):
+            x = Infos(self.racine, self.app, Details(QUI, compteurs, "Une explication assez longue pour devoir passer à la ligne quand la place manque, ce qui arrive vite." if compteurs else ""))
+            x.place(x=0, y=0)
+            hauteurs = []
+            for largeur in (1400, 800, 640, 520):
+                x.place(width=largeur)
+                self.racine.update()
+                hauteurs.append(int(x["height"]))
+                boites = [(x.bbox(i), x.itemcget(i, "text") if x.type(i) == "text" else "") for i in x.find_all() if x.type(i) != "line"]
+                self.assertEqual(len(boites), 2 * len(QUI) + 1 + (len(compteurs) * (5 if compteurs is NOTES else 3) + (5 if compteurs is NOTES else 3) + 1 if compteurs else 0))
+                for i, (a, texte) in enumerate(boites):
+                    self.assertTrue(0 <= a[0] + 1 and a[2] <= largeur + 1 and a[3] <= hauteurs[-1] + 1, (largeur, a, texte))
+                    for b, autre in boites[i + 1 :]:
+                        self.assertFalse(a[0] < b[2] - 2 and b[0] < a[2] - 2 and a[1] < b[3] - 2 and b[1] < a[3] - 2, (largeur, texte, autre))
+            self.assertEqual(hauteurs, sorted(hauteurs))
+            x.destroy()
 
     def test_chiffres(self):
         """D'un disque à l'autre, les colonnes tombent les unes sous les autres. Rien ne se recouvre, même à l'étroit."""

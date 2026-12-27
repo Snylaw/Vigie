@@ -8,10 +8,10 @@ from jeu import A_VOIR
 from lisse import Planche
 from optimiser import A_REDEMARRER, ORDRE, REDEMARRER, RELIRE, Reglage, conseille, en_un_clic, intitule
 from optimiser_jeux import EQUILIBRE, NIVEAUX
-from page_liste import PageListe
+from page_liste import PageListe, Titre
 
 # Pictogrammes présents dans les polices d'icônes de Windows 10 comme de Windows 11.
-COCHE, OUTIL, DEPLIER, REPLIER = "\ue73e", "\ue90f", "\ue70d", "\ue70e"
+COCHE, OUTIL = "\ue73e", "\ue90f"
 ICONES = {
     "priorite": "\ue7fc", "energie": "\uecad", "fenetre": "\ue737", "modejeu": "\ue990", "souris": "\ue962", "enregistrement": "\ue714",
     "touches": "\ue765", "son": "\ue767", "transparence": "\ue771", "bande": "\ue701", "wifi": "\uec3b", "position": "\ue819",
@@ -145,40 +145,6 @@ class Grille(tk.Frame):
             plan.disque(milieu, milieu, px(Tuile.ROND), c["ok" if allumee else "trait"])
             self.plaques[cle] = plan.vers()
         return self.plaques[cle]
-
-
-class Titre(tk.Frame):
-    """Un titre qui se déplie : un clic, Entrée ou Espace appelle `montrer(ouvert)`. La page retient ceux qui sont ouverts."""
-
-    def __init__(self, page, parent, texte, montrer, gras=True, couleur="texte", devant=False):
-        px, c = page.app.px, COULEURS
-        super().__init__(parent, bg=FOND, cursor="hand2", takefocus=True, highlightthickness=px(1), highlightbackground=FOND, highlightcolor=c["ok"])
-        self.page, self.cle, self.montrer, self.ouvert = page, texte, montrer, False
-        self.nom = page.app.texte(self, lier(texte), 10, gras, couleur)
-        self.chevron = tk.Label(self, text=DEPLIER, font=icone(8), fg=c["doux"], bg=FOND, bd=0, padx=0, pady=0)
-        if devant:
-            self.chevron.pack(side="left", padx=(px(3), px(13)))
-        self.nom.pack(side="left")
-        if not devant:
-            self.chevron.pack(side="left", padx=px(8), pady=(px(2), 0))
-        for x in (self, self.nom, self.chevron):
-            x.bind("<Button-1>", lambda _: self.basculer())
-        for touche in ("<Return>", "<space>"):
-            self.bind(touche, lambda _: self.basculer())
-
-    def basculer(self):
-        self.afficher(not self.ouvert)
-        (self.page.ouverts.add if self.ouvert else self.page.ouverts.discard)(self.cle)
-
-    def afficher(self, ouvert):
-        self.ouvert = ouvert
-        self.chevron.configure(text=REPLIER if ouvert else DEPLIER)
-        self.montrer(ouvert)
-
-    def reprendre(self):
-        """Comme l'utilisateur l'avait laissé avant la dernière vérification."""
-        if self.cle in self.page.ouverts:
-            self.afficher(True)
 
 
 class Repli(tk.Frame):

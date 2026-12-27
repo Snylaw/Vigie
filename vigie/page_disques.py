@@ -5,11 +5,12 @@ import threading
 import time
 import tkinter as tk
 
+import details
 import espace
 import menage
 import sante
-from dessin import FOND, Attente, chiffre, icone, police
-from page_liste import GUETTER_MS, PageListe
+from dessin import FOND, Attente, LeLien, chiffre, icone, lier, police
+from page_liste import GUETTER_MS, PageListe, Titre
 
 ATTENTE = "Je mesure tes dossiers. Ça prend en général moins d'une minute, et tu peux continuer à utiliser le PC."
 
@@ -44,6 +45,76 @@ class Chiffres(tk.Canvas):
         self.configure(height=px(self.HAUTEUR) * -(-len(self.cases) // colonnes) - px(10))  # rien à séparer sous la dernière
 
 
+class Infos(tk.Canvas):
+    """Tout ce qu'un disque dit de lui-même : qui il est, puis ses compteurs. Dessiné la première fois qu'on le déplie."""
+
+    LARGEURS, NOMS = (470, 600), 150  # du tableau, au plus, sans puis avec les notes ; de la colonne des noms, au-dessus
+    CACHE = "•" * 12
+
+    def __init__(self, parent, app, dit):
+        super().__init__(parent, bg=FOND, highlightthickness=0, width=1, height=1)
+        self.app, self.dit, self.largeur, self.montre = app, dit, 0, False  # `montre` : le numéro de série est affiché
+        self.lien = LeLien(self, app.px, "Afficher", self._devoiler)
+        self.bind("<Configure>", lambda e: self._dessiner(e.width))
+
+    def deplier(self, ouvert):
+        if ouvert:
+            self.pack(fill="x", pady=(self.app.px(10), 0))
+        else:
+            self.pack_forget()
+
+    def _devoiler(self):
+        self.montre, largeur, self.largeur = not self.montre, self.largeur, 0
+        self.lien.configure(text="Masquer" if self.montre else "Afficher")
+        self._dessiner(largeur)
+
+    def _ecrire(self, x, y, texte, couleur="doux", droite=False, large=0):
+        """Le bord droit et le bas de ce qui vient d'être écrit."""
+        return self.bbox(self.create_text(x, y, text=texte, anchor="ne" if droite else "nw", font=police(9), fill=self.app.c[couleur], width=max(0, large)))[2:]
+
+    def _dessiner(self, largeur):
+        if largeur == self.largeur:
+            return
+        self.largeur, px, y = largeur, self.app.px, 0
+        self.delete("all")
+        for x in self.dit.infos:
+            self._ecrire(0, y, x.nom)
+            bord, bas = self._ecrire(px(self.NOMS), y, x.valeur if self.montre or not x.secret else self.CACHE, "texte", large=largeur - px(self.NOMS))
+            if x.secret:
+                self.create_window(bord + px(10), bas + 1, window=self.lien, anchor="sw")  # il a un bord d'un point, pour le clavier
+            y = bas + px(5)
+        if self.dit.compteurs:
+            y = self._tableau(largeur, y + px(14))
+        self.configure(height=y)
+
+    def _tableau(self, largeur, y):
+        px, compteurs = self.app.px, self.dit.compteurs
+        notes = compteurs[0].actuel is not None
+        droite = min(largeur, px(self.LARGEURS[notes]))
+        colonnes = (("actuel", "Actuel", droite - px(196)), ("pire", "Pire", droite - px(140))) if notes else ()
+        gauche, place = px(34), droite - px(250 if notes else 150) - px(34)
+        for x, titre, a_droite in ((0, "N°", False), (gauche, "Compteur", False), *((x, titre, True) for _, titre, x in colonnes), (droite, "Valeur", True)):
+            bas = self._ecrire(x, y, titre, droite=a_droite)[1]
+        y = bas + px(5)
+        for x in compteurs:
+            self.create_line(0, y, droite, y, fill=self.app.c["trait"])
+            y += px(4)
+            self._ecrire(0, y, f"{x.numero:02X}")
+            for champ, _, ou in colonnes:
+                self._ecrire(ou, y, getattr(x, champ), droite=True)
+            self._ecrire(droite, y, x.valeur, "alerte" if x.alerte else "texte", droite=True)
+            y = self._ecrire(gauche, y, x.nom, "texte", large=place)[1] + px(4)
+        return self._ecrire(0, y + px(8), lier(self.dit.note), large=droite)[1] if self.dit.note else y
+
+
+def _infos(disque):
+    """Un disque qui répond de travers garde sa fiche : l'erreur se lit à la place de ces infos-là."""
+    try:
+        return details.lire(disque)
+    except Exception as erreur:
+        return details.Details([details.Info("Erreur", f"{type(erreur).__name__} : {erreur}")], [], "")
+
+
 class PageDisques(PageListe):
     """La santé se lit tout de suite, et à chaque ouverture ; peser les dossiers est bien plus long, et refait une fois par jour."""
 
@@ -54,6 +125,7 @@ class PageDisques(PageListe):
         self.santes = queue.Queue()  # santés lues dans un autre fil, à montrer
         self.lecture = None  # le fil qui les lit
         self.fiches, self.bloc = [], None  # (disque, verdict) ; où elles s'affichent
+        self.infos, self.ouverts = {}, set()  # {numéro du disque: ses Details} ; ceux qui sont dépliés
 
     def montrer(self):
         pesait = self.en_cours
@@ -66,7 +138,7 @@ class PageDisques(PageListe):
     def _lire_sante(self):
         disques, maintenant = sante.lire(), time.time()
         fiches = [(x, sante.juger(x, maintenant)) for x in disques]
-        self.santes.put((espace.disques(), fiches))
+        self.santes.put((espace.disques(), fiches, {x.numero: _infos(x) for x in disques if x.numero is not None}))
         return {lettre: verdict.etat for x, verdict in fiches for lettre in x.lettres}
 
     def _tout_verifier(self):
@@ -99,7 +171,7 @@ class PageDisques(PageListe):
     # ------------------------------------------------------------ fiches
 
     def _montrer_sante(self):
-        lecteurs, self.fiches = self.santes.get()
+        lecteurs, self.fiches, self.infos = self.santes.get()
         self.noms = {x.lettre: x.nom for x in lecteurs}
         if self.silhouette:  # la première fois : le reste suit dans moins d'une minute
             self.silhouette.destroy()
@@ -157,3 +229,8 @@ class PageDisques(PageListe):
             petit = app.texte(corps, fin, 9, couleur="doux")
             petit.pack(fill="x", pady=(px(6), 0))
             self.zone.suivre(petit, px(50))
+        if any(self.infos.get(disque.numero, ())):
+            infos = Infos(corps, app, self.infos[disque.numero])
+            titre = Titre(self, corps, "Toutes ses infos", infos.deplier, gras=False, couleur="doux", cle=disque.numero)
+            titre.pack(anchor="w", pady=(px(5), 0))
+            titre.reprendre()
