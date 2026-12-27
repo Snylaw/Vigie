@@ -343,7 +343,7 @@ def _dire(etat):
 
 def servir(*mots):
     sys.setswitchinterval(0.001)  # le moteur doit reprendre la main tout de suite
-    gc.disable()
+    gc.freeze()  # ce qui est déjà là ne sera plus relu : une passe du ramasse-miettes ne dure alors presque rien
     _k.SetPriorityClass(_k.GetCurrentProcess(), 0x80)  # haute : un jeu qui prend tout le processeur ferait craquer le son
     wasapi.ouvrir_com()
     try:
