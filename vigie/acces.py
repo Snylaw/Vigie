@@ -392,13 +392,6 @@ def autoriser(fenetre=None):
     return "" if _garde else droits.ECHEC
 
 
-AVANT = """Windows va te demander ton accord, une seule fois. Réponds « Oui ».
-
-Vigie pourra ainsi régler ton PC et voir ce qui ralentit tes jeux. Elle garde ton accord : elle ne te le redemandera plus, même quand ton PC redémarre.
-
-Si tu réponds « Non », Vigie marche quand même, avec quelques mesures en moins."""
-
-
 def a_demander(journal):
     """Vigie ne le demande d'elle-même qu'une fois : à la fin de l'installation, ou à l'ouverture pour ceux qui l'avaient déjà. Vrai cette fois-là, puis plus jamais."""
     if not ici() or garde() or journal.reglages().get("acces") == DEMANDE:
@@ -410,7 +403,6 @@ def a_demander(journal):
 def a_l_installation(fenetre, journal):
     """`fenetre` : celle de l'installateur, pour rester devant."""
     if a_demander(journal):
-        ctypes.windll.user32.MessageBoxW(_H(fenetre), AVANT, "Vigie", 0x40)
         autoriser(fenetre)
 
 

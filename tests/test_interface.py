@@ -578,7 +578,7 @@ class TestFenetre(unittest.TestCase):
     def test_acces_demande_une_fois(self):
         """À qui avait déjà Vigie : fenêtre ouverte, hors d'une partie, une seule fois. Aucune ligne du menu n'en parle ensuite."""
         f = self.ouvrir()
-        with mock.patch.object(surveille.messagebox, "showinfo") as prevenir, mock.patch.object(f, "debloquer") as debloquer, mock.patch.object(surveille.acces, "ici", lambda: "ici"), mock.patch.object(surveille.acces, "a_demander", A_DEMANDER):
+        with mock.patch.object(f, "debloquer") as debloquer, mock.patch.object(surveille.acces, "ici", lambda: "ici"), mock.patch.object(surveille.acces, "a_demander", A_DEMANDER):
             with mock.patch.object(f, "_en_jeu", lambda: True):
                 f._demander_acces()
             f.cacher()
@@ -587,7 +587,7 @@ class TestFenetre(unittest.TestCase):
             f.ouvrir()
             for _ in range(2):
                 f._demander_acces()
-            self.assertEqual((prevenir.call_count, debloquer.call_count), (1, 1))
+            self.assertEqual(debloquer.call_count, 1)
         f.aller("acces")
         self.assertEqual(f.pied.choisi, "parametres")
 
