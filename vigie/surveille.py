@@ -160,7 +160,7 @@ class Fenetre(tk.Tk):
     icone, duree = staticmethod(icone), staticmethod(duree)
 
     def __init__(self, dossier=DOSSIER, transparente=False):
-        """`transparente` : elle se prépare sans se voir ; entrer() la montrera."""
+        """`transparente` : elle se prépare sans se voir, le temps d'entrer() ou de se cacher."""
         super().__init__()
         self.opacite, self.fermee = 0.0 if transparente else 1.0, False
         if transparente:
@@ -899,6 +899,8 @@ class Fenetre(tk.Tk):
     def reprendre(self, suite):
         if suite == "cachee":
             self.cacher()
+            self.opacite = 1.0  # pour quand on l'ouvrira
+            self.attributes("-alpha", self.opacite)
             return
         ecran, etat, place, devant = suite.split("|")
         if etat == "normal":
@@ -1607,7 +1609,8 @@ def main():
     demarrage.reprendre_ancien_nom()
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(demarrage.IDENTITE))
-    suite = os.environ.pop(maj.SUITE, "")  # après une mise à jour
+    # Après une mise à jour, comme elle était ; lancée avec Windows, cachée près de l'horloge.
+    suite = os.environ.pop(maj.SUITE, "") or ("cachee" if "--reduit" in sys.argv else "")
     devant = ctypes.wintypes.HWND(ctypes.windll.user32.GetForegroundWindow())
     sys.setswitchinterval(0.001)  # l'affichage reprend la main tout de suite sur les mesures : à 165 Hz, une image ne dure que 6 ms
     ouverture = None
@@ -1615,7 +1618,7 @@ def main():
         ouverture = Ouverture(ctypes.windll.user32.GetDpiForSystem() / 96)
         ouverture.start()
         ouverture.calme.wait(2)
-    fenetre = Fenetre(transparente=bool(ouverture))
+    fenetre = Fenetre(transparente=bool(ouverture) or suite == "cachee")
     if ouverture:
         fenetre.entrer(ouverture)
     elif suite:

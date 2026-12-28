@@ -213,7 +213,17 @@ class TestReprise(unittest.TestCase):
         return [x[0] for x in neuve.method_calls]
 
     def test_cachee_reste_cachee(self):
-        self.assertEqual(self.rouvrir("withdrawn"), ["cacher"])
+        self.assertEqual(self.rouvrir("withdrawn"), ["cacher", "attributes"])
+
+    def test_lancee_avec_windows(self):
+        """Cachée, sans l'animation d'ouverture. Après une mise à jour, elle revient plutôt comme elle était."""
+        normale = "disques|normal|1000x800+5+6|1"
+        for mots, suite, animee, transparente, reprise in ((["--reduit"], "", False, True, "cachee"), ([], "cachee", False, True, "cachee"), (["--reduit"], normale, False, False, normale), ([], normale, False, False, normale), ([], "", True, True, None)):
+            with mock.patch.object(sys, "argv", ["Vigie.exe", *mots]), mock.patch.dict(surveille.os.environ, {surveille.maj.SUITE: suite}), mock.patch.object(sys, "setswitchinterval"), mock.patch.multiple(surveille, ctypes=mock.MagicMock(), demarrage=mock.DEFAULT, plateau=mock.DEFAULT, Ouverture=mock.DEFAULT, Fenetre=mock.DEFAULT) as faux, mock.patch.object(surveille.mouvement, "animations", return_value=True):
+                surveille.main()
+            f = faux["Fenetre"].return_value
+            self.assertEqual((faux["Ouverture"].called, f.entrer.called, faux["Fenetre"].call_args.kwargs), (animee, animee, {"transparente": transparente}), (mots, suite))
+            self.assertEqual([x.args for x in f.reprendre.call_args_list], [(reprise,)] if reprise else [], (mots, suite))
 
     def test_ouverte_revient_au_meme_endroit(self):
         self.assertEqual(self.rouvrir("normal"), ["geometry", "aller"])
