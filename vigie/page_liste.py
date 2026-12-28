@@ -8,7 +8,8 @@ import tkinter as tk
 from collections import deque
 
 import icones
-from dessin import COULEURS, RONDS_PAR_RANGEE, TRAITS, Bandeau, Champ, Panneau, Progression, anneau, avancement, chiffre, icone, lier, melange, police
+from attente import Attente
+from dessin import COULEURS, RONDS_PAR_RANGEE, TRAITS, Bandeau, Champ, Panneau, anneau, avancement, chiffre, icone, lier, melange, police
 from lisse import Planche
 from mouvement import LENT, animer, fondre, occupe
 
@@ -182,7 +183,7 @@ class PageListe(tk.Frame):
     def _montrer_progres(self):
         """Le cercle dit tout : ni titre au-dessus, ni bouton à côté."""
         haut = self.app.px(10)
-        self.progres = Progression(self, self.app.px, self.duree, EN_COURS, self.debut)
+        self.progres = Attente(self, self.app.px, self.duree, EN_COURS, self.debut)
         self.progres.place(in_=self.zone, y=-haut, relwidth=1, relheight=1, height=haut)
         self.champ.dire("", "", "doux")
         self.bouton.pack_forget()

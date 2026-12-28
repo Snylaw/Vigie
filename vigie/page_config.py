@@ -16,7 +16,8 @@ import diagnostic
 import maj
 import pieces
 from atelier import FREIN, INCONNU, NEUF, Atelier, Carte, Legende, Lien, Ligne, Pilules, Recherche, euros
-from dessin import COULEURS, FOND, Bouton, Champ, Defilant, Flot, LeLien, Progression, Saisie, avancement, chiffre, lettre, lier, melange, police
+from attente import Attente
+from dessin import COULEURS, FOND, Bouton, Champ, Defilant, Flot, LeLien, Saisie, avancement, chiffre, lettre, lier, melange, police
 from mouvement import VITE, animer, fondre, occupe
 from lisse import Planche
 
@@ -764,7 +765,7 @@ class PageConfig(tk.Frame):
     def _patienter(self):
         if self.en_cours and self.montree and not self.atelier and not self.progres:
             self.champ.dire("", "", "doux")
-            self.progres = Progression(self.corps, self.px, LIRE_S, "Vérification en cours…", self.debut)
+            self.progres = Attente(self.corps, self.px, LIRE_S, "Vérification en cours…", self.debut)
             self.progres.place(relwidth=1, relheight=1)
 
     def _guetter(self):

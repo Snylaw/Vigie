@@ -165,10 +165,10 @@ def moitie(x, points, part, descend):
 
 
 class Dessin:
-    """Une image où le logo se dessine à la taille voulue. `couleur` : son fond, transparent sinon."""
+    """Une image où le logo se dessine à la taille voulue. `couleur` : son fond, transparent sinon. `ombree` : avec son ombre."""
 
-    def __init__(self, cote, couleur=0):
-        self.cote, self.couleur, self.image = cote, couleur, mouvement.Image(cote, cote)
+    def __init__(self, cote, couleur=0, ombree=True):
+        self.cote, self.couleur, self.ombree, self.image = cote, couleur, ombree, mouvement.Image(cote, cote)
         self._bitmap, self._graphe = _P(), _P()
         _g.GdipCreateBitmapFromScan0(cote, cote, 4 * cote, 0xE200B, self.image.bits, byref(self._bitmap))
         _g.GdipGetImageGraphicsContext(self._bitmap, byref(self._graphe))
@@ -210,7 +210,7 @@ class Dessin:
         _g.GdipScaleWorldTransform(self._graphe, zoom, zoom, 0)
         _g.GdipTranslateWorldTransform(self._graphe, -128, -128, 0)
         if not fond:
-            if ombre:
+            if ombre and self.ombree:
                 for x in OMBRE:
                     self._uni(x, 0, 0.028 * ombre)
             self._degrade(CARRE if part == 1 else peinture(part), (32, 8), (224, 248), [(ou, couleur, 1) for ou, couleur in BLEUS])

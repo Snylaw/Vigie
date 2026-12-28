@@ -19,10 +19,10 @@ import bruits
 import mouvement
 from dessin import COULEURS, RAYON, Menu
 from lisse import _F, _I, _P, _U, Planche, _g
-from mascotte import Mascotte
+from mascotte import Mascotte, Visage, ressort
 from mouvement import LENT, NORMAL, VITE, animer, entre, regulier
 from ouverture import MARGE as MARGE_LOGO
-from ouverture import BLEUS, CARRE, CLIN_S, OMBRE as OMBRE_LOGO, POSE_S, RONDE, YEUX, Dessin, _entre_deux, oeil
+from ouverture import BLEUS, CARRE, CLIN_S, OMBRE as OMBRE_LOGO, POSE_S, Dessin, _entre_deux
 
 _u = mouvement._u
 _u.SetWindowLongPtrW.argtypes = _P, _I, _P
@@ -212,11 +212,6 @@ class Voile:
 # ---------------------------------------------------------------- Vigie, qui fait visiter
 
 
-def ressort(t):
-    """Dépasse un peu, puis revient."""
-    return 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2
-
-
 _COINS = list(zip(CARRE[::2], CARRE[1::2]))
 _COTES = [entre(a, b, k / 8) for a, b in zip(_COINS, _COINS[1:] + _COINS[:1]) for k in range(8 if math.dist(a, b) > 20 else 1)]  # les longs côtés en morceaux, pour pouvoir les courber
 
@@ -231,12 +226,11 @@ def _effiler(part):
     return (_F * len(points))(*points)
 
 
-class Guide(Mascotte):
+class Guide(Visage, Mascotte):
     """Le logo, les yeux ouverts, posé sur le voile. Il regarde ce dont il parle, puis suit la souris.
 
     Le widget lui-même ne se voit pas : il ne sert qu'aux animations."""
 
-    LETTRES_S = 26  # dites par seconde
     ENTRE_MS = 1900  # entre deux répliques
     GRAND, PETIT = 150, 104  # du logo, au milieu de la fenêtre ; à côté de ce qu'il montre
     LETTRES, LIGNE, BORDS, HAUT, POINTE = 18, 25, 26, 18, 13  # taille du texte ; d'une ligne à l'autre ; autour du texte, à côté et au-dessus ; ce qui relie la bulle à lui
@@ -246,9 +240,7 @@ class Guide(Mascotte):
     def __init__(self, visite, lieu):
         """`lieu` : (milieu x, milieu y, côté de l'image) dans la fenêtre, d'où il part."""
         px, self.visite, self.lieu = visite.px, visite, list(lieu)
-        self.px, self.attentes = px, set()
-        self.regard, self.ouvert, self.battu, self.clin, self.joie = [0.0, 0.0], 0.0, 0.0, 0.0, 0.0  # battu : les deux yeux fermés ; clin : le droit seul ; joie : plissés
-        self.levres = self.voix = self.lu = 0.0
+        self.px, self.ouvert = px, 0.0
         self.parle = self.rond = self.vivant = self.rentre = self.content = False
         self.vol = self.forme = self.cap = self.tasse = 0.0  # la fusée : où il en est ; du carré (0) à la fusée (1) ; vers où, en degrés ; tassé avant de partir
         self.trainee = []
@@ -276,23 +268,7 @@ class Guide(Mascotte):
     def _peindre(self):
         self.visite._peindre()
 
-    def dans(self, ms, action):
-        def faire():
-            self.attentes.discard(numero)
-            action()
-
-        numero = self.after(ms, faire)
-        self.attentes.add(numero)
-        return numero
-
-    def _oublier(self, numero):
-        if numero:
-            self.after_cancel(numero)
-            self.attentes.discard(numero)
-
     def destroy(self):
-        for x in self.attentes:
-            self.after_cancel(x)
         for jeter, x in ((_g.GdipDeleteFont, self.lettres), (_g.GdipDeleteFont, self.petites), (_g.GdipDeleteFontFamily, self.famille)):
             jeter(x)
         super().destroy()
@@ -380,10 +356,7 @@ class Guide(Mascotte):
         self.lu, self.parle = 0.0, True
 
         def avancer():
-            k = round(self.lu * len(texte))
-            muet = texte[max(0, k - 1) : k] in (".", "!", "?", ":", "\n")
-            t = self.lu * len(texte) / self.LETTRES_S
-            self.dit, self.voix = texte[:k], 0.0 if muet or self.lu >= 1 else abs(math.sin(11 * t)) * (0.55 + 0.45 * math.sin(4.3 * t))
+            self.dit = self._prononcer(texte)
             self._peindre()
 
         def finir():
@@ -414,28 +387,11 @@ class Guide(Mascotte):
             return
         app, montre = self.visite.app, self.visite.montre()
         x, y = montre if montre and (self.parle or self.rang < 0) else (self.winfo_pointerx() - app.winfo_rootx(), self.winfo_pointery() - app.winfo_rooty())
-        dx, dy = x - self.lieu[0], y - self.lieu[1]
-        loin = max(self.px(160), math.hypot(dx, dy))
-        but = [round(dx / loin, 2), round(dy / loin, 2)]
-        if but != self.regard:
-            animer(self, "regard", but, self._peindre, 0.22)
-
-    def _cligner_parfois(self):
-        self.dans(random.randint(1800, 4600), self._cligner_parfois)
-        self._battre()
-
-    def _aller_retour(self, nom, ferme, reste_ms, rouvre):
-        animer(self, nom, 1.0, self._peindre, ferme, lambda: self.dans(reste_ms, lambda: animer(self, nom, 0.0, self._peindre, rouvre)))
-
-    def _battre(self):
-        self._aller_retour("battu", 0.07, 30, 0.14)
+        self._viser(x - self.lieu[0], y - self.lieu[1])
 
     def _clin(self):
         bruits.visite("clin")
-        self._aller_retour("clin", 0.1, 260, 0.18)
-
-    def _joie(self):
-        self._aller_retour("joie", 0.14, 1300, 0.22)
+        super()._clin()
 
     def _veiller(self):
         """Il ne dort que d'un œil."""
@@ -587,23 +543,7 @@ class Guide(Mascotte):
         if self.finale is not None:
             o.dessiner(self.finale, n)
             return
-        if not o._fond:
-            o.dessiner(POSE_S, n)  # le carré, une fois pour toutes, et où il se place
-        ctypes.memmove(o.image.bits, o._fond, 4 * n * n)
-        self._visage(o)
-
-    def _visage(self, o):
-        gx, gy = 24 * self.regard[0], 15 * self.regard[1]
-        for x, clin in zip(YEUX, (0.0, self.clin)):
-            rire = max(clin, self.joie)
-            forme = oeil(x + gx, self.ouvert * (1 - max(self.battu, rire)), rire**4)
-            for i in range(1, len(forme), 2):
-                forme[i] += gy
-            o._uni(forme, 0xFFFFFF, 1.0)
-        if self.levres > 0.02:
-            l, h, plat = 19 - 6 * self.voix * (1 - self.joie), 4 + 11 * self.voix, 1 - 0.85 * self.joie  # content, le haut est presque droit : il sourit
-            bouche = [v for c, s in RONDE for v in (128 + gx + l * c, 190 + 0.6 * gy + h * s * (plat if s < 0 else 1 + 0.5 * self.joie))]
-            o._uni((_F * len(bouche))(*bouche), 0xFFFFFF, self.levres)
+        super()._tracer()
 
     def _ecrire(self, graphe, texte, x, y, lettres, couleur):
         pinceau = _P()
