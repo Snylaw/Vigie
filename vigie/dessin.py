@@ -842,6 +842,7 @@ class Cadran(Rond):
         self.montres, self.depart, self.fondu = {}, {}, 1.0  # part de chaque trait, telle qu'on la voit ; avant de changer d'étape ; où en est le passage
         self.essai = None  # un test de débit, à la place du direct : (nombre, None : en direct ; unité, titre, détail, couleur)
         self.vises = {}  # comme `traits`, une fois ce passage fini
+        self.debit, self.muet = self.PLEIN_MBITS, True  # débit d'un trait de toute la hauteur ; l'opérateur n'a rien répondu. Revus à chaque dessin
 
     def ajouter(self, p):
         """À appeler pour chaque mesure, même fenêtre cachée."""
