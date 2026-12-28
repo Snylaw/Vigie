@@ -361,6 +361,27 @@ class TestFenetre(unittest.TestCase):
             f.changer_theme(nom)
             self.assertEqual(toile.itemcget("all", "fill"), dessin.THEMES[nom]["texte"])
 
+    def test_entrer_malgre_une_erreur(self):
+        """Une ouverture ratée ne laisse pas une fenêtre invisible."""
+        f = self.ouvrir()
+        f.attributes("-alpha", 0.0)
+        o = types.SimpleNamespace(prete=threading.Event(), posee=threading.Event(), arrivee=threading.Event(), is_alive=lambda: False, partir=mock.Mock())
+        for x in (o.prete, o.posee, o.arrivee):
+            x.set()
+        f.opacite = 0.0
+        with mock.patch.object(f, "ouvrir", side_effect=OSError), mock.patch.object(f.surveillance.journal, "erreur") as erreur:
+            f.entrer(o)
+        erreur.assert_called_once()
+        self.assertEqual((f.attributes("-alpha"), f.attributes("-topmost")), (1.0, 0))
+
+    def test_theme_qui_ne_s_enregistre_pas(self):
+        f = self.ouvrir()
+        autre = "clair" if f.theme == "sombre" else "sombre"
+        with mock.patch.object(f.surveillance.journal, "regler", side_effect=OSError), mock.patch.object(f.surveillance.journal, "erreur") as erreur:
+            f.changer_theme(autre)
+        erreur.assert_called_once()
+        self.assertEqual((f.theme, f.c["fond"]), (autre, dessin.THEMES[autre]["fond"]))
+
     def test_entrer(self):
         """La fenêtre attend que le logo soit dessiné, lui dit où aller, et montre le sien quand il arrive. Menu réduit, il n'a nulle part où aller."""
         f = self.ouvrir()

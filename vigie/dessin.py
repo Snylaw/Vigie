@@ -644,7 +644,8 @@ class Rond(tk.Canvas):
 
     def _changer_les_grands(self):
         """Chaque trait rejoint sa taille depuis celle qu'il a. La souris peut changer de trait à chaque image : le mouvement continue, il ne recommence pas."""
-        vises = {} if self.dessus is None else {(self.dessus + i) % self.TOUR: g for i, g in ((-1, 0.5), (0, 1.0), (1, 0.5))}
+        vise = self.dessus
+        vises = {} if vise is None else {(self.dessus + i) % self.TOUR: g for i, g in ((-1, 0.5), (0, 1.0), (1, 0.5))}
         if not mouvement.en_route(self, "elan"):
             self.pas = time.perf_counter()
 
@@ -661,7 +662,7 @@ class Rond(tk.Canvas):
             if self.grands != vises and self._agiter():
                 return
             self._grossir()
-            if self.grands == vises:  # tout est en place
+            if self.grands == vises and self.dessus == vise:  # tout est en place, et peindre() n'a pas laissé passer un geste de plus
                 mouvement.arreter(self, "elan")
                 self.elan = 1.0
 
@@ -716,7 +717,8 @@ class Rond(tk.Canvas):
         self._grossir_ici()
         if self.voile and self.voile.visible:
             mouvement.peindre(self)  # d'abord dessous, sinon le cercle d'avant se verrait un instant
-            self.voile.cacher()
+            if self.voile:  # une autre taille, reçue entre-temps, l'a peut-être fermé
+                self.voile.cacher()
 
     def _grossir_ici(self):
         if not self.grands or not self.decor or not self.lignes:
@@ -1430,6 +1432,8 @@ class Infobulle:
 
     def __init__(self, x):
         self.x, self.bulle, self.minuteur = x, None, None
+        fenetre = x.winfo_toplevel()
+        fenetre.bind("<Unmap>", lambda e: e.widget is fenetre and self.cacher(), add="+")  # Alt+F4, la souris dessus
 
     def montrer(self, texte, x, y, delai=80):
         """`x`, `y` : milieu de son bord gauche, à l'écran."""

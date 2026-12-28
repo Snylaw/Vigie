@@ -73,6 +73,19 @@ class TestAnimer(unittest.TestCase):
             self.battre(1)
         self.assertEqual((self.x.valeur, self.x.report_callback_exception.call_count), (1.0, 1))
 
+    def test_une_fin_ratee_n_arrete_pas_l_horloge(self):
+        """Ni un écran détruit pendant qu'il arrive : sa photo s'en va."""
+        h, fermee, autre = mouvement._horloge(self.x), mock.Mock(), tk.Frame(self.x)
+        h.lancer((autre, "scene"), mouvement._Animation(mock.Mock(), 1, fermee))
+        h.lancer((self.x, "a"), mouvement._Animation(mock.Mock(), 1e-9, mock.Mock(side_effect=ValueError)))
+        autre.destroy()
+        with mock.patch.object(self.x._root(), "report_callback_exception") as dit:
+            self.battre(0)
+            self.battre(1)
+        dit.assert_called_once()
+        fermee.assert_called_once()
+        self.assertEqual((h.cours, h.bat), ({}, False))
+
     def test_deplier(self):
         cadre, poser, ranger = tk.Frame(self.x), mock.Mock(), mock.Mock()
         mouvement.deplier(cadre, True, poser, ranger)

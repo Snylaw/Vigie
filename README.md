@@ -2,7 +2,7 @@
 
 # Vigie
 
-Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des presets à partager entre potes.
+Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
 
 ## Installer
 
@@ -37,13 +37,14 @@ Vigie est écrite en Python, avec la bibliothèque standard seule. Pour la lance
 | Dossier | Contenu |
 | --- | --- |
 | `vigie/` | Le programme : un fichier par sujet. |
-| `ressources/` | Les icônes, la liste des pièces de l'onglet Composants et les casques mesurés de l'onglet Son. |
+| `ressources/` | Les icônes, les sons, la liste des pièces de l'onglet Composants et les casques mesurés de l'onglet Son. |
 | `tests/` | Les tests. |
 | `outils/` | La fabrication et la signature de l'installateur, et l'assemblage des listes de pièces et de casques. |
 
 Dans `vigie/`, on s'y retrouve ainsi :
 
-- **La fenêtre :** `surveille`, les écrans `page_*`, `dessin`, `lisse` et `plateau` (l'icône près de l'heure).
+- **La fenêtre :** `surveille`, les écrans `page_*`, `plateau` (l'icône près de l'heure).
+- **Le dessin :** `dessin` (boutons, cartes, menu, cercle), `lisse` (traits et courbes), `icones` et `traceur` (les icônes, et leur tracé), `orbite` (l'écran Connexion), `loupe` (son cercle sous la souris), `mouvement` (les animations), `ouverture` (le logo au lancement), `bruits` (les deux sons).
 - **La connexion :** `moteur`, `debit`, `diagnostic`, `bande`, `wifi`, `liaisons`, `rythme`, `services`, `programmes`.
 - **Les jeux et les performances :** `performances`, `comparaison`, `photo`, `jeu`, `reglages_jeux`, `optimiser_jeux`, `priorites`.
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.

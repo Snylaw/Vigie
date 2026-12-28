@@ -146,7 +146,7 @@ class PageDisques(PageListe):
 
     def _guetter(self):
         fini = not self.lecture.is_alive()
-        if self.santes.empty() and not fini:
+        if occupe(self) or (self.santes.empty() and not fini):  # ce qui se déplie ne doit pas être détruit en route
             self.after(GUETTER_MS, self._guetter)
             return
         self.lecture = None

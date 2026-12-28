@@ -467,6 +467,8 @@ class PageSon(tk.Frame):
     def _ranger(self):
         """Montre les réglages, ou l'écran vide."""
         if self.choix.actif:
+            if self.en_partage:  # éteint puis rallumé d'un double-clic
+                self._quitter_le_partage()
             self.vide.pack_forget()
             self.onglets.pack(side="left")
             self._poser_les_reglages()

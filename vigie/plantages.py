@@ -235,7 +235,7 @@ def _expliquer(groupe):
             return "Un disque annonce sa panne", "Il se surveille lui-même et pense lâcher bientôt.", "Sauvegarde tes fichiers importants dès maintenant, puis remplace-le.", ("Voir les disques", "ecran:disques")
         return f"Erreur de lecture d'un disque, {fois}", "Un disque a mal répondu ; ça peut aussi être une clé USB retirée trop tôt.", "Si ce n'était pas une clé USB, sauvegarde tes fichiers importants, puis laisse Windows vérifier ses disques : quelques minutes, sans rien effacer.", VERIFIER
     if t.genre == FIGE:
-        return f"{t.nom} : figé {fois}", "Il ne répondait plus et a dû être fermé.", _REPARABLE if t.windows else "Si ça revient, mets-le à jour ou réinstalle-le.", RIEN
+        return f"{t.nom} : figé {fois}", "Il ne répondait plus et a dû être fermé.", (_REPARABLE if n > 1 else "Si ça revient, fais réparer Windows, plus bas.") if t.windows else "Si ça revient, mets-le à jour ou réinstalle-le.", RIEN
     # La cause la plus fréquente ; à égalité, la plus récente.
     explication, conseil, bouton = Counter(expliquer_appli(t.cle, x.code, x.module, x.windows) for x in reversed(groupe)).most_common(1)[0][0]
     durees = [x.duree for x in groupe]

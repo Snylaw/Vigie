@@ -128,6 +128,14 @@ class TestInterrupteur(Base):
         self.assertEqual((p.vide.winfo_ismapped(), p.zone.winfo_ismapped(), p.onglets.winfo_ismapped(), p.moteur.winfo_ismapped()), (False, True, True, True))
         self.assertTrue(self.garde().actif)
 
+    def test_double_clic_depuis_le_partage(self):
+        """Éteint puis rallumé avant la fin du premier mouvement : un seul écran se montre."""
+        p = self.ouvrir(moteur=True)
+        p.partage, p.en_partage = mock.Mock(), True
+        p._ranger()
+        p.partage.pack_forget.assert_called_once()
+        self.assertEqual((p.en_partage, p.zone.winfo_manager()), (False, "pack"))
+
     def test_reste_eteint(self):
         """D'une ouverture à l'autre, et un moteur qui ne servait pas ne se lance pas en rallumant."""
         p = self.ouvrir(moteur=True)

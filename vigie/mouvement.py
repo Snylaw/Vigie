@@ -131,6 +131,8 @@ class _Horloge:
             try:
                 if not cle[0].winfo_exists():
                     del self.cours[cle]
+                    if cle[1] == "scene":  # sa photo ne doit pas rester sur la fenêtre
+                        fins.append(a.fin)
                     continue
                 if a.debut is None:
                     a.debut = maintenant
@@ -142,10 +144,9 @@ class _Horloge:
             except Exception:  # une animation ratée n'arrête pas les autres
                 self.racine.report_callback_exception(*sys.exc_info())
                 if self.cours.pop(cle, None) and cle[1] == "scene":
-                    fins.append(a.fin)  # sa photo ne doit pas rester sur la fenêtre
+                    fins.append(a.fin)
         for fin in fins:
-            if fin:
-                fin()
+            self.finir(fin)
         if self.cours:
             self.racine.update_idletasks()
             if not self.presse:
@@ -154,6 +155,14 @@ class _Horloge:
             self.racine.after(0, self._battre)
         else:
             self.bat = False
+
+
+    def finir(self, fin):
+        try:
+            if fin:
+                fin()
+        except Exception:  # sinon plus rien ne bougerait, et plus aucune mesure n'arriverait (occupe)
+            self.racine.report_callback_exception(*sys.exc_info())
 
 
 class _Animation:
@@ -216,11 +225,11 @@ def tout_finir(x):
     while horloge.cours:
         cle = next(iter(horloge.cours))
         a = horloge.cours.pop(cle)
-        if cle[0].winfo_exists():
-            if cle[1] != "scene":
-                a.avancer(1.0)
-            if a.fin:
-                a.fin()
+        if cle[1] == "scene":
+            horloge.finir(a.fin)
+        elif cle[0].winfo_exists():
+            horloge.finir(lambda: a.avancer(1.0))
+            horloge.finir(a.fin)
 
 
 # ---------------------------------------------------------------- scènes
@@ -706,9 +715,15 @@ class _Rideau:
                 photo.fermer()
 
 
-def _garder_le_pli(x, page, bord, photo, places):
+def oublier_le_pli(x):
+    """Ferme la photo gardée pour le prochain plier() : elle pèse autant que la fenêtre, et garde ses couleurs."""
     if avant := getattr(x, "pli", None):
         avant[4].fermer()
+        x.pli = None
+
+
+def _garder_le_pli(x, page, bord, photo, places):
+    oublier_le_pli(x)
     x.pli = time.monotonic(), page, bord, (x.winfo_width(), x.winfo_height()), photo, places
 
 

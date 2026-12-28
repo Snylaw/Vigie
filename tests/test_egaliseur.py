@@ -166,6 +166,16 @@ class TestChoix(unittest.TestCase):
         (self.dossier / e.FICHIER).write_text(json.dumps({"jeu": e.coder(CASQUE, Reglage("Pas à fond", e.PLAT))}), "utf-8")
         self.assertEqual(Choix(self.dossier).jeu, e.preset(CASQUE, "Bruits de pas"))  # renommé depuis
 
+    def test_nom_pris_depuis(self):
+        """Un réglage perso portait déjà le nom qu'un réglage de Vigie a pris : il se choisit encore. Un code d'avant ne fait pas de doublon."""
+        neuf, sien = e.preset(CASQUE, "Bruits de pas"), Reglage("Bruits de pas", (1,) * 10)
+        code = e.coder(CASQUE, sien)
+        (self.dossier / e.FICHIER).write_text(json.dumps({"jeu": code, "miens": [code]}), "utf-8")
+        c = Choix(self.dossier)
+        self.assertEqual((c.jeu.nom, c.jeu.gains, c.miens[CASQUE]), ("Bruits de pas (à toi)", sien.gains, [c.jeu]))
+        self.assertEqual(c.recevoir(CASQUE, neuf._replace(nom="Pas à fond")), neuf)
+        self.assertEqual(len(c.miens[CASQUE]), 1)
+
     def test_en_jeu(self):
         self.assertEqual([self.c.du_casque(x).nom for x in (True, False)], ["Pas et tirs", "Musique"])
         self.c.auto = False

@@ -264,6 +264,14 @@ def chercher(texte, connus, combien=8):
 # ---------------------------------------------------------------- ce que l'utilisateur a choisi
 
 
+def a_jour(ecran, r):
+    """Un réglage de Vigie venu d'une version d'avant prend son nom d'aujourd'hui ; un réglage perso qui portait déjà ce nom-là en change, sinon il ne se choisirait plus."""
+    neuf = preset(ecran, RENOMMES.get(r.nom, r.nom))
+    if not neuf or r[1:] == neuf[1:]:
+        return neuf or r
+    return r._replace(nom=f"{r.nom} (à toi)") if r.nom in RENOMMES.values() else r
+
+
 # Les réglages en service, et celui de Vigie qui les remplace au besoin. Pour le micro : ne pas toucher à une voix sans qu'on le demande.
 PLACES = {"jeu": (CASQUE, "Pas et tirs"), "reste": (CASQUE, "Musique"), "micro": (MICRO, "Naturel")}
 
@@ -278,11 +286,13 @@ class Choix:
         except (OSError, ValueError):
             x = {}
         x = x if isinstance(x, dict) else {}
+        miens = x.get("miens")
+        miens = {e: [r for c in (miens if isinstance(miens, list) else ()) if (r := self._un(c, e))] for e in (CASQUE, MICRO)}
+        self.miens = {e: [a_jour(e, r) for r in siens] for e, siens in miens.items()}
         for place, (ecran, sinon) in PLACES.items():
             r = self._un(x.get(place), ecran)
+            r = a_jour(ecran, r) if r in miens[ecran] else r
             setattr(self, place, preset(ecran, RENOMMES.get(r.nom, r.nom) if r else sinon) or r)
-        miens = x.get("miens")
-        self.miens = {e: [r for c in (miens if isinstance(miens, list) else ()) if (r := self._un(c, e))] for e in (CASQUE, MICRO)}
         self.auto = x.get("auto") is not False  # changer tout seul en jeu
         self.modele = x["modele"] if isinstance(x.get("modele"), str) else None  # le casque mesuré qui est le sien ; None : pas encore cherché
         self.corriger = x.get("corriger") is not False  # les défauts de ce casque-là
@@ -347,6 +357,7 @@ class Choix:
 
     def recevoir(self, ecran, r):
         """Ajoute un réglage reçu sans jamais écraser les siens ; rend celui qui est gardé."""
+        r = a_jour(ecran, r)
         if r in self.tous(ecran):
             return r
         nom, n = r.nom, 1

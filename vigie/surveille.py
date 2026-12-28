@@ -28,7 +28,7 @@ from dessin import COULEURS, Bouton, Champ, Choix, Defilant, EnTete, Heures, Inf
 from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Surveillance, etat_memoire, nombre, ouvrir_dossier
-from mouvement import LENT, VITE, Pile, animer, fondre, occupe, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous
+from mouvement import LENT, VITE, Pile, animer, fondre, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
 from ouverture import Ouverture
 from programmes import INCONNU
@@ -245,18 +245,25 @@ class Fenetre(tk.Tk):
         for reglage, valeur in ((20, int(self.theme == "sombre")), (35, int(m[5:7] + m[3:5] + m[1:3], 16))):
             ctypes.windll.dwmapi.DwmSetWindowAttribute(cadre, reglage, ctypes.byref(ctypes.c_int(valeur)), 4)
 
+    def _retenir(self, nom, valeur):
+        try:
+            self.surveillance.journal.regler(nom, valeur)
+        except OSError:  # disque plein ou fichier bloqué : le choix vaut au moins jusqu'à la fermeture
+            self.surveillance.journal.erreur()
+
     def changer_theme(self, nom):
         """Clair ou sombre. Rien n'est refait : ce qui est ouvert, déplié ou en cours le reste."""
         if nom == self.theme:
             return
         self.theme = nom
-        self.surveillance.journal.regler("theme", nom)
+        self._retenir("theme", nom)
         avant = self.c["menu"]
 
         def changer():
             for page in self._recouverts():
                 retarder(page)
             reteindre(self, nom)
+            oublier_le_pli(self)
             self.themes.choisir(nom)
             self._nommer_l_autre_theme()
             retenir(self, True)
@@ -362,7 +369,7 @@ class Fenetre(tk.Tk):
 
     def _plier(self):
         de, self.replie = self._bord, not self.replie
-        self.surveillance.journal.regler("menu_replie", "oui" if self.replie else "")
+        self._retenir("menu_replie", "oui" if self.replie else "")
         plier(self, self.pile.devant, de, self._bord, self._ranger_menu)
 
     def _prevoir_le_pli(self):
@@ -668,6 +675,7 @@ class Fenetre(tk.Tk):
     def _liberer(self):
         """Fenêtre cachée : rend la mémoire de ce qui ne se voit plus. Chaque écran se redessine quand il revient."""
         self.deja_vus.clear()
+        oublier_le_pli(self)
         self.cadran.liberer()
         for page in self.ecrans.values():
             if hasattr(page, "liberer"):
@@ -1134,7 +1142,7 @@ class Fenetre(tk.Tk):
         ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(zone), 0)
         poser_bulle(b, zone.right - b.winfo_reqwidth() - px(14), zone.bottom - b.winfo_reqheight() - px(14), 0, px(16))
         for x in (b, *b.winfo_children()):
-            x.bind("<Button-1>", lambda _: (self._fermer_bulle(), action and action()))
+            x.bind("<Button-1>", lambda _: self.bulle is b and (self._fermer_bulle(), action and action()))  # une seule fois, même d'un double-clic
         b.after(duree_s * 1000, lambda: self.bulle is b and self._fermer_bulle())
 
     def _fermer_bulle(self):
@@ -1145,6 +1153,7 @@ class Fenetre(tk.Tk):
 
     def cacher(self):
         """La croix : la surveillance continue, avec l'icône près de l'horloge."""
+        tout_finir(self)  # une photo de la fenêtre resterait un instant sur le bureau
         if self.plateau.present:
             self.withdraw()
             self._liberer()
@@ -1174,7 +1183,10 @@ class Fenetre(tk.Tk):
             self.after(5, self.entrer, ouverture)
             return
         self.attributes("-topmost", True)  # Windows laisse parfois derrière les autres une fenêtre qui a mis du temps à venir
-        self.ouvrir()
+        try:
+            self.ouvrir()
+        except Exception:  # la suite rend la fenêtre visible : elle doit se faire quoi qu'il arrive
+            self.surveillance.journal.erreur()
         self.update_idletasks()
         self.attributes("-topmost", False)
         e = self.entete
@@ -1208,6 +1220,7 @@ class Fenetre(tk.Tk):
 
     def quitter(self):
         self.plateau.retirer()
+        tout_finir(self)
         self.withdraw()
         self._liberer()
         if self.partage:
