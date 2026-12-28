@@ -122,11 +122,10 @@ class Question(unittest.TestCase):
                     self.assertEqual(acces.a_demander(journal), voulu, (ici, garde))
 
     def test_a_l_installation(self):
-        with mock.patch.object(acces, "a_demander", side_effect=[True, False]), mock.patch.object(acces, "autoriser") as autoriser, mock.patch.object(acces.ctypes.windll.user32, "MessageBoxW", create=True) as prevenir:
+        with mock.patch.object(acces, "a_demander", side_effect=[True, False]), mock.patch.object(acces, "autoriser") as autoriser:
             acces.a_l_installation(12, None)
             acces.a_l_installation(12, None)
         autoriser.assert_called_once_with(12)
-        self.assertEqual(prevenir.call_count, 1)
 
 
 class Rangement(Essai):

@@ -777,7 +777,6 @@ class Fenetre(tk.Tk):
     def _demander_acces(self):
         """À ceux qui avaient déjà Vigie : l'installateur ne le leur a pas demandé. Fenêtre ouverte, jamais pendant une partie."""
         if self.state() in ("normal", "zoomed") and not self._en_jeu() and acces.a_demander(self.surveillance.journal):
-            messagebox.showinfo(NOM, acces.AVANT, parent=self)
             self.debloquer()
 
     # ------------------------------------------------------------ visite guidée
