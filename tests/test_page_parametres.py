@@ -4,8 +4,10 @@ from pathlib import Path
 from unittest import mock
 
 import dessin
+import mascotte
 import page_parametres
-from page_parametres import COURSE_S, Mascotte, PageParametres, _aller_retour
+from mascotte import Mascotte
+from page_parametres import COURSE_S, PageParametres, _aller_retour
 from test_page_liste import Ecran
 
 
@@ -14,7 +16,7 @@ class TestParametres(Ecran):
         super().setUp()
         self.choix, self.allume, a = {}, False, self.app
         a.reglages, a.regler = lambda: dict(self.choix), self.regler
-        a.choix_theme, a.changer_theme, a.droits, a.etat_maj, a.chercher_maj, a.dossier = "auto", mock.Mock(), mock.Mock(garde=False), "", mock.Mock(), Path("ici")
+        a.choix_theme, a.changer_theme, a.droits, a.etat_maj, a.chercher_maj, a.visiter, a.dossier = "auto", mock.Mock(), mock.Mock(garde=False), "", mock.Mock(), mock.Mock(), Path("ici")
         self.sons = {nom: mock.patch.object(page_parametres.bruits, nom).start() for nom in ("fini", "cran", "essayer")}
         mock.patch.object(page_parametres.demarrage, "actif", lambda: self.allume).start()
         self.activer = mock.patch.object(page_parametres.demarrage, "activer").start()  # aucun raccourci sur le vrai PC
@@ -215,7 +217,7 @@ class TestParametres(Ecran):
         m.cligner()
         self.assertEqual(m.temps, Mascotte.OUVERTS)
         m.endormir()
-        self.assertEqual((m.temps, image()), (page_parametres.POSE_S, v))
+        self.assertEqual((m.temps, image()), (mascotte.POSE_S, v))
         m.cligner()
         self.assertEqual(image(), v)
 

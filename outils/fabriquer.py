@@ -93,7 +93,7 @@ def main():
     fiche = travail / "version.txt"
     fiche.write_text(FICHE, "utf-8")
     modules = preparer_source(travail / "source")
-    valeurs = {"SOURCE": str(travail / "source"), "MODULES": modules, "FICHIERS": [str(RACINE / "ressources" / x) for x in ("icone.ico", "icone-panne.ico", "pieces.xz", "casques.xz", "casques.txt", "fini.wav", "cran.wav")], "NOM": NOM, "FICHE": str(fiche)}
+    valeurs = {"SOURCE": str(travail / "source"), "MODULES": modules, "FICHIERS": [str(RACINE / "ressources" / x) for x in ("icone.ico", "icone-panne.ico", "pieces.xz", "casques.xz", "casques.txt", "fini.wav", "cran.wav", "mot.wav", "clin.wav", "glisse.wav", "fusee.wav")], "NOM": NOM, "FICHE": str(fiche)}
     recette = travail / f"{NOM}.spec"
     recette.write_text("".join(f"{k} = {v!r}\n" for k, v in valeurs.items()) + RECETTE, "utf-8")
     subprocess.run(

@@ -17,10 +17,10 @@ import maj
 import mouvement
 from dessin import COULEURS, FOND, THEMES, Bouton, Champ, Interrupteur, LeLien, Panneau, police, theme_de_windows
 from lisse import Planche, en_image
+from mascotte import Mascotte
 from moteur import ouvrir_dossier
 from mouvement import LENT, NORMAL, VITE, animer
 from mouvement import entre as melange
-from ouverture import CLIN_S, GAUCHE_S, MARGE, POSE_S, YEUX_S, Dessin
 
 COURSE_S = 2.6  # l'aller et retour des balles
 CIELS = {"clair": "#cfe6fb", "sombre": "#0d1323"}
@@ -354,69 +354,6 @@ class Volume(tk.Canvas):
         self.photo = None
 
 
-# ---------------------------------------------------------------- le logo
-
-
-class Mascotte(tk.Label):
-    """Le logo. Sous la souris, son V redevient deux yeux ; un clic, et il fait un clin d'œil."""
-
-    OUVERTS, FERME = YEUX_S[1] + 0.1, GAUCHE_S[0]  # les yeux juste ouverts, avant le clin d'œil ; puis après, avant que le V se forme
-
-    def __init__(self, parent, px, cote):
-        super().__init__(parent, bg=parent["bg"], bd=0, padx=0, pady=0, cursor="hand2")
-        self.cote = round(cote * (1 + 2 * MARGE)) // 4 * 4
-        self.temps, self.eveille, self.outil, self.photo = POSE_S, False, None, None
-        for evenement, action in (("<Enter>", self.eveiller), ("<Leave>", self.endormir), ("<Button-1>", self.cligner)):
-            self.bind(evenement, lambda _, action=action: action())
-        self.repeindre()
-
-    def eveiller(self):
-        self.eveille = True
-        if self.temps > self.FERME:
-            animer(self, "temps", self.FERME, self._peindre, 0.45, self._yeux_ouverts)
-
-    def _yeux_ouverts(self):
-        self.temps = self.OUVERTS
-
-    def endormir(self):
-        self.eveille = False
-        self.temps = max(self.temps, self.FERME)
-        animer(self, "temps", POSE_S, self._peindre, 0.7)
-
-    def cligner(self):
-        """Puis le V se reforme si la souris est partie."""
-        mouvement.arreter(self, "temps")
-        self.temps = CLIN_S[0]
-        animer(self, "temps", CLIN_S[-1], self._peindre, CLIN_S[-1] - CLIN_S[0], self._yeux_ouverts if self.eveille else self.endormir, lambda t: t)
-
-    def repeindre(self):
-        """La couleur de derrière vient peut-être de changer."""
-        if self.outil:
-            self.outil.fermer()
-        r, v, b = (x // 256 for x in self.winfo_rgb(self["bg"]))
-        self.outil = Dessin(self.cote, 0xFF << 24 | r << 16 | v << 8 | b)
-        self._peindre()
-
-    def _peindre(self):
-        n = self.cote
-        self.outil.dessiner(self.temps, n)
-        points, image = ctypes.string_at(self.outil.image.bits, 4 * n * n), bytearray(3 * n * n)
-        for canal in range(3):  # Windows range les couleurs dans l'autre sens
-            image[canal::3] = points[2 - canal :: 4]
-        self.photo = en_image(b"P6 %d %d 255\n" % (n, n) + image, n, n, self.photo)
-        self.configure(image=self.photo)
-
-    def liberer(self):
-        self.configure(image="")
-        self.photo = None
-
-    def destroy(self):
-        if self.outil:
-            self.outil.fermer()
-            self.outil = None
-        super().destroy()
-
-
 # ---------------------------------------------------------------- l'écran
 
 
@@ -471,7 +408,7 @@ class PageParametres(tk.Frame):
         self.etat.pack(fill="x", pady=(px(2), px(8)))
         liens = tk.Frame(corps, bg=carte["bg"])
         liens.pack(fill="x")
-        for texte, action in (("Voir les nouveautés", lambda: webbrowser.open(maj.PAGE + "/releases")), ("Ouvrir le dossier de mes mesures", lambda: ouvrir_dossier(app.dossier))):
+        for texte, action in (("Revoir la visite", app.visiter), ("Voir les nouveautés", lambda: webbrowser.open(maj.PAGE + "/releases")), ("Ouvrir le dossier de mes mesures", lambda: ouvrir_dossier(app.dossier))):
             LeLien(liens, px, texte, action).pack(side="left", padx=(0, px(18)))
         self.acces = LeLien(liens, px, "Accès administrateur", lambda: app.aller("acces"))  # pour le retirer, une fois donné
         self.chercher = app.bouton(rangee, "Chercher une mise à jour", app.chercher_maj)
