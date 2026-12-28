@@ -317,16 +317,24 @@ class FausseTrace:
 
     def __init__(self, demarrer=0, activer=0):
         self.codes, self.arret, self.ordres, self.fermee = (demarrer, activer), threading.Event(), [], False
+        self.sessions = {}  # {nom: marque}
         self.OpenTraceW = mock.Mock(side_effect=self._ouvrir)
 
     def ControlTraceW(self, session, nom, reglages, ordre):
-        self.ordres.append((nom, ordre))
-        if nom is None:
+        self.ordres.append((session.value, nom, ordre))
+        if nom not in self.sessions:
+            return 4201
+        if ordre == 0:
+            reglages[24:40] = self.sessions[nom]
+        else:
+            del self.sessions[nom]
             self.arret.set()
+        return 0
 
     def StartTraceW(self, session, nom, reglages):
         if not self.codes[0]:
-            session._obj.value = 5
+            session._obj.value = 5  # toujours le même : Windows redonne le numéro d'une session finie
+            self.sessions[nom] = reglages[24:40]
         return self.codes[0]
 
     def EnableTraceEx2(self, *_):
@@ -359,18 +367,33 @@ class Ecoute(unittest.TestCase):
             time.sleep(0.005)
         self.assertEqual(x.prendre(), {7: [8.33, 8.33, 8.33, 8.33, 8.33]})  # l'autre programme n'a envoyé qu'une image
         self.assertEqual(x.prendre(), {})
-        self.assertEqual(trace.ordres, [("VigieTest-images", 1)])  # ce qu'un arrêt brutal aurait laissé
+        self.assertEqual(trace.ordres, [(0, "VigieTest-images", 1)])  # ce qu'un arrêt brutal aurait laissé
         x.arreter()
         for fil in threading.enumerate():
             if fil.name.endswith("(_ecouter)"):
                 fil.join(5)
-        self.assertEqual((trace.ordres[1:], trace.fermee, x._noter), ([(None, 1)], True, None))
+        self.assertEqual((trace.sessions, trace.fermee, x._noter), ({}, True, None))
 
     def test_refuse(self):
         for trace, a_arreter in ((FausseTrace(5), False), (FausseTrace(0, 5), True)):
             x = self.ouvrir(trace)
             x.arreter()
             self.assertEqual((x.lecture, x.prendre(), trace.arret.is_set(), trace.OpenTraceW.called), (None, {}, a_arreter, False))
+
+    def test_n_arrete_que_sa_session(self):
+        """Vu en vrai : le numéro gardé était devenu celui de l'anti-triche d'un jeu. L'arrêter a planté le PC."""
+        trace = FausseTrace(0, 5)
+        ancienne = self.ouvrir(trace)
+        nouvelle = self.ouvrir(trace)  # prend la place de l'ancienne, avec le même numéro
+        self.assertEqual(ancienne.session.value, nouvelle.session.value)
+        ancienne.arreter()
+        self.assertEqual(list(trace.sessions), ["VigieTest-images"])
+        nouvelle.arreter()
+        self.assertEqual(trace.sessions, {})
+        trace.sessions["Anti-triche"] = bytes(16)  # reprend le numéro
+        nouvelle.arreter()
+        self.assertEqual(list(trace.sessions), ["Anti-triche"])
+        self.assertEqual({numero for numero, _, _ in trace.ordres}, {0})  # jamais par le numéro
 
 
 class Mesures(unittest.TestCase):
