@@ -370,8 +370,9 @@ class _Images:
         self.a.OpenTraceW.restype = ctypes.c_uint64
         self.recues, self.dernieres = [], {}
         self.session, self.lecture = ctypes.c_uint64(), None
+        self.marque = os.urandom(16)  # distingue notre session d'une autre du même nom
         self.a.ControlTraceW(ctypes.c_uint64(0), nom, self._reglages(), 1)  # reste d'un arrêt brutal
-        if self.a.StartTraceW(ctypes.byref(self.session), nom, self._reglages()) != 0:
+        if self.a.StartTraceW(ctypes.byref(self.session), nom, self._reglages(self.marque)) != 0:
             return
         # Un seul type d'événement : le reste ne nous est même pas envoyé.
         choix = ctypes.create_string_buffer(struct.pack("<BBHH", 1, 0, 1, self.PRESENT))
@@ -402,9 +403,10 @@ class _Images:
         self._noter = None
 
     @staticmethod
-    def _reglages():
+    def _reglages(marque=bytes(16)):
         x = ctypes.create_string_buffer(120 + 128)  # EVENT_TRACE_PROPERTIES
         struct.pack_into("<I", x, 0, len(x))
+        x[24:40] = marque
         struct.pack_into("<II", x, 40, 1, 0x20000)
         struct.pack_into("<5I", x, 48, 64, 4, 16, 0, 0x100)
         struct.pack_into("<I", x, 68, 1)
@@ -428,8 +430,15 @@ class _Images:
         return {p: d for p, d in durees.items() if len(d) >= IMAGES_MIN}
 
     def arreter(self):
-        if self.session.value:
-            self.a.ControlTraceW(self.session, None, self._reglages(), 1)
+        """Par le nom, jamais par le numéro : Windows redonne celui d'une session finie à un autre programme.
+
+        Arrêter ainsi la session d'un anti-triche, c'est l'écran bleu.
+        """
+        if not self.session.value:
+            return
+        x = self._reglages()
+        if self.a.ControlTraceW(ctypes.c_uint64(0), self.nom, x, 0) == 0 and x[24:40] == self.marque:  # sinon, une autre Vigie a repris ce nom
+            self.a.ControlTraceW(ctypes.c_uint64(0), self.nom, self._reglages(), 1)
 
 
 # ---------------------------------------------------------------- téléchargements
