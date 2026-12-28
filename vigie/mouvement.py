@@ -211,6 +211,22 @@ def peindre(x):
     x.update_idletasks()
 
 
+def montrer_d_un_coup(fenetre, garnir):
+    """Fait réapparaître une fenêtre retirée de l'écran. Windows a tout oublié d'elle : sans ce voile, ses morceaux arriveraient un par un, en blanc d'abord."""
+    def voiler(oui):
+        _dwm.DwmSetWindowAttribute(_P(_u.GetParent(fenetre.winfo_id())), 13, byref(c_int(oui)), 4)  # DWMWA_CLOAK
+
+    voiler(True)
+    try:
+        fenetre.deiconify()
+        garnir()
+        while fenetre.tk.dooneevent(4 | 32 | 2):  # tout ce qui reste à dessiner, sans attendre ; un dessin peut en demander un autre
+            pass
+        _dwm.DwmFlush()  # l'image complète est arrivée
+    finally:
+        voiler(False)
+
+
 def en_route(x, nom):
     return (x, nom) in _horloge(x).cours
 
@@ -867,6 +883,13 @@ class Pile:
         for page in self.pages:
             if page is not self.devant and (page.taille[0] > l or page.taille[1] > h):
                 page.place_configure(x=self.LOIN)
+
+    def isoler(self):
+        """La fenêtre disparaît : à son retour, Windows ferait redessiner aussi les pages du dessous, et on les attendrait. Elles sont retirées, jusqu'à ajuster()."""
+        for page in self.pages:
+            if page is not self.devant:
+                page.place_forget()
+                page.taille = 0, 0
 
     def ajuster(self):
         """Remet une page du dessous à la bonne taille. Faux : elles y sont toutes."""

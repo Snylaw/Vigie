@@ -361,6 +361,36 @@ class TestFenetre(unittest.TestCase):
             f.changer_theme(nom)
             self.assertEqual(toile.itemcget("all", "fill"), dessin.THEMES[nom]["texte"])
 
+    def test_rouverte_d_un_coup(self):
+        """Elle se dessine en entier avant de se montrer, sans attendre les écrans qu'elle recouvre. Ils reviennent ensuite, et le voile s'en va même après une erreur."""
+        f = self.ouvrir()
+        f.aller("son")
+        f.aller("connexion")
+        f.update()
+        f.cacher()
+        self.assertFalse(f.ecrans["son"].winfo_manager())
+        dessins, voiles = [], []
+        f.cadran.bind("<Map>", lambda _: dessins.append(len(voiles)), add="+")
+        with mock.patch.object(dessin.mouvement._dwm, "DwmSetWindowAttribute", side_effect=lambda cadre, quoi, valeur, taille: voiles.append((quoi, valeur._obj.value))):
+            f.ouvrir()
+            self.assertEqual((voiles, f.state()), ([(13, 1), (13, 0)], "normal"))
+            self.assertEqual(set(dessins), {1})  # entre les deux
+            f.ouvrir()  # déjà là : rien à voiler
+            self.assertEqual(len(voiles), 2)
+            f.cacher()
+            with mock.patch.object(f, "_montrer", side_effect=OSError), self.assertRaises(OSError):
+                f.ouvrir()
+            self.assertEqual(voiles[-1], (13, 0))
+        while f.pile.ajuster() or f.pile_onglets.ajuster():
+            pass
+        self.assertTrue(f.ecrans["son"].winfo_manager())
+        f.cacher()
+        f.ouvrir()
+        f.aller("son")  # avant qu'il soit revenu
+        f.update()
+        self.assertTrue(f.ecrans["son"].winfo_viewable())
+        self.assertEqual(f.ecrans["son"].winfo_width(), f.pile._taille()[0] + getattr(f.ecrans["son"], "deborde", 0))
+
     def test_entrer_malgre_une_erreur(self):
         """Une ouverture ratée ne laisse pas une fenêtre invisible."""
         f = self.ouvrir()
