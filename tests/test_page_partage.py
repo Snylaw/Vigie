@@ -179,7 +179,7 @@ class TestFenetre(Base):
         self.f = types.SimpleNamespace(partage=None, averti=[], _montrer_bulle=mock.Mock(), quitter=mock.Mock(), ouvrir=None)
         for nom in ("_peut_quitter", "_suivre_plateau"):
             setattr(self.f, nom, types.MethodType(getattr(surveille.Fenetre, nom), self.f))
-        for nom in ("_ouvrir_apercu", "_fermer_apercu", "_signaler_lag", "_relancer"):
+        for nom in ("_signaler_lag", "_relancer"):
             setattr(self.f, nom, None)
 
     def test_quitter(self):

@@ -108,7 +108,7 @@ class TestFenetre(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dossier, True)
         self.journal = Journal(self.dossier)
         self.journal.regler("theme", "sombre")
-        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", survole=False, present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False)):
+        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False)):
             quoi.start()
             self.addCleanup(quoi.stop)
         self.addCleanup(gc.collect)
@@ -575,6 +575,24 @@ class TestFenetre(unittest.TestCase):
             self.assertEqual((prevenir.call_count, debloquer.call_count), (1, 1))
         f.aller("acces")
         self.assertEqual(f.pied.choisi, "parametres")
+
+    def test_menu_de_l_icone(self):
+        """Chaque ligne du menu près de l'horloge fait quelque chose, même fenêtre fermée."""
+        f = self.ouvrir()
+        self.assertEqual((f.plateau.sombre, f.plateau.cherche), (f.theme == "sombre", False))
+        f.changer_theme("clair" if f.theme == "sombre" else "sombre")
+        self.assertEqual(f.plateau.sombre, f.theme == "sombre")
+        for quoi, ecran in (("parametres", "parametres"), ("chercher", "parametres"), ("test", "connexion")):
+            f.cacher()
+            with mock.patch.object(f, "chercher_maj") as chercher, mock.patch.object(f, "_lancer_test") as tester:
+                f.surveillance.en_test = threading.Event()
+                self.assertTrue(f._suivre_plateau(quoi))
+                f.surveillance.en_test.set()
+                f._suivre_plateau(quoi)  # un test à la fois
+            self.assertEqual((f.state(), f.ecran, chercher.called, tester.call_count), ("normal", ecran, quoi == "chercher", quoi == "test"))
+        with mock.patch.object(surveille.webbrowser, "open") as page:
+            f._suivre_plateau("nouveautes")
+        page.assert_called_once()
 
     def test_changer_d_ecran(self):
         """Un écran déjà vu revient tel quel : il n'est ni refait, ni vidé, ni remis en page. Il ne relit qu'une fois arrivé."""

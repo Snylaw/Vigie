@@ -10,6 +10,7 @@ import textwrap
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from collections import deque
 from datetime import datetime
 from tkinter import messagebox, ttk
@@ -25,11 +26,11 @@ import maj
 import mouvement
 import plateau
 import rythme
-from dessin import COULEURS, Bouton, BoutonsFenetre, Champ, Defilant, EnTete, Heures, Infobulle, Menu, Panneau, Progression, Releves, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, releves, restant, retarder, reteindre, theme_de_windows
+from dessin import COULEURS, Bouton, BoutonsFenetre, Champ, Defilant, EnTete, Heures, Infobulle, Menu, Panneau, Progression, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, restant, retarder, reteindre, theme_de_windows
 from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Journal, Surveillance, etat_memoire, nombre, ouvrir_dossier
-from mouvement import LENT, VITE, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
+from mouvement import LENT, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
 from ouverture import Ouverture
 from programmes import INCONNU
@@ -92,14 +93,6 @@ def duree(s):
     if s < 3600:
         return f"{s // 60} min {s % 60:02d} s"
     return f"{s // 3600} h {s % 3600 // 60:02d}"
-
-
-def bref(v):
-    return "sans réponse" if v is None else f"{v} ms"
-
-
-def trafic(m):
-    return f"↓ {nombre(m.recu)}   ↑ {nombre(m.envoye)}"
 
 
 def _son_eteint(dossier):
@@ -188,8 +181,7 @@ class Fenetre(tk.Tk):
         self.en_panne = False
         self.alertes = []  # disques qui s'abîment, tant que l'écran Disques n'a pas été ouvert
         self.alerte_attend, self.patience = False, PATIENCE  # le bon moment pour le dire
-        self.derniere = None  # de quoi remplir l'aperçu dès son ouverture
-        self.apercu = self.bulle = None
+        self.derniere = self.bulle = None
         self.droits = Droits(demarrage.IDENTITE)
         self.droits.garde = acces.garde()
         self.droits_vus = self._etat_des_droits()
@@ -208,6 +200,7 @@ class Fenetre(tk.Tk):
         self._teinter_cadre(self.c["menu"])
         icones = {"ok": demarrage.ICONE, "panne": demarrage.ICONE_PANNE}
         self.plateau = plateau.Plateau(self.surveillance.sorties, icones, NOM, self.surveillance.arreter)
+        self.plateau.sombre, self.plateau.cherche = self.theme == "sombre", demarrage.INSTALLE
         self.surveillance.demarrer()
         self.partage, self.averti = None, []  # le son à deux volumes, chargé la première fois qu'il sert
         separe = _separe(dossier)
@@ -293,7 +286,7 @@ class Fenetre(tk.Tk):
         """Rien n'est refait : ce qui est ouvert, déplié ou en cours le reste."""
         if nom == self.theme:
             return
-        self.theme = nom
+        self.theme, self.plateau.sombre = nom, nom == "sombre"
         avant = self.c["menu"]
 
         def changer():
@@ -1255,7 +1248,6 @@ class Fenetre(tk.Tk):
             self.after(5, self._poser_le_logo, ouverture)
 
     def ouvrir(self):
-        self._fermer_apercu()
         if self.state() == "withdrawn":
             montrer_d_un_coup(self, self._montrer)
         else:
@@ -1304,37 +1296,14 @@ class Fenetre(tk.Tk):
         self._montrer_bulle(f"Rouvre {noms} avant de quitter Vigie", f"{noms} : fermé pendant ton partage, avec le son sur une sortie que tu n'écoutes pas. La prochaine fois, tu n'entendrais rien. Un instant d'ouverture suffit, et Vigie remet tout à sa place.\n\nSinon, quitte quand même, et redémarre le PC avant d'y revenir.", self.ouvrir, 30)
         return False
 
-    def _ouvrir_apercu(self):
-        if self.apercu or not self.derniere:
-            return
-        c, px = self.c, self.px
-        self.apercu = a = tk.Toplevel(self, bg=c["fond"], highlightthickness=1, highlightbackground=c["trait"])
-        a.withdraw()
-        a.overrideredirect(True)
-        a.attributes("-topmost", True)
-        a.champ = Champ(a, px)
-        a.champ.pack(fill="x")
-        a.releves = Releves(a, px, ("pc", "box", "oper", "net"))
-        a.releves.pack(padx=(px(28), px(2)), pady=(0, px(22)))
-        self._montrer_mesure(a)
-        a.update_idletasks()
-        cadre, haut = self.plateau.cadre()
-        if not cadre:
-            self._fermer_apercu()
-            return
-        largeur, hauteur, marge = a.winfo_reqwidth(), a.winfo_reqheight(), px(10)
-        x = min(max(marge, (cadre[0] + cadre[2] - largeur) // 2), self.winfo_screenwidth() - largeur - marge)
-        y = haut - hauteur - marge
-        if y < 0:  # barre des tâches en haut de l'écran
-            y = cadre[3] + marge
-        a.geometry(f"{largeur}x{hauteur}")
-        poser_bulle(a, x, y, 0, px(8), VITE)
+    def _ouvrir_sur(self, ecran):
+        self.ouvrir()
+        self.aller(ecran)
 
-    def _fermer_apercu(self):
-        if self.apercu:
-            retirer_bulle(self.apercu)
-            self.apercu = None
-        self.plateau.survole = False
+    def _tester_du_menu(self):
+        self._ouvrir_sur("connexion")
+        if not self.surveillance.en_test.is_set():
+            self._lancer_test()
 
     def _suivre_plateau(self, quoi):
         """Renvoie False quand l'outil vient de se fermer."""
@@ -1343,7 +1312,15 @@ class Fenetre(tk.Tk):
             return False
         if quoi == "quitter":
             return True
-        {"ouvrir": self.ouvrir, "survol": self._ouvrir_apercu, "menu": self._fermer_apercu, "lag": self._signaler_lag, "maj": self._relancer}[quoi]()
+        {
+            "ouvrir": self.ouvrir,
+            "parametres": lambda: self._ouvrir_sur("parametres"),
+            "test": self._tester_du_menu,
+            "lag": self._signaler_lag,
+            "nouveautes": lambda: webbrowser.open(maj.PAGE + "/releases"),
+            "chercher": lambda: (self._ouvrir_sur("parametres"), self.chercher_maj()),
+            "maj": self._relancer,
+        }[quoi]()
         return True
 
     # ------------------------------------------------------------ affichage
@@ -1447,8 +1424,6 @@ class Fenetre(tk.Tk):
             pass
         if derniere:
             self._afficher_mesure(*derniere)
-        if self.plateau.survole and not self.plateau.souris_dessus():
-            self._fermer_apercu()
         self._suivre_droits()
         return True
 
@@ -1481,12 +1456,7 @@ class Fenetre(tk.Tk):
         wifi = self.reseau.get("wifi")
         self.derniere = (verdict, m, self.points, liaison, nom_box(wifi["ssid"] if wifi else ""))
         self.title(f"⚠ {titre}" if incident else NOM)  # visible dans la barre des tâches
-        self.plateau.actualiser(
-            "panne" if incident else "ok",
-            f"{titre}\nBox {bref(m.box)}, internet {bref(m.net)}\n{liaison}\n{trafic(m)} Mbit/s",
-        )
-        if self.apercu:
-            self._montrer_mesure(self.apercu)
+        self.plateau.actualiser("panne" if incident else "ok")
         visible = self.state() in ("normal", "zoomed")
         self.surveillance.detailler = visible and self.ecran == "performances"
         self.droits.regarde = visible
@@ -1501,15 +1471,12 @@ class Fenetre(tk.Tk):
             return
         self._montrer_mesure()
 
-    def _montrer_mesure(self, ou=None):
-        """Verdict et temps de réponse, dans la fenêtre ou dans l'aperçu près de l'horloge."""
+    def _montrer_mesure(self):
+        """Verdict et temps de réponse."""
         if not self.derniere:
             return
         (etat, _, titre, detail, couleur, lieu), m, points, liaison, box = self.derniere
-        if ou:
-            ou.champ.dire(titre, detail, couleur)
-            ou.releves.montrer(releves(m, points, liaison, box, etat, lieu))
-        elif self.onglet == "direct":
+        if self.onglet == "direct":
             self._sous_titrer()
             self.cadran.dire(titre, detail, couleur, m.net)
             self.orbite.montrer(m, points, liaison, box, etat, lieu)

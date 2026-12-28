@@ -1,10 +1,11 @@
 """Icône près de l'horloge, en Win32 direct : aucune bibliothèque à charger.
 
 Elle vit dans son propre fil et ne touche jamais à tkinter : elle dépose
-("plateau", "ouvrir" | "quitter" | "ceder" | "survol" | "menu" | "lag") dans la file que la fenêtre relève.
+("plateau", "quitter" | "ceder" | une clé de Fenetre._suivre_plateau) dans la file que la fenêtre relève.
 """
 
 import ctypes
+import sys
 import threading
 from ctypes import wintypes
 
@@ -12,15 +13,14 @@ from demarrage import ANCIENNE_IDENTITE, IDENTITE
 
 CLASSE = f"{IDENTITE}.Plateau"
 ANCIENNE_CLASSE = f"{ANCIENNE_IDENTITE}.Plateau"
-OUVRIR, QUITTER, LAG, MAJ = 1, 2, 3, 4
-COMMANDES = {OUVRIR: "ouvrir", QUITTER: "quitter", LAG: "lag", MAJ: "maj"}
+GRIS = 1
 RACCOURCI = "Ctrl+Alt+B"
 
-WM_CLOSE, WM_ENDSESSION, WM_MOUSEMOVE, WM_LBUTTONUP, WM_RBUTTONUP = 0x10, 0x16, 0x200, 0x202, 0x205
+WM_CLOSE, WM_ENDSESSION, WM_LBUTTONUP, WM_RBUTTONUP = 0x10, 0x16, 0x202, 0x205
 WM_HOTKEY = 0x312
 WM_ICONE, WM_MONTRER, WM_QUITTER = 0x8001, 0x8002, 0x8003  # messages privés
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
-NIF_TOUT = 1 | 2 | 4  # message, icône, bulle
+NIF_TOUT = 1 | 2  # message, icône ; pas de bulle : rien ne s'affiche au survol
 
 _LRESULT = ctypes.c_ssize_t
 _PROCEDURE = ctypes.WINFUNCTYPE(_LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
@@ -61,10 +61,6 @@ class _Icone(ctypes.Structure):  # NOTIFYICONDATAW
     ]
 
 
-class _Reference(ctypes.Structure):  # NOTIFYICONIDENTIFIER
-    _fields_ = [("taille", wintypes.DWORD), ("fenetre", wintypes.HWND), ("numero", wintypes.UINT), ("guid", ctypes.c_ubyte * 16)]
-
-
 # Instances privées : les types déclarés ici ne débordent pas sur le reste du programme.
 _u, _s, _k = ctypes.WinDLL("user32"), ctypes.WinDLL("shell32"), ctypes.WinDLL("kernel32")
 _H, _U = wintypes.HWND, wintypes.UINT
@@ -77,23 +73,31 @@ for _fonction, _retour, *_arguments in (
     (_u.PostMessageW, wintypes.BOOL, _H, _U, wintypes.WPARAM, wintypes.LPARAM),
     (_u.SetForegroundWindow, wintypes.BOOL, _H),
     (_u.GetWindowThreadProcessId, wintypes.DWORD, _H, ctypes.POINTER(wintypes.DWORD)),
-    (_u.IsWindowVisible, wintypes.BOOL, _H),
-    (_u.GetWindowRect, wintypes.BOOL, _H, ctypes.POINTER(wintypes.RECT)),
     (_u.LoadImageW, wintypes.HANDLE, wintypes.HINSTANCE, wintypes.LPCWSTR, _U, ctypes.c_int, ctypes.c_int, _U),
     (_u.DestroyIcon, wintypes.BOOL, wintypes.HANDLE),
     (_u.CreatePopupMenu, wintypes.HANDLE),
     (_u.AppendMenuW, wintypes.BOOL, wintypes.HANDLE, _U, ctypes.c_size_t, wintypes.LPCWSTR),
-    (_u.SetMenuDefaultItem, wintypes.BOOL, wintypes.HANDLE, _U, _U),
     (_u.TrackPopupMenu, ctypes.c_int, wintypes.HANDLE, _U, ctypes.c_int, ctypes.c_int, ctypes.c_int, _H, ctypes.c_void_p),
     (_u.DestroyMenu, wintypes.BOOL, wintypes.HANDLE),
     (_s.Shell_NotifyIconW, wintypes.BOOL, wintypes.DWORD, ctypes.POINTER(_Icone)),
-    (_s.Shell_NotifyIconGetRect, ctypes.c_long, ctypes.POINTER(_Reference), ctypes.POINTER(wintypes.RECT)),
     (_k.OpenProcess, wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD),
     (_k.WaitForSingleObject, wintypes.DWORD, wintypes.HANDLE, wintypes.DWORD),
     (_k.CloseHandle, wintypes.BOOL, wintypes.HANDLE),
     (_k.GetModuleHandleW, wintypes.HINSTANCE, wintypes.LPCWSTR),
 ):
     _fonction.restype, _fonction.argtypes = _retour, _arguments
+
+
+def teinter_les_menus(sombre):
+    """Les menus de Windows, en sombre ou en clair. Ses propres programmes s'en servent, mais il ne donne que le numéro de ces fonctions."""
+    if sys.getwindowsversion().build < 18362:  # avant Windows 10 1903, ce numéro fait autre chose
+        return
+    try:
+        theme = ctypes.WinDLL("uxtheme")
+        theme[135](2 if sombre else 3)  # SetPreferredAppMode : ForceDark, ForceLight
+        theme[136]()  # FlushMenuThemes
+    except (OSError, AttributeError):
+        pass  # le menu reste clair
 
 
 def reveiller():
@@ -132,12 +136,10 @@ class Plateau:
         self.maj = None  # version prête à installer
         self.present = False
         self.raccourci = False  # True si Windows nous a accordé RACCOURCI
-        self.survole = False
-        # Tant qu'aucun survol n'a été reçu, Windows affiche sa bulle de texte ;
-        # ensuite c'est l'aperçu dessiné par la fenêtre qui la remplace.
-        self.apercu = False
+        self.sombre = True  # le menu suit le thème de Vigie
+        self.cherche = False  # peut-elle chercher une mise à jour ?
         self.fenetre = None
-        self.donnees = _Icone(taille=ctypes.sizeof(_Icone), numero=1, champs=NIF_TOUT, message=WM_ICONE, bulle=nom)
+        self.donnees = _Icone(taille=ctypes.sizeof(_Icone), numero=1, champs=NIF_TOUT, message=WM_ICONE)
         cote = _u.GetSystemMetrics(49)  # taille des petites icônes
         self.icones = {etat: _u.LoadImageW(None, str(chemin), 1, cote, cote, 0x10) for etat, chemin in icones.items()}
         self.donnees.icone = self.icones["ok"]
@@ -166,14 +168,7 @@ class Plateau:
 
     def _recevoir(self, fenetre, message, w, l):
         if message == WM_ICONE:
-            if l == WM_MOUSEMOVE and not self.survole:
-                self.survole = True
-                if not self.apercu:
-                    self.apercu = True
-                    self.donnees.bulle = ""
-                    _s.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(self.donnees))
-                self._dire("survol")
-            elif l == WM_LBUTTONUP:
+            if l == WM_LBUTTONUP:
                 self._dire("ouvrir")
             elif l == WM_RBUTTONUP:
                 self._menu()
@@ -204,53 +199,41 @@ class Plateau:
     def _dire(self, quoi):
         self.sorties.put(("plateau", quoi))
 
+    def _lignes(self):
+        """[(ce qu'elle dit à la fenêtre, texte, se clique ?)], None entre deux groupes."""
+        return [
+            ("ouvrir", "Ouvrir Vigie", True),
+            ("parametres", "Paramètres…", True),
+            None,
+            ("test", "Tester ma connexion", True),
+            ("lag", "Expliquer un lag" + (f"\t{RACCOURCI}" if self.raccourci else ""), True),
+            None,
+            ("nouveautes", "Nouveautés", True),
+            ("maj", f"Relancer pour installer la {self.maj}", True) if self.maj else ("chercher", "Rechercher une mise à jour", self.cherche),
+            None,
+            ("quitter", "Quitter complètement", True),  # l'installateur la cite
+        ]
+
     def _menu(self):
-        menu = _u.CreatePopupMenu()
-        _u.AppendMenuW(menu, 0, OUVRIR, "Ouvrir")
-        _u.AppendMenuW(menu, 0, LAG, "Expliquer un lag" + (f"\t{RACCOURCI}" if self.raccourci else ""))
-        if self.maj:
-            _u.AppendMenuW(menu, 0, MAJ, f"Relancer pour installer la {self.maj}")
-        _u.AppendMenuW(menu, 0, QUITTER, "Quitter complètement")
-        _u.SetMenuDefaultItem(menu, OUVRIR, 0)
+        teinter_les_menus(self.sombre)
+        menu, lignes = _u.CreatePopupMenu(), self._lignes()
+        for i, ligne in enumerate(lignes, 1):
+            _u.AppendMenuW(menu, *((0 if ligne[2] else GRIS, i, ligne[1]) if ligne else (0x800, 0, None)))  # MF_SEPARATOR
         point = wintypes.POINT()
         _u.GetCursorPos(ctypes.byref(point))
-        self._dire("menu")
         _u.SetForegroundWindow(self.fenetre)  # sinon le menu reste ouvert quand on clique ailleurs
         choix = _u.TrackPopupMenu(menu, 0x100 | 0x20 | 0x2, point.x, point.y, 0, self.fenetre, None)
         _u.PostMessageW(self.fenetre, 0, 0, 0)
         _u.DestroyMenu(menu)
         if choix:
-            self._dire(COMMANDES[choix])
+            self._dire(lignes[choix - 1][0])
 
     # ------------------------------------------------ appelé par la fenêtre
 
-    def actualiser(self, etat, bulle):
-        bulle = "" if self.apercu else bulle[:127]
-        icone = self.icones[etat]
-        if self.present and (self.donnees.icone, self.donnees.bulle) != (icone, bulle):
-            self.donnees.icone, self.donnees.bulle = icone, bulle
+    def actualiser(self, etat):
+        if self.present and self.donnees.icone != self.icones[etat]:
+            self.donnees.icone = self.icones[etat]
             _s.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(self.donnees))
-
-    def cadre(self):
-        """(gauche, haut, droite, bas) de l'icône, et le haut du volet « ^ » s'il est ouvert."""
-        reference = _Reference(ctypes.sizeof(_Reference), self.fenetre, 1)
-        r = wintypes.RECT()
-        if _s.Shell_NotifyIconGetRect(ctypes.byref(reference), ctypes.byref(r)) != 0:
-            return None, None
-        haut = r.top
-        for classe in ("TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"):
-            volet = _u.FindWindowW(classe, None)
-            v = wintypes.RECT()
-            if volet and _u.IsWindowVisible(volet) and _u.GetWindowRect(volet, ctypes.byref(v)):
-                if v.left <= r.left < v.right and v.top <= r.top < v.bottom:
-                    haut = v.top
-        return (r.left, r.top, r.right, r.bottom), haut
-
-    def souris_dessus(self):
-        cadre, _ = self.cadre()
-        point = wintypes.POINT()
-        _u.GetCursorPos(ctypes.byref(point))
-        return bool(cadre) and cadre[0] <= point.x < cadre[2] and cadre[1] <= point.y < cadre[3]
 
     def retirer(self):
         if self.fenetre:

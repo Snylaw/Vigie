@@ -960,7 +960,7 @@ def releves(m, points, liaison, box, etat, lieu):
     pertes = sum(p.net is None for p in recentes)
     fautif = {LOCAL: "box", LIGNE: {ACCES: "oper", OPERATEUR: "oper"}.get(lieu, "net"), DNS: "net"}.get(etat)
     recoit = m.recu >= m.envoye
-    r = {"pc": ("Ce PC", nom, f"↓ {nombre(m.recu)}   ↑ {nombre(m.envoye)}", "Mbit/s", False)}
+    r = {}
     for cle, titre, attribut in (("box", box, "box"), ("oper", "Opérateur", "operateur"), ("net", "Internet", "net")):
         pire = max((v for p in recentes if (v := getattr(p, attribut)) is not None and v is not False), default=None)
         v = getattr(m, attribut)
@@ -1289,37 +1289,6 @@ class Pastille(tk.Label):
         plan.disque(self.cote / 2, self.cote / 2, self.cote / 2, disque)
         self.photo = plan.vers()
         self.configure(image=self.photo, bg=fond, fg=encre)
-
-
-class Releves(tk.Frame):
-    """Les étapes jusqu'à internet et leur temps de réponse, côte à côte : l'aperçu près de l'horloge."""
-
-    def __init__(self, parent, px, cles):
-        super().__init__(parent, bg=FOND)
-        self.cases, self.vus = {}, {}
-        for i, cle in enumerate(cles):
-            case = tk.Frame(self, bg=FOND)
-            case.grid(row=0, column=i, sticky="nsew", padx=(0, px(26)))
-            self.columnconfigure(i, weight=1)
-            haut, bas = tk.Frame(case, bg=FOND), tk.Frame(case, bg=FOND)
-            haut.pack(fill="x")
-            bas.pack(fill="x")
-            pieces = [tk.Label(ou, bg=FOND, fg=COULEURS[teinte], font=f, bd=0, padx=0, pady=0) for ou, teinte, f in ((haut, "doux", police(10)), (haut, "doux", police(9)), (bas, "texte", chiffre(24)), (bas, "doux", chiffre(13)))]
-            pieces[0].pack(side="left")
-            pieces[1].pack(side="right", padx=(px(12), 0))
-            pieces[2].pack(side="left")
-            pieces[3].pack(side="left", anchor="s", padx=(px(4), 0), pady=(0, px(5)))
-            self.cases[cle] = pieces
-
-    def montrer(self, valeurs):
-        for cle, pieces in self.cases.items():
-            if self.vus.get(cle) == valeurs[cle]:
-                continue
-            *textes, panne = self.vus[cle] = valeurs[cle]
-            for piece, texte in zip(pieces, textes):
-                piece.configure(text=texte)
-            pieces[0].configure(fg=COULEURS["panne" if panne else "doux"])
-            pieces[2].configure(fg=COULEURS["panne" if panne else "texte"])
 
 
 class Infobulle:
