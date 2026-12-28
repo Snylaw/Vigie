@@ -17,6 +17,7 @@ from tkinter import messagebox, ttk
 import acces
 import apart
 import bruits
+import cadre
 import demarrage
 import diagnostic
 import garde
@@ -24,7 +25,7 @@ import maj
 import mouvement
 import plateau
 import rythme
-from dessin import COULEURS, Bouton, Champ, Choix, Defilant, EnTete, Heures, Infobulle, LeLien, Menu, Panneau, Progression, Releves, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, releves, restant, retarder, reteindre, theme_de_windows
+from dessin import COULEURS, Bouton, BoutonsFenetre, Champ, Choix, Defilant, EnTete, Heures, Infobulle, LeLien, Menu, Panneau, Progression, Releves, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, releves, restant, retarder, reteindre, theme_de_windows
 from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Surveillance, etat_memoire, nombre, ouvrir_dossier
@@ -172,8 +173,12 @@ class Fenetre(tk.Tk):
         self.c = COULEURS
         echelle = self.winfo_fpixels("1i") / 96
         self.px = px = lambda n: round(n * echelle)
-        self.geometry(f"{px(1160)}x{px(800)}")
-        self.minsize(px(1060), px(720))
+        self.withdraw()  # elle se montre dans _centrer()
+        self.update_idletasks()  # Windows n'a pas de fenêtre avant
+        self.cadre = cadre.installer(self, px(EnTete.HAUTEUR), px(BoutonsFenetre.LARGEUR), px(5))
+        titre = px(30) if self.cadre else 0  # la barre de Windows ne compte pas dans la hauteur, celle-ci si
+        self.geometry(f"{px(1160)}x{px(800) + titre}")
+        self.minsize(px(1060), px(720) + titre)
         self.dossier = dossier
         self.points = deque(maxlen=600)  # None : trou dans les mesures (PC en veille)
         self.reseau, self.voisins, self.test = {}, [], None
@@ -326,9 +331,16 @@ class Fenetre(tk.Tk):
     def _construire_menu(self):
         c, px = self.c, self.px
         self.barre = menu = tk.Frame(self, bg=c["menu"])
-        self.entete = EnTete(menu, px, NOM, self._plier, ("Réduire le menu    Ctrl+B", "Déplier le menu    Ctrl+B"))
+        self.marque = tk.Canvas(menu, bg=c["menu"], highlightthickness=0)
+        self.marque.glisse = "centrer"  # voir mouvement.plier() : il monte en rapetissant
+        self.marque.create_image(0, 0, anchor="nw", tags="logo")
+        self.entete = EnTete(menu, px, self._plier, ("Réduire le menu    Ctrl+B", "Déplier le menu    Ctrl+B"))
         self.entete.prevoir = self._prevoir_le_pli
-        self.entete.pack(fill="x", padx=px(12), pady=(px(8), px(6)))
+        self.entete.pack(anchor="e", padx=px(12), pady=(self.cadre.haut if self.cadre else px(8), 0))  # le haut reste vide
+        if self.cadre:
+            self.cadre.laisser_passer(menu, self.marque)
+            self.boutons_fenetre = BoutonsFenetre(self, px, self.cadre)
+            self.boutons_fenetre.place(relx=1, y=0, anchor="ne")
         groupes = (
             ("Surveiller", (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"))),
             ("Améliorer", (("optimiser", OPTIMISER, "Optimisation"), ("config", CONFIG, "Composants"), ("son", SON, "Son"))),
@@ -382,9 +394,18 @@ class Fenetre(tk.Tk):
     def _ranger_menu(self):
         """La mise en page d'arrivée : la page à côté du menu déplié, ou réduit à ses icônes."""
         px, bord = self.px, self._bord
-        self.corps.place(x=bord, y=px(2), relwidth=1, width=-bord - px(10), relheight=1, height=-px(12))
+        haut = self.cadre.haut if self.cadre else px(2)
+        self.corps.place(x=bord, y=haut, relwidth=1, width=-bord - px(10), relheight=1, height=-haut - px(10))
         self.barre.place(x=0, y=0, width=bord, relheight=1)
         self.barre.lift()
+        if self.replie and not self.cadre:  # il n'y a de place que pour le bouton
+            self.marque.place_forget()
+        else:  # réduit, le logo monte dans la barre ; mouvement.plier() le fait glisser
+            self.marque.logo = logo(px(20 if self.replie else 24))
+            cote = self.marque.logo.width()
+            self.marque.configure(width=cote, height=cote)
+            self.marque.itemconfigure("logo", image=self.marque.logo)
+            self.marque.place(x=px(32), y=px(EnTete.HAUTEUR) // 2 + (0 if self.replie else self.cadre.haut if self.cadre else px(8)), anchor="center")  # au-dessus des icônes du menu
         for x in (self.entete, self.menu, self.acces, self.autre_theme):
             x.plier(self.replie)
         self.version.configure(text="" if self.replie else f"Version {maj.VERSION}")
@@ -1169,11 +1190,10 @@ class Fenetre(tk.Tk):
         """Au milieu de l'écran principal, barre des tâches exclue, dès sa première apparition."""
         self.withdraw()  # sinon elle se montrerait d'abord ailleurs
         self.update_idletasks()
-        libre, mesure = ctypes.wintypes.RECT(), ctypes.windll.user32.GetSystemMetrics
-        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(libre), 0)  # SPI_GETWORKAREA
-        bord, titre = mesure(32) + mesure(92), mesure(4)
-        large, haut = (int(x) for x in self.geometry().split("+")[0].split("x"))
-        large, haut = large + 2 * bord, haut + 2 * bord + titre
+        libre, ici, windows = ctypes.wintypes.RECT(), ctypes.wintypes.RECT(), ctypes.windll.user32
+        windows.SystemParametersInfoW(0x30, 0, ctypes.byref(libre), 0)  # SPI_GETWORKAREA
+        windows.GetWindowRect(windows.GetParent(self.winfo_id()), ctypes.byref(ici))
+        large, haut = ici.right - ici.left, ici.bottom - ici.top
         self.geometry(f"+{max(libre.left, (libre.left + libre.right - large) // 2)}+{max(libre.top, (libre.top + libre.bottom - haut) // 2)}")
         self.deiconify()
         self.update_idletasks()
@@ -1195,12 +1215,10 @@ class Fenetre(tk.Tk):
             self.surveillance.journal.erreur()
         self.update_idletasks()
         self.attributes("-topmost", False)
-        e = self.entete
-        if ouverture.is_alive() and not self.replie:  # réduit, le menu n'a pas de logo
+        e = self.marque
+        if ouverture.is_alive() and e.winfo_ismapped():
             e.itemconfigure("logo", state="hidden")
-            x, y = e.coords("logo")
-            cote = e.logo.width()
-            ouverture.partir((e.winfo_rootx() + x - cote / 2, e.winfo_rooty() + y - cote / 2, cote))
+            ouverture.partir((e.winfo_rootx(), e.winfo_rooty(), e.logo.width()))
         else:
             ouverture.partir()
         animer(self, "opacite", 1.0, lambda: self.attributes("-alpha", self.opacite), LENT)
@@ -1208,7 +1226,7 @@ class Fenetre(tk.Tk):
 
     def _poser_le_logo(self, ouverture):
         if ouverture.arrivee.is_set():
-            self.entete.plier(self.replie)
+            self.marque.itemconfigure("logo", state="normal")
         else:
             self.after(5, self._poser_le_logo, ouverture)
 
@@ -1345,6 +1363,8 @@ class Fenetre(tk.Tk):
             encore = self._traiter()
             if encore:
                 self._suivre_les_analyses()
+                if self.cadre:
+                    self.cadre.menage()
         except Exception:  # un message raté ne doit pas arrêter les suivants
             self.surveillance.journal.erreur()
         if encore:

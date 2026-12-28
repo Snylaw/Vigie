@@ -1475,24 +1475,19 @@ def logo(cote, panne=False):
 
 
 class EnTete(tk.Canvas):
-    """Le haut du menu : le logo, le nom, et à droite le bouton qui le réduit ou le déplie."""
-
-    glisse = 40  # le bouton
+    """Le bouton qui réduit ou déplie le menu, au-dessus de ses lignes."""
 
     HAUTEUR, BOUTON = 40, 36
     PREVOIR_MS = 40  # une souris qui ne fait que passer ne compte pas
 
-    def __init__(self, parent, px, titre, action, aides):
+    def __init__(self, parent, px, action, aides):
         """`aides` : ce que fait le bouton, menu déplié puis réduit."""
-        super().__init__(parent, bg=parent["bg"], width=1, height=px(self.HAUTEUR), highlightthickness=0, takefocus=True)
+        super().__init__(parent, bg=parent["bg"], width=px(self.HAUTEUR), height=px(self.HAUTEUR), highlightthickness=0, takefocus=True)
         self.px, self.action, self.aides, self.photo, self.infobulle = px, action, aides, None, Infobulle(self)
         self.pli, self.prevoir = False, None  # `prevoir()` : appelé quand la souris arrive sur le bouton, pour que le clic n'attende rien
         self.clair = self.appui = 0.0  # bouton sous la souris ; enfoncé
         self.dessus = False
-        self.logo = logo(px(24))
-        self.create_image(px(20), px(self.HAUTEUR) // 2, image=self.logo, tags=("logo", "marque"))  # au-dessus des icônes du menu
-        self.create_text(px(44), px(self.HAUTEUR) // 2, text=titre, font=lettre(15), anchor="w", tags=("titre", "marque"))
-        self.create_image(0, px(self.HAUTEUR) // 2, tags="bouton")
+        self.create_image(px(self.HAUTEUR) // 2, px(self.HAUTEUR) // 2, tags="bouton")
         self.tag_bind("bouton", "<Enter>", lambda _: self._survoler(True))
         self.tag_bind("bouton", "<Leave>", lambda _: self._survoler(False))
         self.tag_bind("bouton", "<ButtonPress-1>", lambda _: self._agir())
@@ -1506,7 +1501,6 @@ class EnTete(tk.Canvas):
 
     def plier(self, pli):
         self.pli = pli
-        self.itemconfigure("marque", state="hidden" if pli else "normal")
         self.repeindre()
 
     def _agir(self):
@@ -1540,8 +1534,47 @@ class EnTete(tk.Canvas):
         plan.traits([(volet, y + px(1), volet, y + h - px(1), encre, 1)], px(3) / 2)
         self.photo = plan.vers(self.photo)
         self.itemconfigure("bouton", image=self.photo)
-        self.coords("bouton", self.winfo_width() - px(20), px(self.HAUTEUR) // 2)
-        self.itemconfigure("titre", fill=c["texte"])
+
+
+class BoutonsFenetre(tk.Canvas):
+    """Réduire, agrandir et fermer la fenêtre, en haut à droite. La souris, c'est cadre.py qui la suit."""
+
+    LARGEUR, COTE = 44, 34
+
+    def __init__(self, parent, px, cadre):
+        super().__init__(parent, bg=parent["bg"], width=3 * cadre.bouton, height=cadre.haut, highlightthickness=0)
+        self.px, self.cadre, self.photos = px, cadre, {}
+        self.fermer = self.agrandir = self.reduire = 0.0  # sous la souris
+        for i, nom in enumerate(("reduire", "agrandir", "fermer")):
+            x = cadre.bouton * i + cadre.bouton // 2
+            self.create_image(x, cadre.haut // 2, tags=f"fond {nom}")
+            self.create_text(x, cadre.haut // 2, font=icone(8), tags=f"signe {nom}")
+        self.repeindre()
+        cadre.peindre_sur(self)
+        self.bind("<Expose>", lambda _: self._suivre())
+
+    def _suivre(self):
+        for nom in ("reduire", "agrandir", "fermer"):
+            but = float(self.cadre.survol == nom)
+            if but != getattr(self, nom):
+                animer(self, nom, but, self.repeindre, VITE)
+        etat = self.cadre.actif, self.cadre.agrandie, self.cadre.appui
+        if etat != self.etat:
+            self.repeindre()
+
+    def repeindre(self):
+        c, px, cote = COULEURS, self.px, -(-self.px(self.COTE) // 4) * 4
+        self.etat = actif, agrandie, appui = self.cadre.actif, self.cadre.agrandie, self.cadre.appui
+        for nom, signe in (("reduire", "\ue921"), ("agrandir", "\ue923" if agrandie else "\ue922"), ("fermer", "\ue8bb")):
+            clair, rouge = getattr(self, nom), nom == "fermer"
+            plan, creux = Planche(cote, cote, self["bg"]), px(2) * 0.75 * (appui == nom)
+            if clair:
+                plaque = melange(self["bg"], "#c42b1c", clair) if rouge else melange(self["bg"], c["texte"], 0.09 * clair)
+                plan.rectangle(creux, creux, cote - 2 * creux, cote - 2 * creux, px(PETIT), plaque)
+            self.photos[nom] = plan.vers(self.photos.get(nom))
+            self.itemconfigure(f"fond&&{nom}", image=self.photos[nom])
+            encre = c["texte"] if actif else melange(self["bg"], c["doux"], 0.7)
+            self.itemconfigure(f"signe&&{nom}", text=signe, fill=melange(encre, "#ffffff" if rouge else c["texte"], clair))
 
 
 class Menu(tk.Canvas):
@@ -1724,8 +1757,8 @@ class Menu(tk.Canvas):
         self.pli = pli
         for x in (*(numero for _, numero, _ in self.titres), *(f"n:{cle}" for cle in self.lignes)):
             self.itemconfigure(x, state="hidden" if pli else "normal")
-        for y, _, trait in self.titres:  # réduit, un trait garde la place du titre
-            self.itemconfigure(trait, state="normal" if pli and y > self.px(self.GROUPE) else "hidden")
+        for *_, trait in self.titres:  # réduit, un trait garde la place du titre
+            self.itemconfigure(trait, state="normal" if pli else "hidden")
         self.repeindre()
 
     def _sous(self, y):
