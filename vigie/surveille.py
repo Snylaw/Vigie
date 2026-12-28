@@ -29,6 +29,7 @@ import rythme
 from dessin import COULEURS, Bouton, BoutonsFenetre, Champ, Defilant, EnTete, Heures, Infobulle, Menu, Panneau, Progression, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, restant, retarder, reteindre, theme_de_windows
 from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
+from mascotte import Marque
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Journal, Surveillance, etat_memoire, nombre, ouvrir_dossier
 from mouvement import LENT, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
@@ -42,7 +43,7 @@ WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER
 PREPARER_MS, PAUSE_MS = 700, 120  # sans toucher au PC avant de construire les écrans d'avance ; entre deux
 DEPLIE, REDUIT = 224, 64  # largeur du menu
 PARAMETRES = "\ue713"
-ACCES_MS = 1500  # la fenêtre est là, le logo posé : le moment de demander l'accès complet
+ACCES_MS = 1500  # la fenêtre est là, le logo posé : le moment de faire visiter, ou de demander l'accès complet
 RETOUR, SUITE = "\ue72b", "\ue76c"
 VALIDE, ATTENTION, ERREUR, INFORMATION, ATTENTE = "\ue930", "\ue7ba", "\uea39", "\ue946", "\ue916"
 # Une recherche de mise à jour ne lit que quelques centaines d'octets : souvent, pour l'annoncer presque aussitôt.
@@ -320,6 +321,9 @@ class Fenetre(tk.Tk):
         self.configure(bg=c["menu"])
         self._styles()
         self.corps = tk.Frame(self, bg=c["fond"])
+        self.visite, self.rang_visite, self.visite_coupee = None, 0, False  # la visite guidée en cours ; où elle en est ; fermée avant la fin
+        for evenement, suivre in (("<Configure>", self._suivre_visite), ("<Unmap>", self._couper_visite), ("<Map>", self._reprendre_visite)):
+            self.bind(evenement, lambda e, suivre=suivre: e.widget is self and suivre(), add=True)
         self._construire_menu()
         self.coins = arrondir(self, self.corps, px(18), c["fond"], c["menu"])
         connexion = tk.Frame(self, bg=c["fond"])
@@ -350,14 +354,12 @@ class Fenetre(tk.Tk):
     def _construire_menu(self):
         c, px = self.c, self.px
         self.barre = menu = tk.Frame(self, bg=c["menu"])
-        self.marque = tk.Canvas(menu, bg=c["menu"], highlightthickness=0)
-        self.marque.glisse = "centrer"  # voir mouvement.plier() : il monte en rapetissant
-        self.marque.create_image(0, 0, anchor="nw", tags="logo")
+        self.marque = Marque(menu)
         self.entete = EnTete(menu, px, self._plier, ("Réduire le menu    Ctrl+B", "Déplier le menu    Ctrl+B"))
         self.entete.prevoir = self._prevoir_le_pli
         self.entete.pack(anchor="e", padx=px(12), pady=(self.cadre.haut if self.cadre else px(8), 0))  # le haut reste vide
         if self.cadre:
-            self.cadre.laisser_passer(menu, self.marque)
+            self.cadre.laisser_passer(menu)  # pas le logo : réduit, il est dans la barre, et la souris le réveille
             self.boutons_fenetre = BoutonsFenetre(self, px, self.cadre)
             self.boutons_fenetre.place(relx=1, y=0, anchor="ne")
         groupes = (
@@ -404,10 +406,7 @@ class Fenetre(tk.Tk):
         if self.replie and not self.cadre:  # il n'y a de place que pour le bouton
             self.marque.place_forget()
         else:  # réduit, le logo monte dans la barre ; mouvement.plier() le fait glisser
-            self.marque.logo = logo(px(20 if self.replie else 24))
-            cote = self.marque.logo.width()
-            self.marque.configure(width=cote, height=cote)
-            self.marque.itemconfigure("logo", image=self.marque.logo)
+            self.marque.poser(logo(px(20 if self.replie else 24)))
             self.marque.place(x=px(32), y=px(EnTete.HAUTEUR) // 2 + (0 if self.replie else self.cadre.haut if self.cadre else px(8)), anchor="center")  # au-dessus des icônes du menu
         for x in (self.entete, self.menu, self.pied):
             x.plier(self.replie)
@@ -780,6 +779,45 @@ class Fenetre(tk.Tk):
         if self.state() in ("normal", "zoomed") and not self._en_jeu() and acces.a_demander(self.surveillance.journal):
             messagebox.showinfo(NOM, acces.AVANT, parent=self)
             self.debloquer()
+
+    # ------------------------------------------------------------ visite guidée
+
+    def _accueillir(self):
+        """La visite guidée, une seule fois par personne. Fenêtre ouverte, jamais pendant une partie ; l'accès complet se demande après elle."""
+        if self.visite or self.state() not in ("normal", "zoomed") or self._en_jeu():
+            return
+        if self.reglages().get("visite"):
+            self._demander_acces()
+        else:
+            self.visiter(self.rang_visite)
+
+    def visiter(self, rang=0):
+        from visite import Visite
+
+        if not self.visite:
+            self.visite_coupee = False
+            self.visite = Visite(self, self._finir_visite, rang)
+
+    def _finir_visite(self):
+        self.visite, self.rang_visite = None, 0
+        self._retenir("visite", "vue")
+        self.focus_force()
+        self.after(ACCES_MS, self._demander_acces)
+
+    def _suivre_visite(self):
+        if self.visite:
+            self.visite.suivre()
+
+    def _couper_visite(self):
+        """Fenêtre fermée ou réduite : la visite reprendra à la même étape."""
+        if self.visite:
+            visite, self.visite, self.visite_coupee = self.visite, None, True
+            self.rang_visite = visite.rang
+            visite.fermer()
+
+    def _reprendre_visite(self):
+        if self.visite_coupee:
+            self.after(ACCES_MS // 3, self._accueillir)
 
     # ------------------------------------------------------------ disques
 
@@ -1195,6 +1233,7 @@ class Fenetre(tk.Tk):
 
     def cacher(self):
         """La surveillance continue, avec l'icône près de l'horloge."""
+        self._couper_visite()
         tout_finir(self)  # une photo de la fenêtre resterait un instant sur le bureau
         if self.plateau.present:
             self.withdraw()
@@ -1262,10 +1301,11 @@ class Fenetre(tk.Tk):
             self.ecran_affiche.montrer()
         self.deja_vus.add(self.ecran)
         self._preparer(PREPARER_MS)
-        self.after(ACCES_MS, self._demander_acces)
+        self.after(ACCES_MS, self._accueillir)
 
     def quitter(self):
         self.plateau.retirer()
+        self._couper_visite()
         tout_finir(self)
         self.withdraw()
         self._liberer()
@@ -1298,7 +1338,8 @@ class Fenetre(tk.Tk):
 
     def _ouvrir_sur(self, ecran):
         self.ouvrir()
-        self.aller(ecran)
+        if not self.visite:  # c'est elle qui change d'écran
+            self.aller(ecran)
 
     def _tester_du_menu(self):
         self._ouvrir_sur("connexion")
@@ -1650,7 +1691,7 @@ def main():
             fenetre.update()
             ctypes.windll.user32.SetForegroundWindow(devant)
     else:
-        fenetre.after(ACCES_MS, fenetre._demander_acces)
+        fenetre.after(ACCES_MS, fenetre._accueillir)
     fenetre.mainloop()
 
 

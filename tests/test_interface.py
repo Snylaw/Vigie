@@ -108,6 +108,7 @@ class TestFenetre(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dossier, True)
         self.journal = Journal(self.dossier)
         self.journal.regler("theme", "sombre")
+        self.journal.regler("visite", "vue")  # elle a ses propres essais, dans test_visite.py
         for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False)):
             quoi.start()
             self.addCleanup(quoi.stop)
@@ -526,6 +527,20 @@ class TestFenetre(unittest.TestCase):
         if cadre.right - cadre.left < libre.right - libre.left and cadre.bottom - cadre.top < libre.bottom - libre.top:
             self.assertAlmostEqual(cadre.left + cadre.right, libre.left + libre.right, delta=4)
             self.assertAlmostEqual(cadre.top + cadre.bottom, libre.top + libre.bottom, delta=4)
+
+    def test_logo_surprise(self):
+        """Sous la souris, le logo du menu ouvre les yeux ; elle partie, ou le menu plié, l'icône revient."""
+        f = self.ouvrir()
+        m = f.marque
+        montre = lambda: m.itemcget("logo", "image")
+        self.assertEqual(montre(), str(m.logo))
+        for partir in (m.endormir, f._ranger_menu):
+            m.eveiller()
+            self.assertNotEqual(montre(), str(m.logo))
+            m.cligner()
+            self.assertNotEqual(montre(), str(m.logo))
+            partir()
+            self.assertEqual((montre(), m.outil), (str(m.logo), None))
 
     def test_barre_de_titre(self):
         """Celle de Vigie, avec ses trois boutons au-dessus de la page."""

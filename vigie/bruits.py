@@ -1,6 +1,6 @@
-"""Les deux petits sons de Vigie : une analyse qui se termine, et chaque trait du cercle de l'écran Connexion que la souris passe.
+"""Les petits sons de Vigie : une analyse qui se termine, chaque trait du cercle de l'écran Connexion que la souris passe, et la visite guidée.
 
-Fabriqués par outils/bruits.py. L'écran Paramètres les coupe un par un et règle leur volume.
+Fabriqués par outils/bruits.py. L'écran Paramètres coupe les deux premiers un par un et règle le volume de tous.
 """
 
 import ctypes
@@ -17,6 +17,7 @@ _SANS_ATTENDRE, _SANS_COUPER = 0x4 | 0x1 | 0x2, 0x10  # SND_MEMORY, SND_ASYNC et
 VOLUME_DEPART, VOLUME_DU_FICHIER, VOLUME_MAX = 1, 5, 10  # de 1 à 10 ; au deuxième, le son est joué tel quel
 FINI = CRAN = True  # au choix de l'utilisateur
 VOLUME = VOLUME_DEPART
+VISITE = "mot", "clin", "glisse", "fusee"
 
 
 @functools.lru_cache(maxsize=None)  # Windows lit le son dans cette mémoire pendant qu'il le joue : ne jamais la rendre
@@ -43,6 +44,23 @@ def cran():
     """Se tait si le précédent dure encore : un geste rapide n'en fait pas un crépitement."""
     if CRAN:
         _jouer("cran.wav", _SANS_COUPER)
+
+
+def visite(nom):
+    """« mot », « clin », « glisse » ou « fusee ». Qui a coupé tous les sons de Vigie n'entend pas ceux-là non plus."""
+    if FINI or CRAN:
+        _jouer(f"{nom}.wav")
+
+
+def preparer_la_visite():
+    """Le plus long prend quelques images à charger : pas au milieu d'une animation."""
+    if FINI or CRAN:
+        for nom in VISITE:
+            _charger(f"{nom}.wav", VOLUME)
+
+
+def taire():
+    _jouer_de_windows(None, None, 0)
 
 
 def essayer(nom):
