@@ -49,6 +49,14 @@ def _argb(couleur, force=1.0):
     return round(255 * force) << 24 | int(couleur[5:7] + couleur[3:5] + couleur[1:3], 16)
 
 
+def en_image(ppm, largeur, hauteur, photo=None):
+    """L'image tkinter de ce PPM. Par `put` : avec `data=`, Tk en garderait une copie de plus, et mettrait plus longtemps."""
+    if not photo or (photo.width(), photo.height()) != (largeur, hauteur):
+        photo = tk.PhotoImage(width=largeur, height=hauteur)
+    photo.tk.call(photo.name, "put", ppm, "-format", "ppm")
+    return photo
+
+
 class Planche:
     """`largeur` est arrondie au multiple de 4 supérieur, comme GDI+ le demande."""
 
@@ -158,10 +166,7 @@ class Planche:
 
     def vers(self, photo=None):
         """Remet le dessin dans une image tkinter, nouvelle, ou déjà affichée si elle a la même taille."""
-        if photo and (photo.width(), photo.height()) == (self.largeur, self.hauteur):
-            photo.configure(data=self.octets.raw)
-            return photo
-        return tk.PhotoImage(data=self.octets.raw)
+        return en_image(self.octets.raw, self.largeur, self.hauteur, photo)
 
     def fermer(self):
         if self._g:

@@ -51,6 +51,7 @@ class TestPlanche(unittest.TestCase):
         self.assertEqual(photo.get(19, 11), (0x10, 0x20, 0x30))
         p.effacer("#f1eee6")
         self.assertIs(p.vers(photo), photo)
+        self.assertEqual(str(photo.cget("data")), "")  # Tk n'en garde pas une copie de plus
         self.assertEqual(photo.get(0, 0), (0xF1, 0xEE, 0xE6))
         p.fermer()
         p.fermer()

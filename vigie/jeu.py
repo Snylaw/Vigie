@@ -66,6 +66,16 @@ def ecrans():
             trouves.append(Ecran(bool(a.etat & 4), *actuel, maximum, a.nom))
 
 
+def hz_autour(fenetre):
+    """Images par seconde de l'écran où se trouve cette fenêtre Windows ; 0 si on ne sait pas."""
+    fiche = ctypes.create_string_buffer(104)  # MONITORINFOEXW : son nom vient après 40 octets
+    struct.pack_into("<I", fiche, 0, 104)
+    _u.MonitorFromWindow.argtypes, _u.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HANDLE
+    _u.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    mode = _u.GetMonitorInfoW(_u.MonitorFromWindow(fenetre, 2), fiche) and _mode(fiche.raw[40:].decode("utf-16-le").split("\0")[0], 0xFFFFFFFF)
+    return mode[2] if mode else 0
+
+
 ECONOMIE = "a1841308-3541-4fab-bc81-f71556f20b4a", "961cc777-2547-4f9d-8174-7d86181b8a7a"  # mode de gestion, puis curseur de Windows 11
 
 

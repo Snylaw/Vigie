@@ -1,4 +1,4 @@
-"""Écran Accès complet : autoriser Vigie une fois pour toutes, ou lui retirer ses droits. Le cadenas y mène."""
+"""Écran Accès complet : autoriser Vigie une fois pour toutes, ou lui retirer ses droits. L'écran Paramètres y mène, une fois l'accès donné."""
 
 import threading
 import tkinter as tk

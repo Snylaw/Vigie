@@ -8,13 +8,13 @@ Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où v
 
 [**Télécharger la dernière version**](https://github.com/Snylaw/Vigie/releases/latest) : prends le fichier `Vigie-…-installation.exe`.
 
-Pour Windows 10 et 11. L'installation ne demande aucun droit d'administrateur. Windows peut afficher « Windows a protégé votre ordinateur », parce que l'installateur n'a pas de certificat payant : clique sur « Informations complémentaires », puis « Exécuter quand même ».
+Pour Windows 10 et 11. Windows peut afficher « Windows a protégé votre ordinateur », parce que l'installateur n'a pas de certificat payant : clique sur « Informations complémentaires », puis « Exécuter quand même ».
 
 ## L'accès complet
 
-À sa première ouverture, Vigie te propose l'accès complet. Windows te demande ton accord une seule fois, puis il le garde, même quand ton PC redémarre. Vigie peut alors corriger les réglages de tout le PC en un clic, compter les images par seconde et voir quel programme télécharge.
+À la fin de l'installation, Windows te demande ton accord, une seule fois. Si tu avais déjà Vigie, elle te le demande à l'ouverture. Elle le garde, même quand ton PC redémarre. Elle peut alors corriger les réglages de tout le PC en un clic, compter les images par seconde et voir quel programme télécharge.
 
-Tu peux dire non, ou le retirer quand tu veux : clique sur le cadenas, en bas à gauche. La fenêtre de Vigie n'a jamais ces droits. Seule une petite copie les a. Elle est rangée dans `Program Files`, où les autres programmes ne peuvent pas la modifier, et le Planificateur de tâches de Windows la lance quand Vigie en a besoin.
+Tu peux dire non : Vigie marche quand même, et les écrans où il manque te proposent de le donner. Pour le retirer : « Paramètres », en bas à gauche, puis « Accès administrateur », tout en bas. La fenêtre de Vigie n'a jamais ces droits. Seule une petite copie les a. Elle est rangée dans `Program Files`, où les autres programmes ne peuvent pas la modifier, et le Planificateur de tâches de Windows la lance quand Vigie en a besoin.
 
 ## Mises à jour
 

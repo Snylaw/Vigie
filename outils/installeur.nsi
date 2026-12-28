@@ -1,4 +1,4 @@
-; Installateur par utilisateur : aucun droit administrateur demandé.
+; Installateur par utilisateur, sans droit administrateur. À la fin, Vigie demande une fois pour toutes l'accord de Windows (acces.py) ; un refus n'empêche rien.
 ; Fabriqué par outils/fabriquer.py, qui passe VERSION, SOURCE et SORTIE.
 Unicode true
 !include "MUI2.nsh"
@@ -166,6 +166,9 @@ Section
   WriteRegStr HKCU "${CLE}$profil" "UninstallString" '"$INSTDIR\Desinstaller.exe"'
   WriteRegDWORD HKCU "${CLE}$profil" "NoModify" 1
   WriteRegDWORD HKCU "${CLE}$profil" "NoRepair" 1
+  ; Tout est en place : l'accord de Windows, s'il ne l'a pas déjà donné. Jamais dans une installation silencieuse.
+  IfSilent +2
+    ExecWait '"$INSTDIR\${EXE}" --demander-acces $HWNDPARENT'
   Call Rouvrir
 SectionEnd
 

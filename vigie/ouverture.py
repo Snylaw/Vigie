@@ -165,10 +165,10 @@ def moitie(x, points, part, descend):
 
 
 class Dessin:
-    """Une image à fond transparent, où le logo se dessine à la taille voulue."""
+    """Une image où le logo se dessine à la taille voulue. `couleur` : son fond, transparent sinon."""
 
-    def __init__(self, cote):
-        self.cote, self.image = cote, mouvement.Image(cote, cote)
+    def __init__(self, cote, couleur=0):
+        self.cote, self.couleur, self.image = cote, couleur, mouvement.Image(cote, cote)
         self._bitmap, self._graphe = _P(), _P()
         _g.GdipCreateBitmapFromScan0(cote, cote, 4 * cote, 0xE200B, self.image.bits, byref(self._bitmap))
         _g.GdipGetImageGraphicsContext(self._bitmap, byref(self._graphe))
@@ -201,7 +201,7 @@ class Dessin:
         if fond:
             ctypes.memmove(self.image.bits, fond, len(fond))
         else:
-            _g.GdipGraphicsClear(self._graphe, 0)
+            _g.GdipGraphicsClear(self._graphe, self.couleur)
         if not part:
             return
         zoom = taille / (256 * (1 + 2 * MARGE))

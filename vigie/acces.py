@@ -39,9 +39,10 @@ LAISSES = re.compile(r"_internal/(?:(?:_tcl_data|_tk_data|tcl8|maj)/.*|(?:tcl|tk
 MODULES = "acces", "corrections", "demarrage", "droits", "materiel", "oublis", "programmes"
 # Dans l'abri : la copie est prête, et c'est cet accord qui a mis le compte dans le groupe de ceux qui comptent les images.
 PRETE, GROUPE = "prete", "groupe"
+DEMANDE = "demandé"  # dans les réglages : la question a été posée
 FICHE = """<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-<RegistrationInfo><Author>Vigie</Author><Description>Donne à Vigie ce que Windows réserve à l'administrateur. Ne démarre que si Vigie en a besoin. Pour l'enlever : dans Vigie, clique sur le cadenas en bas à gauche.</Description></RegistrationInfo>
+<RegistrationInfo><Author>Vigie</Author><Description>Donne à Vigie ce que Windows réserve à l'administrateur. Ne démarre que si Vigie en a besoin. Pour l'enlever : dans Vigie, ouvre Paramètres, puis « Accès administrateur », tout en bas.</Description></RegistrationInfo>
 <Principals><Principal id="A"><UserId>{compte}</UserId>{seance}</Principal></Principals>
 <Settings><MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>
 <Actions Context="A"><Exec><Command>"{programme}"</Command><Arguments>{options}</Arguments></Exec></Actions>
@@ -389,6 +390,28 @@ def autoriser(fenetre=None):
     _k.CloseHandle(processus)
     _garde = bool(fini and code.value == FAIT)
     return "" if _garde else droits.ECHEC
+
+
+AVANT = """Windows va te demander ton accord, une seule fois. Réponds « Oui ».
+
+Vigie pourra ainsi régler ton PC et voir ce qui ralentit tes jeux. Elle garde ton accord : elle ne te le redemandera plus, même quand ton PC redémarre.
+
+Si tu réponds « Non », Vigie marche quand même, avec quelques mesures en moins."""
+
+
+def a_demander(journal):
+    """Vigie ne le demande d'elle-même qu'une fois : à la fin de l'installation, ou à l'ouverture pour ceux qui l'avaient déjà. Vrai cette fois-là, puis plus jamais."""
+    if not ici() or garde() or journal.reglages().get("acces") == DEMANDE:
+        return False
+    journal.regler("acces", DEMANDE)
+    return True
+
+
+def a_l_installation(fenetre, journal):
+    """`fenetre` : celle de l'installateur, pour rester devant."""
+    if a_demander(journal):
+        ctypes.windll.user32.MessageBoxW(_H(fenetre), AVANT, "Vigie", 0x40)
+        autoriser(fenetre)
 
 
 def retirer():

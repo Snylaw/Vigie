@@ -7,7 +7,7 @@ Deux façons de bouger :
   en page n'est faite qu'une fois : c'est aussi fluide pour un écran plein de textes que pour un écran vide.
   plier() y déplace chaque pièce une par une : tout s'allonge ou se resserre avec le menu.
 
-Durées et courbe : transitions.dev. Rien ne bouge si Windows est réglé sans animations (Paramètres, Accessibilité, Effets visuels), ni quand ça ne se voit pas.
+Durées et courbe : transitions.dev. Rien ne bouge si Windows est réglé sans animations (Paramètres, Accessibilité, Effets visuels), si l'écran Paramètres de Vigie dit la même chose, ni quand ça ne se voit pas.
 """
 
 import ctypes
@@ -18,6 +18,7 @@ import tkinter as tk
 from ctypes import byref, c_int, c_void_p, wintypes
 
 COUPE = False  # True : tout arrive tout de suite. Pour les tests.
+IMAGES = None  # par seconde, au choix de l'utilisateur ; None : autant que l'écran ; 0 : rien ne bouge
 APPUI, VITE, NORMAL, LENT = 0.08, 0.15, 0.25, 0.35  # secondes : un appui ; un survol ; un choix ; un panneau ou un écran
 REPRISES = 3  # images laissées à la fenêtre pour se redessiner sous une Scene, avant de la photographier
 
@@ -97,14 +98,16 @@ def visible(x):
 
 
 def permis(x):
-    """Est-ce que ça se verrait, et est-ce que Windows veut bien des animations ?"""
+    """Est-ce que ça se verrait, et est-ce que quelqu'un veut bien des animations ?"""
     return visible(x) and animations()
 
 
 def animations():
-    """Windows en veut-il ?"""
-    if COUPE:
-        return False
+    """Windows et l'utilisateur en veulent-ils ?"""
+    return not COUPE and IMAGES != 0 and windows_en_veut()
+
+
+def windows_en_veut():
     oui = wintypes.BOOL(True)
     _u.SystemParametersInfoW(0x1042, 0, byref(oui), 0)  # SPI_GETCLIENTAREAANIMATION
     return bool(oui)
@@ -118,6 +121,7 @@ class _Horloge:
 
     def __init__(self, racine):
         self.racine, self.cours, self.bat, self.photographie, self.presse, self.retard = racine, {}, False, False, False, False
+        self.libre, self.suivante = False, 0.0  # sans tenir compte d'IMAGES ; quand montrer la prochaine image, sinon
 
     def lancer(self, cle, animation):
         self.cours[cle] = animation
@@ -152,12 +156,19 @@ class _Horloge:
         if self.cours:
             self.racine.update_idletasks()
             if not self.presse:
-                _dwm.DwmFlush()  # attend l'image suivante de l'écran
+                self._attendre()
             self.presse = False
             self.racine.after(0, self._battre)
         else:
             self.bat = False
 
+    def _attendre(self):
+        """L'image suivante de l'écran, ou une des suivantes s'il en montre plus que IMAGES."""
+        _dwm.DwmFlush()
+        if IMAGES and not self.libre:
+            while time.perf_counter() < self.suivante - 0.003:
+                _dwm.DwmFlush()
+            self.suivante = max(self.suivante, time.perf_counter() - 1 / IMAGES) + 1 / IMAGES
 
     def finir(self, fin):
         try:
@@ -227,6 +238,11 @@ def montrer_d_un_coup(fenetre, garnir):
         _dwm.DwmFlush()  # l'image complète est arrivée
     finally:
         voiler(False)
+
+
+def liberer(x, oui):
+    """Montre toutes les images de l'écran, même si IMAGES en demande moins : le temps de comparer les deux."""
+    _horloge(x).libre = oui
 
 
 def en_route(x, nom):
