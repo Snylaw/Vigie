@@ -147,7 +147,7 @@ class TestFenetre(unittest.TestCase):
                 x = dessin.logo(voulu, panne)
                 self.assertEqual((x.width(), x.height()), (eu, eu))
                 self.assertTrue(x.transparency_get(0, eu - 1))  # aucun carré derrière
-        self.assertTrue(f.entete.find_withtag("marque"))
+        self.assertTrue(f.marque.find_withtag("logo"))
         with mock.patch.object(surveille, "logo", wraps=dessin.logo) as pris, mock.patch.object(surveille.ctypes.windll.user32, "SystemParametersInfoW"):  # hors de l'écran
             for couleur in ("texte", "alerte", "panne"):
                 f._montrer_bulle("Titre", "Texte", couleur=couleur)
@@ -437,7 +437,7 @@ class TestFenetre(unittest.TestCase):
         self.assertEqual((f.theme, f.c["fond"]), (autre, dessin.THEMES[autre]["fond"]))
 
     def test_entrer(self):
-        """La fenêtre attend que le logo soit dessiné, lui dit où aller, et montre le sien quand il arrive. Menu réduit, il n'a nulle part où aller."""
+        """La fenêtre attend que le logo soit dessiné, lui dit où aller, et montre le sien quand il arrive. Menu réduit, c'est dans la barre."""
         f = self.ouvrir()
         for replie in (False, True):
             if replie:
@@ -451,16 +451,13 @@ class TestFenetre(unittest.TestCase):
             o.posee.set()
             time.sleep(0.02)
             f.update()
-            self.assertEqual((f.attributes("-alpha"), f.attributes("-topmost"), f.entete.itemcget("logo", "state")), (1.0, 0, "hidden"))
+            self.assertEqual((f.attributes("-alpha"), f.attributes("-topmost"), f.marque.itemcget("logo", "state")), (1.0, 0, "hidden"))
             cible = o.partir.call_args.args
-            if replie:
-                self.assertEqual(cible, ())
-            else:
-                self.assertEqual(cible[0][2], f.entete.logo.width())
-                self.assertTrue(f.barre.winfo_rootx() < cible[0][0] < f.barre.winfo_rootx() + f.barre.winfo_width())
+            self.assertEqual((cible[0][2], f.marque.winfo_y() < f.cadre.haut), (f.marque.logo.width(), replie))
+            self.assertTrue(f.barre.winfo_rootx() < cible[0][0] < f.barre.winfo_rootx() + f.barre.winfo_width())
             o.arrivee.set()
             f._poser_le_logo(o)
-            self.assertEqual(f.entete.itemcget("logo", "state") == "hidden", replie)
+            self.assertEqual(f.marque.itemcget("logo", "state"), "normal")
 
     def test_au_milieu(self):
         """Dès sa première apparition, à égale distance des bords de l'écran principal."""
@@ -473,6 +470,23 @@ class TestFenetre(unittest.TestCase):
         if cadre.right - cadre.left < libre.right - libre.left and cadre.bottom - cadre.top < libre.bottom - libre.top:
             self.assertAlmostEqual(cadre.left + cadre.right, libre.left + libre.right, delta=4)
             self.assertAlmostEqual(cadre.top + cadre.bottom, libre.top + libre.bottom, delta=4)
+
+    def test_barre_de_titre(self):
+        """Celle de Vigie, avec ses trois boutons au-dessus de la page."""
+        f = self.ouvrir()
+        self.assertEqual((f.corps.winfo_y(), f.boutons_fenetre.winfo_x() + f.boutons_fenetre.winfo_width()), (f.cadre.haut, f.winfo_width()))
+        self.assertAlmostEqual(f.corps.winfo_height(), f.px(788), delta=f.px(8))  # la page garde sa hauteur
+
+    def test_barre_de_windows(self):
+        """Quand celle de Vigie ne peut pas s'installer : la page est à sa place d'avant, et le logo n'a où aller que menu déplié."""
+        with mock.patch.object(surveille.cadre, "installer", return_value=None):
+            f = self.ouvrir()
+        self.assertFalse(hasattr(f, "boutons_fenetre"))
+        self.assertEqual((f.corps.winfo_y(), f.marque.winfo_ismapped()), (f.px(2), 1))
+        self.assertAlmostEqual(f.corps.winfo_height(), f.px(788), delta=f.px(8))
+        f._plier()
+        f.update()
+        self.assertEqual(f.marque.winfo_ismapped(), 0)
 
     def test_replier_le_menu(self):
         f = self.ouvrir()

@@ -33,6 +33,8 @@ for _f, _arguments, _rend in (
     (_u.RedrawWindow, (_P, _P, _P, wintypes.UINT), _I),
     (_u.SetWindowPos, (_P, _P, _I, _I, _I, _I, wintypes.UINT), _I),
     (_u.DestroyWindow, (_P,), _I),
+    (_u.SetWindowRgn, (_P, _P, _I), _I),
+    (_g.CreateRoundRectRgn, (_I, _I, _I, _I, _I, _I), _P),
     (_u.SendMessageW, (_P, wintypes.UINT, _P, _P), _P),
     (_u.CreateWindowExW, (_D, wintypes.LPCWSTR, wintypes.LPCWSTR, _D, _I, _I, _I, _I, _P, _P, _P, _P), _P),
     (_u.UpdateLayeredWindow, (_P, _P, _P, _P, _P, _P, _D, _P, _D), _I),
@@ -306,6 +308,9 @@ class Scene:
         self.l, self.h = boite[2] - boite[0], boite[3] - boite[1]
         self.toile = self.photographier()
         self.voile = self._poser_un_voile()
+        if (self.l, self.h) == (fenetre.winfo_width(), fenetre.winfo_height()):  # sinon elle cacherait les coins arrondis de la fenêtre
+            rond = round(20 * fenetre.winfo_fpixels("1i") / 96)  # un peu plus que ceux de Windows 11, dont le bord reste lisse dessous
+            _u.SetWindowRgn(self.voile, _g.CreateRoundRectRgn(0, 1, self.l + 1, self.h + 1, rond, rond), 0)  # sans la première ligne, où Windows trace son bord ; il garde ce contour et le jettera
         self.montrer()
         _u.ShowWindow(self.voile, 8)  # sans prendre le clavier
 
