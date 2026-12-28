@@ -15,6 +15,7 @@ Deux personnes travaillent sur Vigie en même temps, chacune avec son Claude : S
 
 - Une branche = un seul sujet. Pas de nettoyage ni de reformatage sans rapport : c'est ce qui crée des conflits.
 - De petits commits, avec un message en français qui dit ce qui change.
+- Une fonction ajoutée, déplacée, renommée ou retirée met à jour la visite guidée (`ETAPES` dans `vigie/visite.py`) dans la même PR : c'est elle qui explique Vigie aux nouveaux.
 - Suivre le style du code autour. Tout nouveau comportement a son test, dans le fichier `tests/test_….py` du module.
 - Un test ne touche jamais aux vrais réglages du PC : clés de registre d'essai, dossiers temporaires, commandes simulées.
 
