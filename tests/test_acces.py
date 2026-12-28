@@ -112,6 +112,23 @@ class Regles(Essai):
         self.assertEqual((acces.main(["--autoriser", "x y"]), acces.main(["--autre", ""]), acces.main([])), (1, 1, 1))
 
 
+class Question(unittest.TestCase):
+    def test_une_seule_fois(self):
+        """À l'installation, ou à l'ouverture pour qui avait déjà Vigie, même s'il avait dit non à l'ancienne façon."""
+        for reglages in ({}, {"acces": "proposé"}):
+            journal = mock.Mock(reglages=lambda: reglages, regler=reglages.__setitem__)
+            for ici, garde, voulu in ((None, False, False), ("ici", True, False), ("ici", False, True), ("ici", False, False)):  # rien à recopier ; déjà donné ; la seule fois ; les suivantes
+                with mock.patch.object(acces, "ici", lambda: ici), mock.patch.object(acces, "garde", lambda: garde):
+                    self.assertEqual(acces.a_demander(journal), voulu, (ici, garde))
+
+    def test_a_l_installation(self):
+        with mock.patch.object(acces, "a_demander", side_effect=[True, False]), mock.patch.object(acces, "autoriser") as autoriser, mock.patch.object(acces.ctypes.windll.user32, "MessageBoxW", create=True) as prevenir:
+            acces.a_l_installation(12, None)
+            acces.a_l_installation(12, None)
+        autoriser.assert_called_once_with(12)
+        self.assertEqual(prevenir.call_count, 1)
+
+
 class Rangement(Essai):
     def setUp(self):
         super().setUp()

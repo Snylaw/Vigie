@@ -18,7 +18,7 @@ class TestAnnonce(unittest.TestCase):
 
     def setUp(self):
         self.jeu, self.plus_tard = False, []
-        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), barre=mock.Mock(), _ranger_menu=mock.Mock(), _plier=mock.Mock(), replie=False, px=int, ouvrir=None, acces_perdu=False)
+        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), barre=mock.Mock(), _ranger_menu=mock.Mock(), _plier=mock.Mock(), replie=False, px=int, ouvrir=None, acces_perdu=False, _dire_maj=mock.Mock())
         f._en_jeu = lambda: self.jeu
         f.after = lambda ms, quoi: self.plus_tard.append((ms // 1000, quoi))
         f._montrer_bulle, f._relancer, f._occupee = mock.Mock(), mock.Mock(), mock.Mock(return_value=False)
@@ -109,7 +109,7 @@ class TestAnnonce(unittest.TestCase):
 
     def fenetre(self, **autres):
         f = types.SimpleNamespace(**{"droits": Droits("VigieTest"), "accord_demande": False, "ecran": "optimiser", "ecrans": {}, "winfo_id": lambda: 0, "colorer_menu": mock.Mock(), "surveillance": mock.Mock(), "_montrer_bulle": mock.Mock(), "aller": mock.Mock(), **autres})
-        for nom in ("debloquer", "_suivre_droits", "_etat_des_droits", "_proposer_acces"):
+        for nom in ("debloquer", "_suivre_droits", "_etat_des_droits"):
             setattr(f, nom, types.MethodType(getattr(F, nom), f))
         f.droits_vus = f._etat_des_droits()
         return f
@@ -130,18 +130,6 @@ class TestAnnonce(unittest.TestCase):
                     f.acces_complet = False
                     f.debloquer()
                     self.assertTrue(f.droits.demander.called)
-
-    def test_propose_une_seule_fois(self):
-        reglages = {}
-        for ici, garde, va in ((None, False, []), ("ici", True, []), ("ici", False, [mock.call("acces")]), ("ici", False, [])):  # rien à recopier ; déjà donné ; première ouverture ; les suivantes
-            f = self.fenetre()
-            f.droits.garde = garde
-            f.surveillance.journal.reglages.return_value = reglages
-            f.surveillance.journal.regler = reglages.__setitem__
-            with mock.patch("surveille.acces.ici", lambda: ici):
-                f._proposer_acces()
-            self.assertEqual(f.aller.call_args_list, va, (ici, garde))
-        self.assertEqual(reglages, {"acces": "proposé"})
 
     def test_mise_a_jour_sans_perdre_l_acces(self):
         for garde, perdu in ((True, False), (False, True)):

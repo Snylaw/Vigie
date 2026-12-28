@@ -417,12 +417,13 @@ class Interrupteur(tk.Frame):
     """Un interrupteur, comme ceux de Windows, et son état écrit à côté. Au clavier : Espace."""
 
     def __init__(self, parent, px, action, allume=True):
-        super().__init__(parent, bg=FOND, cursor="hand2", takefocus=True, highlightthickness=1, highlightbackground=FOND, highlightcolor=COULEURS["accent"])
+        fond = parent["bg"]
+        super().__init__(parent, bg=fond, cursor="hand2", takefocus=True, highlightthickness=1, highlightbackground=fond, highlightcolor=COULEURS["accent"])
         self.px, self.allume, self.photo = px, allume, None
         self.part, self.clair = float(allume), 0.0  # allumé ; sous la souris
-        self.texte = tk.Label(self, font=police(10), fg=COULEURS["texte"], bg=FOND, bd=0, padx=0, pady=0)
+        self.texte = tk.Label(self, font=police(10), fg=COULEURS["texte"], bg=fond, bd=0, padx=0, pady=0)
         self.texte.pack(side="left", padx=(px(4), px(10)))
-        self.bascule = tk.Label(self, bg=FOND, bd=0, padx=0, pady=0)
+        self.bascule = tk.Label(self, bg=fond, bd=0, padx=0, pady=0)
         self.bascule.pack(side="left", padx=(0, px(2)), pady=px(5))
         for x in (self, self.texte, self.bascule):
             x.bind("<Button-1>", lambda _: action())
@@ -442,15 +443,15 @@ class Interrupteur(tk.Frame):
         animer(self, "part", float(allume), self.repeindre, VITE, fin)
 
     def repeindre(self):
-        px, c, part = self.px, COULEURS, self.part
+        px, c, part, fond = self.px, COULEURS, self.part, self["bg"]
         l, h = px(40) // 4 * 4, px(20)
-        plan, r = Planche(l, h, FOND), h / 2
+        plan, r = Planche(l, h, fond), h / 2
         eteint = melange(c["doux"], c["texte"], self.clair)
         plan.rectangle(0, 0, l, h, r, melange(eteint, melange(c["accent"], c["texte"], 0.15 * self.clair), part))
         if part < 1:  # éteint, il est creux
             bord = px(1) + (r - px(1)) * part
             if h > 2 * bord:
-                plan.rectangle(bord, bord, l - 2 * bord, h - 2 * bord, r - bord, melange(FOND, c["accent"], part))
+                plan.rectangle(bord, bord, l - 2 * bord, h - 2 * bord, r - bord, melange(fond, c["accent"], part))
         plan.disque(melange(r, l - r, part), r, h * (0.3 + 0.04 * self.clair), melange(eteint, c["sur_accent"], part))
         self.photo = plan.vers(self.photo)
         self.bascule.configure(image=self.photo)
@@ -1319,113 +1320,6 @@ class Releves(tk.Frame):
                 piece.configure(text=texte)
             pieces[0].configure(fg=COULEURS["panne" if panne else "doux"])
             pieces[2].configure(fg=COULEURS["panne" if panne else "texte"])
-
-
-class Choix(tk.Canvas):
-    """Plusieurs boutons en un, dont un seul est choisi : un clic, ou les flèches du clavier. `choix` : [(clé, icône ou "", texte)]."""
-
-    CREUX = 3  # entre le rail et le curseur
-
-    def __init__(self, parent, px, choix, action, largeur=0, hauteur=36):
-        """`largeur` : partagée entre tous ; sinon chacun prend la place de son texte."""
-        super().__init__(parent, height=px(hauteur), bg=parent["bg"], highlightthickness=0, cursor="hand2", takefocus=True)
-        self.px, self.choix, self.action, self.largeur, self.hauteur = px, [list(x) for x in choix], action, largeur, px(hauteur)
-        self.choisi = self.dessus = self.rail = self.photo = None
-        self.bords, self.pouce, self.clartes = [], [0, 0], [0.0] * len(choix)  # `pouce` : bords du curseur ; `clartes` : de chaque texte
-        for nom in ("rail", "curseur"):
-            self.create_image(0, 0, anchor="nw", tags=nom)
-        for i, (_, symbole, _) in enumerate(self.choix):
-            self.create_text(0, self.hauteur // 2, text=symbole, font=icone(11), tags=f"icone{i}")
-            self.create_text(0, self.hauteur // 2, font=police(10, True), tags=f"mot{i}")
-        self.bind("<Button-1>", lambda e: self.action(self._sous(e.x)))
-        self.bind("<Motion>", lambda e: self._survoler(self._sous(e.x)))
-        self.bind("<Leave>", lambda _: self._survoler(None))
-        for touche, pas in (("<Left>", -1), ("<Right>", 1)):
-            self.bind(touche, lambda _, pas=pas: self._avancer(pas))
-        for evenement in ("<FocusIn>", "<FocusOut>"):
-            self.bind(evenement, lambda _: self.after_idle(self.repeindre))
-        self._mesurer()
-
-    def nommer(self, cle, texte):
-        for x in self.choix:
-            if x[0] == cle and x[2] != texte:
-                x[2] = texte
-                self._mesurer()
-
-    def choisir(self, cle):
-        premier, self.choisi = self.choisi is None, cle
-        if premier:
-            self.pouce = self._bornes()
-            self._glisser()
-        else:
-            animer(self, "pouce", self._bornes(), self._glisser)
-        self._eclairer()
-
-    def _avancer(self, pas):
-        cles = [x[0] for x in self.choix]
-        self.action(cles[(cles.index(self.choisi) + pas) % len(cles)])
-
-    def _sous(self, x):
-        return next((c[0] for c, bord in zip(self.choix, self.bords[1:]) if x < bord), self.choix[-1][0])
-
-    def _survoler(self, cle):
-        if cle != self.dessus:
-            self.dessus = cle
-            self._eclairer()
-
-    def _eclairer(self):
-        animer(self, "clartes", [float(cle in (self.choisi, self.dessus)) for cle, _, _ in self.choix], self._colorer, VITE)
-
-    def _bornes(self):
-        i = next((i for i, x in enumerate(self.choix) if x[0] == self.choisi), 0)
-        return [self.bords[i] + self.px(self.CREUX), self.bords[i + 1] - self.px(self.CREUX)]
-
-    def _mesurer(self):
-        px, self.bords = self.px, [0]
-        lettres = polices.Font(self, police(10, True))
-        for i, (_, symbole, texte) in enumerate(self.choix):
-            mot, marque = lettres.measure(texte), px(22) if symbole else 0
-            debut, large = self.bords[-1], self.largeur // len(self.choix) if self.largeur else mot + marque + px(28)
-            self.bords.append(debut + large)
-            self.itemconfigure(f"mot{i}", text=texte)
-            self.coords(f"mot{i}", debut + (large + marque) // 2, self.hauteur // 2)
-            self.coords(f"icone{i}", debut + (large - mot) // 2, self.hauteur // 2)
-        self.configure(width=self.bords[-1])
-        mouvement.arreter(self, "pouce")
-        self.pouce = self._bornes()
-        self.repeindre()
-
-    def repeindre(self):
-        c, l, h, r = COULEURS, self.bords[-1], self.hauteur, self.px(RAYON)
-        plan = Planche(l, h, self["bg"])
-        plan.rectangle(0, 0, l, h, r, c["rail"])
-        if self.focus_get() is self:
-            plan.contour(0, 0, l, h, r, c["accent"], self.px(2))
-        self.rail, self.photo = plan.vers(self.rail), None
-        self.itemconfigure("rail", image=self.rail)
-        self._glisser()
-        self._colorer()
-
-    def _glisser(self):
-        """Le curseur n'est redessiné que si sa largeur change."""
-        gauche, droite = map(round, self.pouce)
-        creux, c = self.px(self.CREUX), COULEURS
-        l, h, r = (droite - gauche) // 4 * 4, self.hauteur - 2 * creux, self.px(RAYON) - creux
-        if self.choisi is None or l < 8:
-            return
-        if not self.photo or self.photo.width() != l:
-            plan = Planche(l, h, c["rail"])
-            plan.rectangle(0, 0, l, h, r, melange(c["rail"], c["texte"], 0.14))
-            plan.rectangle(0.8, 0.8, l - 1.6, h - 1.6, r - 0.8, c["curseur"])
-            self.photo = plan.vers()
-            self.itemconfigure("curseur", image=self.photo)
-        self.coords("curseur", gauche + (droite - gauche - l) // 2, creux)
-
-    def _colorer(self):
-        for i, clarte in enumerate(self.clartes):
-            teinte = melange(COULEURS["doux"], COULEURS["texte"], clarte)
-            self.itemconfigure(f"mot{i}", fill=teinte)
-            self.itemconfigure(f"icone{i}", fill=teinte)
 
 
 class Infobulle:

@@ -33,6 +33,8 @@ def contraste(a, b):
     haut, bas = sorted((luminance(a), luminance(b)), reverse=True)
     return (haut + 0.05) / (bas + 0.05)
 
+A_DEMANDER = surveille.acces.a_demander  # la vraie : ailleurs, aucun test ne pose la question
+
 
 class TestCouleurs(unittest.TestCase):
     def tearDown(self):
@@ -91,21 +93,6 @@ class TestPieces(unittest.TestCase):
     def tearDownClass(cls):
         cls.racine.destroy()
 
-    def test_choix(self):
-        clics = []
-        c = dessin.Choix(self.racine, int, (("a", "", "Un"), ("b", "x", "Deux"), ("c", "", "Trois")), clics.append)
-        c.choisir("a")
-        for x in (1, c.bords[1] + 1, c.bords[2] + 1, c.bords[3] + 50):
-            clics.append(c._sous(x))
-        self.assertEqual(clics, ["a", "b", "c", "c"])
-        clics.clear()
-        c._avancer(1)
-        c._avancer(-1)
-        self.assertEqual(clics, ["b", "c"])
-        large = c.bords[-1]
-        c.nommer("c", "Trois (12)")
-        self.assertGreater(c.bords[-1], large)
-
     def test_etape_en_panne(self):
         """Sa carte passe au rouge, avec tout ce qu'elle contient, puis revient."""
         with mock.patch.object(dessin.mouvement, "COUPE", True):
@@ -121,7 +108,7 @@ class TestFenetre(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dossier, True)
         self.journal = Journal(self.dossier)
         self.journal.regler("theme", "sombre")
-        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", survole=False, present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.demarrage, "actif", lambda: False)):
+        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", survole=False, present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False)):
             quoi.start()
             self.addCleanup(quoi.stop)
         self.addCleanup(gc.collect)
@@ -294,7 +281,7 @@ class TestFenetre(unittest.TestCase):
         f.update()
         c = dessin.THEMES["clair"]
         self.assertEqual((f.corps["bg"], f.barre["bg"], f["bg"], f.ecran, f.onglet, len(f.cadran.traces)), (c["fond"], c["menu"], c["menu"], "connexion", "incidents", 1))
-        self.assertEqual((f.themes.choisi, self.journal.reglages()["theme"]), ("clair", "clair"))
+        self.assertEqual((f.choix_theme, self.journal.reglages()["theme"]), ("clair", "clair"))
         f.changer_theme("sombre")
         self.assertEqual(f.corps["bg"], dessin.THEMES["sombre"]["fond"])
 
@@ -360,6 +347,75 @@ class TestFenetre(unittest.TestCase):
             toile = tk.Canvas(piece)
             f.changer_theme(nom)
             self.assertEqual(toile.itemcget("all", "fill"), dessin.THEMES[nom]["texte"])
+
+    def test_comme_windows(self):
+        """Sans choix, Vigie suit le thème de Windows, même s'il change pendant qu'elle est ouverte. Un choix y met fin."""
+        self.journal.regler("theme", "")
+        with mock.patch.object(surveille, "theme_de_windows", lambda: windows):
+            windows = "clair"
+            f = self.ouvrir()
+            self.assertEqual((f.choix_theme, f.theme), ("auto", "clair"))
+            windows = "sombre"
+            f._suivre_windows()
+            self.assertEqual((f.theme, f.corps["bg"]), ("sombre", dessin.THEMES["sombre"]["fond"]))
+            self.assertNotIn("theme", self.journal.reglages())  # suivi, pas choisi
+            f.changer_theme("sombre")  # le même en ce moment, mais pour de bon
+            windows = "clair"
+            f._suivre_windows()
+            self.assertEqual((f.theme, self.journal.reglages()["theme"]), ("sombre", "sombre"))
+            f.changer_theme("auto")
+            self.assertEqual((f.theme, "theme" in self.journal.reglages()), ("clair", False))
+
+    def test_la_croix(self):
+        """Elle cache Vigie, sauf si l'utilisateur préfère quitter ; et jamais en pleine alerte de partage."""
+        f = self.ouvrir()
+        with mock.patch.object(f, "cacher") as cacher, mock.patch.object(f, "quitter") as quitter:
+            f.fermer()
+            self.assertEqual((cacher.call_count, quitter.call_count), (1, 0))
+            f.regler("croix", "quitter")
+            with mock.patch.object(f, "_peut_quitter", lambda: False):
+                f.fermer()
+            self.assertEqual((cacher.call_count, quitter.call_count), (1, 0))
+            f.fermer()
+            self.assertEqual((cacher.call_count, quitter.call_count), (1, 1))
+
+    def test_bonnes_nouvelles_en_silence(self):
+        f = self.ouvrir()
+        with mock.patch.object(f, "_montrer_bulle") as bulle:
+            f._informer("Retour en 5 GHz", "")
+            f.regler("messages", "non")
+            f._informer("Retour en 5 GHz", "")
+        self.assertEqual(bulle.call_count, 1)
+
+    def test_reglages_suivis(self):
+        """Lus à l'ouverture, et dès qu'ils changent. Un fichier abîmé ne donne pas un volume impossible."""
+        self.addCleanup(lambda: (setattr(surveille.mouvement, "IMAGES", None), setattr(surveille.bruits, "FINI", True), setattr(surveille.bruits, "CRAN", True), setattr(surveille.bruits, "VOLUME", 1)))
+        for nom, valeur in (("images", "60"), ("son_fini", "non"), ("volume", "99")):
+            self.journal.regler(nom, valeur)
+        f = self.ouvrir()
+        b = surveille.bruits
+        self.assertEqual((surveille.mouvement.IMAGES, b.FINI, b.CRAN, b.VOLUME), (60, False, True, 10))
+        for nom, valeur in (("images", "aucune"), ("son_fini", ""), ("son_cran", "non"), ("volume", "fort")):
+            f.regler(nom, valeur)
+        self.assertEqual((surveille.mouvement.IMAGES, b.FINI, b.CRAN, b.VOLUME), (0, True, False, 1))
+        f.regler("images", "")
+        self.assertIsNone(surveille.mouvement.IMAGES)
+
+    def test_chercher_une_mise_a_jour(self):
+        """Demandée, elle part tout de suite et remplace la suivante : jamais deux à la fois."""
+        f = self.ouvrir()
+        f.prochaine_maj = f.after(10**6, f._chercher_maj)
+        with mock.patch.object(surveille.threading, "Thread") as fil:
+            f.chercher_maj()
+            f.chercher_maj()  # déjà en route
+            self.assertEqual((fil.call_count, f.etat_maj, f.prochaine_maj), (1, "cherche", None))
+            for trouvee, etat in (({}, "à jour"), (None, "ratée")):
+                f._maj_prete(trouvee)
+                self.assertEqual((f.etat_maj, f.prochaine_maj is None), (etat, False))
+                f.after_cancel(f.prochaine_maj)
+            with mock.patch.object(f, "_en_jeu", lambda: True):
+                f.chercher_maj()
+            self.assertEqual((fil.call_count, f.etat_maj), (1, "jeu"))
 
     def test_rouverte_d_un_coup(self):
         """Elle se dessine en entier avant de se montrer, sans attendre les écrans qu'elle recouvre. Ils reviennent ensuite, et le voile s'en va même après une erreur."""
@@ -494,7 +550,7 @@ class TestFenetre(unittest.TestCase):
         f._plier()
         f.update()
         self.assertLess(f.barre.winfo_width(), large / 2)
-        self.assertEqual((f.menu.itemcget("n:son", "state"), f.themes.winfo_ismapped(), f.autre_theme.winfo_ismapped()), ("hidden", 0, 1))
+        self.assertEqual((f.menu.itemcget("n:son", "state"), f.pied.itemcget("n:parametres", "state"), f.pied.winfo_ismapped()), ("hidden", "hidden", 1))
         f.changer_theme("clair")  # le menu reste réduit
         f.update()
         self.assertLess(f.barre.winfo_width(), large / 2)
@@ -504,31 +560,21 @@ class TestFenetre(unittest.TestCase):
         self.assertEqual((f.barre.winfo_width(), f.menu.itemcget("n:son", "state")), (large, "normal"))
         self.assertNotIn("menu_replie", self.journal.reglages())
 
-    def test_acces_complet(self):
-        """Donné, il quitte le menu : il ne reste qu'un cadenas, menu réduit ou non. Perdu, la ligne revient."""
+    def test_acces_demande_une_fois(self):
+        """À qui avait déjà Vigie : fenêtre ouverte, hors d'une partie, une seule fois. Aucune ligne du menu n'en parle ensuite."""
         f = self.ouvrir()
-        self.assertEqual((f.acces.winfo_ismapped(), f.cadenas.winfo_ismapped(), f.acces.lignes["acces"][2]), (1, 0, surveille.DEBLOQUER))
-        f.droits.garde = True
-        f._suivre_droits()
-        for _ in range(2):
-            f.update()
-            self.assertEqual((f.acces.winfo_ismapped(), f.cadenas.winfo_ismapped()), (0, 1))
-            f._plier()
-        f.droits.garde = False
-        f._suivre_droits()
-        f.update()
-        self.assertEqual((f.acces.winfo_ismapped(), f.cadenas.winfo_ismapped()), (1, 0))
-
-    def test_acces_a_garder(self):
-        """Ouvert seulement jusqu'à la fermeture : la ligne reste si Vigie peut le garder. Depuis ses sources, elle ne peut pas."""
-        f = self.ouvrir()
-        f.droits.etat = surveille.OUVERT
-        for ici, reste in (("Vigie.exe", 1), (None, 0)):
-            with mock.patch.object(surveille.acces, "ici", lambda ici=ici: ici):
-                f.colorer_menu()
-                f.update()
-            self.assertEqual((f.acces.winfo_ismapped(), f.cadenas.winfo_ismapped()), (reste, 1 - reste))
-        f.droits.etat = ""
+        with mock.patch.object(surveille.messagebox, "showinfo") as prevenir, mock.patch.object(f, "debloquer") as debloquer, mock.patch.object(surveille.acces, "ici", lambda: "ici"), mock.patch.object(surveille.acces, "a_demander", A_DEMANDER):
+            with mock.patch.object(f, "_en_jeu", lambda: True):
+                f._demander_acces()
+            f.cacher()
+            f._demander_acces()
+            self.assertEqual((debloquer.called, "acces" in self.journal.reglages()), (False, False))
+            f.ouvrir()
+            for _ in range(2):
+                f._demander_acces()
+            self.assertEqual((prevenir.call_count, debloquer.call_count), (1, 1))
+        f.aller("acces")
+        self.assertEqual(f.pied.choisi, "parametres")
 
     def test_changer_d_ecran(self):
         """Un écran déjà vu revient tel quel : il n'est ni refait, ni vidé, ni remis en page. Il ne relit qu'une fois arrivé."""

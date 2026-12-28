@@ -64,6 +64,28 @@ class TestAnimer(unittest.TestCase):
             self.battre(1)
         self.assertEqual((self.x.valeur, fin.called, mouvement.en_route(self.x, "valeur")), (0.0, False, False))
 
+    def test_images_par_seconde(self):
+        """60 au choix : sur un écran à 165, une image sur deux ou trois, 60 en moyenne ; toutes, le temps d'une comparaison ; aucune animation à 0."""
+        attentes = []
+
+        def ecran():
+            attentes.append(1)
+            self.temps += 1 / 165
+
+        with mock.patch.object(mouvement, "IMAGES", 60), mock.patch.object(mouvement._dwm, "DwmFlush", ecran):
+            h, debut = mouvement._horloge(self.x), self.temps
+            for _ in range(120):
+                h._attendre()
+            self.assertAlmostEqual(120 / (self.temps - debut), 60, delta=1)
+            mouvement.liberer(self.x, True)
+            attentes.clear()
+            h._attendre()
+            self.assertEqual(len(attentes), 1)
+        with mock.patch.object(mouvement, "COUPE", False), mock.patch.object(mouvement, "windows_en_veut", lambda: True):
+            self.assertTrue(mouvement.animations())
+            with mock.patch.object(mouvement, "IMAGES", 0):
+                self.assertFalse(mouvement.animations())
+
     def test_une_ratee_n_arrete_pas_les_autres(self):
         self.x.autre, self.x.report_callback_exception = 0.0, mock.Mock()
         with mock.patch.object(mouvement, "permis", lambda _: True):

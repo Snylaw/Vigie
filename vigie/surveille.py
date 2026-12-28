@@ -25,10 +25,10 @@ import maj
 import mouvement
 import plateau
 import rythme
-from dessin import COULEURS, Bouton, BoutonsFenetre, Champ, Choix, Defilant, EnTete, Heures, Infobulle, LeLien, Menu, Panneau, Progression, Releves, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, releves, restant, retarder, reteindre, theme_de_windows
+from dessin import COULEURS, Bouton, BoutonsFenetre, Champ, Defilant, EnTete, Heures, Infobulle, Menu, Panneau, Progression, Releves, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, releves, restant, retarder, reteindre, theme_de_windows
 from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
-from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Surveillance, etat_memoire, nombre, ouvrir_dossier
+from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Journal, Surveillance, etat_memoire, nombre, ouvrir_dossier
 from mouvement import LENT, VITE, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
 from ouverture import Ouverture
@@ -40,13 +40,15 @@ NOM = "Vigie"
 WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6"
 PREPARER_MS, PAUSE_MS = 700, 120  # sans toucher au PC avant de construire les écrans d'avance ; entre deux
 DEPLIE, REDUIT = 224, 64  # largeur du menu
-DEBLOQUER = "Tout débloquer"  # la ligne du menu, tant que Vigie n'a pas l'accès complet
-CADENAS, CADENAS_OUVERT, SOLEIL, LUNE = "\ue72e", "\ue785", "\ue706", "\ue708"
+PARAMETRES = "\ue713"
+ACCES_MS = 1500  # la fenêtre est là, le logo posé : le moment de demander l'accès complet
 RETOUR, SUITE = "\ue72b", "\ue76c"
 VALIDE, ATTENTION, ERREUR, INFORMATION, ATTENTE = "\ue930", "\ue7ba", "\uea39", "\ue946", "\ue916"
 # Une recherche de mise à jour ne lit que quelques centaines d'octets : souvent, pour l'annoncer presque aussitôt.
 PREMIERE_MAJ_S, REFAIRE_MAJ_S, PRETE_MAJ_S, EN_JEU_MAJ_S = 5, 120, 3600, 30
 RELANCE_S = 3  # délai entre deux essais
+THEME_S = 2  # entre deux coups d'œil au thème de Windows, quand Vigie le suit
+IMAGES = {"60": 60, "aucune": 0}  # l'écran Paramètres, puis mouvement.IMAGES
 DISQUES_S, REFAIRE_DISQUES_S = 180, 12 * 3600  # santé des disques : une fois le PC démarré, puis de temps en temps
 PRESENT_S, ABSENT_S = 60, 20  # une bulle importante attend que quelqu'un touche au PC ; délai entre deux coups d'œil
 TEST_S = 25  # ce que dure d'habitude un test de débit
@@ -195,7 +197,9 @@ class Fenetre(tk.Tk):
         self.telechargement = None  # la barre, quand il y a une mise à jour
         self.surveillance = Surveillance(dossier, self.droits)
         choix = self.surveillance.journal.reglages()
-        self.theme, self.replie = choix.get("theme") or theme_de_windows(), "menu_replie" in choix
+        self._appliquer(choix)
+        self.choix_theme, self.replie = choix.get("theme", "auto"), "menu_replie" in choix
+        self.theme = theme_de_windows() if self.choix_theme == "auto" else self.choix_theme
         choisir_theme(self.theme)
         self._construire()
         self.choisir("direct")
@@ -211,15 +215,17 @@ class Fenetre(tk.Tk):
             self.ouvrir_partage()
         if separe:
             self.partage.activer(*separe)
-        self.protocol("WM_DELETE_WINDOW", self.cacher)
+        self.protocol("WM_DELETE_WINDOW", self.fermer)
         self.after(200, self._relever)
+        self.after(THEME_S * 1000, self._suivre_windows)
         self.after(1500, self._diagnostiquer)
         self.after(DISQUES_S * 1000, self._garder_disques)
         self.maj_prete, self.maj_ratees = None, 0  # version prête à installer ; échecs de suite
+        self.etat_maj, self.prochaine_maj = "", None  # ce qu'en dit l'écran Paramètres ; l'attente avant la prochaine recherche
         self.maj_refusee = None  # version qui n'a pas pu s'installer : ne plus essayer sans un clic
         if demarrage.INSTALLE:  # depuis les sources, il n'y a rien à remplacer
             self.after(2000, self._annoncer_installee)
-            self.after(PREMIERE_MAJ_S * 1000, self._chercher_maj)
+            self.prochaine_maj = self.after(PREMIERE_MAJ_S * 1000, self._chercher_maj)
 
     # ------------------------------------------------------------ construction
 
@@ -256,12 +262,38 @@ class Fenetre(tk.Tk):
         except OSError:  # disque plein ou fichier bloqué : le choix vaut au moins jusqu'à la fermeture
             self.surveillance.journal.erreur()
 
+    def reglages(self):
+        """Les choix de l'écran Paramètres, entre autres. Celui de départ n'y est pas."""
+        return self.surveillance.journal.reglages()
+
+    def regler(self, nom, valeur):
+        """Un choix de l'écran Paramètres : retenu, et suivi tout de suite. Vide : celui de départ."""
+        self._retenir(nom, valeur)
+        self._appliquer(self.reglages())
+
+    def _appliquer(self, choix):
+        mouvement.IMAGES = IMAGES.get(choix.get("images"))
+        bruits.FINI, bruits.CRAN = "son_fini" not in choix, "son_cran" not in choix
+        volume = choix.get("volume", "")
+        bruits.VOLUME = min(bruits.VOLUME_MAX, max(1, int(volume))) if volume.isdecimal() else bruits.VOLUME_DEPART
+
     def changer_theme(self, nom):
-        """Clair ou sombre. Rien n'est refait : ce qui est ouvert, déplié ou en cours le reste."""
+        """« clair », « sombre », ou « auto » : celui de Windows."""
+        if nom != self.choix_theme:
+            self.choix_theme = nom
+            self._retenir("theme", "" if nom == "auto" else nom)
+        self._prendre_theme(theme_de_windows() if nom == "auto" else nom)
+
+    def _suivre_windows(self):
+        self.after(THEME_S * 1000, self._suivre_windows)
+        if self.choix_theme == "auto" and not occupe(self):
+            self._prendre_theme(theme_de_windows())
+
+    def _prendre_theme(self, nom):
+        """Rien n'est refait : ce qui est ouvert, déplié ou en cours le reste."""
         if nom == self.theme:
             return
         self.theme = nom
-        self._retenir("theme", nom)
         avant = self.c["menu"]
 
         def changer():
@@ -269,8 +301,6 @@ class Fenetre(tk.Tk):
                 retarder(page)
             reteindre(self, nom)
             oublier_le_pli(self)
-            self.themes.choisir(nom)
-            self._nommer_l_autre_theme()
             retenir(self, True)
 
         fondre(self, changer, LENT, pendant=lambda part: self._teinter_cadre(melange(avant, self.c["menu"], part)), fin=self._rattraper)
@@ -292,10 +322,6 @@ class Fenetre(tk.Tk):
         """Appelé par reteindre()."""
         self._styles()
 
-    def _nommer_l_autre_theme(self):
-        symbole, nom = (SOLEIL, "Passer en clair") if self.theme == "sombre" else (LUNE, "Passer en sombre")
-        self.autre_theme.changer("theme", symbole, nom)
-
     def _construire(self):
         c, px = self.c, self.px
         self.configure(bg=c["menu"])
@@ -305,7 +331,7 @@ class Fenetre(tk.Tk):
         self.coins = arrondir(self, self.corps, px(18), c["fond"], c["menu"])
         connexion = tk.Frame(self, bg=c["fond"])
         # Un écran par fonction. Une fonction : pour ne la charger qu'à sa première ouverture.
-        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes, "acces": self._creer_acces}
+        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes, "acces": self._creer_acces, "parametres": self._creer_parametres}
         self._construire_tete(connexion)
         self.zone_onglets = tk.Frame(connexion, bg=c["fond"])
         self.zone_onglets.pack(fill="both", expand=True)
@@ -349,24 +375,8 @@ class Fenetre(tk.Tk):
         self.menu = Menu(menu, px, groupes, self.aller)
         self.menu.pack(fill="x", padx=px(12))
         self.menu.eteindre("son", _son_eteint(self.dossier))
-        bas = tk.Frame(menu, bg=c["menu"], height=px(20))
-        bas.pack(side="bottom", fill="x", padx=px(20), pady=(0, px(10)))
-        bas.pack_propagate(False)
-        self.version = self.texte(bas, "", 9, couleur="doux")
-        self.version.pack(side="left")
-        self.cadenas = LeLien(bas, px, CADENAS_OUVERT, lambda: self.aller("acces"), "doux")
-        self.cadenas.configure(font=icone(11))
-        bulle = Infobulle(self)
-        self.cadenas.bind("<Enter>", lambda _: bulle.montrer("Accès complet : le gérer ou le retirer", self.winfo_rootx() + self._bord + px(10), self.cadenas.winfo_rooty() + self.cadenas.winfo_height() // 2, 400), add=True)
-        for evenement in ("<Leave>", "<Unmap>", "<Button-1>"):
-            self.cadenas.bind(evenement, lambda _: bulle.cacher(), add=True)
-        self.pied = tk.Frame(menu, bg=c["menu"], height=px(46))  # la même place, menu réduit ou non : rien ne saute
-        self.pied.pack(side="bottom", fill="x", padx=px(12))
-        self.themes = Choix(self.pied, px, (("clair", SOLEIL, "Clair"), ("sombre", LUNE, "Sombre")), self.changer_theme, px(200), 34)
-        self.themes.choisir(self.theme)
-        self.autre_theme = Menu(self.pied, px, (("", (("theme", LUNE, ""),)),), lambda _: self.changer_theme("clair" if self.theme == "sombre" else "sombre"))
-        self._nommer_l_autre_theme()
-        self.acces = Menu(menu, px, (("", (("acces", CADENAS, DEBLOQUER),)),), self.aller)
+        self.pied = Menu(menu, px, (("", (("parametres", PARAMETRES, "Paramètres"),)),), self.aller)
+        self.pied.pack(side="bottom", fill="x", padx=px(12), pady=(0, px(8)))
         self.bind("<Control-b>", self._plier_au_clavier)
         self._ranger_menu()
 
@@ -406,30 +416,21 @@ class Fenetre(tk.Tk):
             self.marque.configure(width=cote, height=cote)
             self.marque.itemconfigure("logo", image=self.marque.logo)
             self.marque.place(x=px(32), y=px(EnTete.HAUTEUR) // 2 + (0 if self.replie else self.cadre.haut if self.cadre else px(8)), anchor="center")  # au-dessus des icônes du menu
-        for x in (self.entete, self.menu, self.acces, self.autre_theme):
+        for x in (self.entete, self.menu, self.pied):
             x.plier(self.replie)
-        self.version.configure(text="" if self.replie else f"Version {maj.VERSION}")
-        self._ranger_acces()
-        garde, retire = (self.autre_theme, self.themes) if self.replie else (self.themes, self.autre_theme)
-        retire.place_forget()
-        garde.place(x=0, y=px(5), **({"relwidth": 1} if self.replie else {}))
         if self.telechargement:
             if self.replie:
                 self.telechargement.pack_forget()
             else:
                 self.telechargement.pack(side="bottom", fill="x", padx=px(20), pady=(px(4), px(8)), before=self.pied)
 
-    def _ranger_acces(self):
-        """Une fois donné, l'accès complet ne prend plus une ligne du menu : un cadenas discret suffit pour le retirer un jour."""
-        if self.acces_complet and (self.droits.garde or not acces.ici()):  # lancée depuis ses sources, elle ne peut pas le garder
-            self.acces.pack_forget()
-            self.cadenas.pack(side="top" if self.replie else "right")
-        else:
-            self.cadenas.pack_forget()
-            self.acces.pack(side="bottom", fill="x", padx=self.px(12), pady=(0, self.px(4)), after=self.pied)
-
     def defilant(self, parent):
         return Defilant(parent, self.px, self.c)
+
+    def _creer_parametres(self):
+        from page_parametres import PageParametres
+
+        return PageParametres(self, self)
 
     def _creer_performances(self):
         from page_performances import PagePerformances
@@ -773,7 +774,7 @@ class Fenetre(tk.Tk):
         gardait, self.droits_vus = self.droits_vus[1], vus
         self.colorer_menu()
         if garde and not gardait and self.ecran != "acces":  # cet écran-là le dit déjà
-            self._montrer_bulle("Accès complet : c'est réglé pour de bon", "Vigie le gardera chaque fois que ton PC redémarre, sans rien te redemander. Pour le retirer : le cadenas, en bas à gauche.")
+            self._montrer_bulle("Accès complet : c'est réglé pour de bon", "Vigie le gardera chaque fois que ton PC redémarre, sans rien te redemander. Pour le retirer : Paramètres, puis « Accès administrateur », tout en bas.")
         if etat == OUVERT and self.accord_demande and not garde:
             self.accord_demande = False
             self._retenir_accord()
@@ -781,12 +782,11 @@ class Fenetre(tk.Tk):
             if hasattr(page, "droits_changes"):
                 page.droits_changes(etat)
 
-    def _proposer_acces(self):
-        """À la première ouverture de la fenêtre. Ensuite, le cadenas y mène."""
-        journal = self.surveillance.journal
-        if acces.ici() and not self.droits.garde and "acces" not in journal.reglages():
-            journal.regler("acces", "proposé")
-            self.aller("acces")
+    def _demander_acces(self):
+        """À ceux qui avaient déjà Vigie : l'installateur ne le leur a pas demandé. Fenêtre ouverte, jamais pendant une partie."""
+        if self.state() in ("normal", "zoomed") and not self._en_jeu() and acces.a_demander(self.surveillance.journal):
+            messagebox.showinfo(NOM, acces.AVANT, parent=self)
+            self.debloquer()
 
     # ------------------------------------------------------------ disques
 
@@ -841,10 +841,25 @@ class Fenetre(tk.Tk):
         mesure = next((p for p in reversed(self.points) if p), None)
         return bool(mesure and mesure.jeu)
 
+    def chercher_maj(self):
+        """Demandée depuis l'écran Paramètres : sans attendre la prochaine recherche. Une seule à la fois."""
+        if self.prochaine_maj:
+            self.after_cancel(self.prochaine_maj)
+            self._chercher_maj()
+
+    def _dire_maj(self, etat):
+        self.etat_maj = etat
+        page = self.ecrans["parametres"]
+        if isinstance(page, tk.Widget):
+            page.dire_maj()
+
     def _chercher_maj(self):
         if self._en_jeu():  # ne rien télécharger pendant une partie
-            self.after(EN_JEU_MAJ_S * 1000, self._chercher_maj)
+            self._dire_maj("jeu")
+            self.prochaine_maj = self.after(EN_JEU_MAJ_S * 1000, self._chercher_maj)
         else:
+            self.prochaine_maj = None
+            self._dire_maj("cherche")
             threading.Thread(target=self._preparer_maj, daemon=True).start()
 
     def _preparer_maj(self):
@@ -875,7 +890,8 @@ class Fenetre(tk.Tk):
             self._retirer_maj()
         # Un échec qui se répète espace les essais : un gros téléchargement ne doit pas recommencer sans fin.
         attente = PRETE_MAJ_S if self.maj_prete else min(3600, REFAIRE_MAJ_S * 2**self.maj_ratees)
-        self.after(attente * 1000, self._chercher_maj)
+        self.prochaine_maj = self.after(attente * 1000, self._chercher_maj)
+        self._dire_maj("prête" if self.maj_prete else "ratée" if trouvee is None else "à jour")
 
     def _installer_maj(self, version, notes):
         """Dès que ça ne gêne pas. Un bouton seulement si la relance ferait perdre l'accès complet, ou si elle a déjà raté."""
@@ -964,7 +980,7 @@ class Fenetre(tk.Tk):
             reussie, version, notes = r
             if reussie:
                 demarrage.rafraichir_icones()
-                self._montrer_bulle(f"Vigie {version} est installée", self._nouveautes(notes))
+                self._informer(f"Vigie {version} est installée", self._nouveautes(notes))
             else:
                 self.maj_refusee = version
                 self._montrer_bulle("La mise à jour n'est pas installée", "Un fichier était occupé. La version d'avant marche toujours, tu peux réessayer.")
@@ -974,14 +990,10 @@ class Fenetre(tk.Tk):
         if not hasattr(self, "ecran"):
             return
         self.menu.choisir(self.ecran)
-        self.acces.choisir(self.ecran)
+        self.pied.choisir("parametres" if self.ecran == "acces" else self.ecran)  # on y arrive par là
         # Un problème de connexion ou de disque se voit aussi depuis les autres écrans.
         for nom, malade in (("connexion", self.en_panne), ("disques", bool(self.alertes))):
             self.menu.changer(nom, couleur="alerte" if malade else None)
-        d = self.droits
-        texte = "Garder l'accès" if self.acces_complet else "En attente…" if d.visible == EN_ATTENTE else DEBLOQUER
-        self.acces.changer("acces", CADENAS_OUVERT if self.acces_complet else CADENAS, texte)
-        self._ranger_acces()
 
     def choisir(self, cle):
         avant = getattr(self, "onglet", cle)
@@ -1150,6 +1162,11 @@ class Fenetre(tk.Tk):
         self._montrer_bulle(titre or f"Cause probable : {cause[0].lower() + cause[1:] if cause.startswith(('Le ', 'Ce ')) else cause}", fiche["explication"])
         self._diagnostiquer(relancer=False)
 
+    def _informer(self, titre, texte):
+        """Une bonne nouvelle, que rien n'oblige à lire : l'écran Paramètres peut la faire taire."""
+        if "messages" not in self.reglages():
+            self._montrer_bulle(titre, texte)
+
     def _montrer_bulle(self, titre, texte, action=None, duree_s=12, couleur="texte"):
         """Réponse en bas à droite, par-dessus un jeu en fenêtre, sans lui prendre le clavier. Un clic la ferme, puis lance `action`."""
         self._fermer_bulle()
@@ -1176,8 +1193,15 @@ class Fenetre(tk.Tk):
             self.bulle = None
             self.after(500, self._alleger)  # montrée fenêtre fermée : rendre sa mémoire
 
+    def fermer(self):
+        """La croix : se cacher ou quitter, au choix de l'utilisateur."""
+        if self.reglages().get("croix") != "quitter":
+            self.cacher()
+        elif self._peut_quitter():
+            self.quitter()
+
     def cacher(self):
-        """La croix : la surveillance continue, avec l'icône près de l'horloge."""
+        """La surveillance continue, avec l'icône près de l'horloge."""
         tout_finir(self)  # une photo de la fenêtre resterait un instant sur le bureau
         if self.plateau.present:
             self.withdraw()
@@ -1242,11 +1266,11 @@ class Fenetre(tk.Tk):
 
     def _montrer(self):
         self._montrer_mesure()
-        self._proposer_acces()
-        if self.ecran in ("config", "son", "disques"):  # les premiers se sont vidés quand la fenêtre s'est cachée, le dernier montrerait une vieille santé
+        if self.ecran in ("config", "son", "parametres", "disques"):  # les premiers se sont vidés quand la fenêtre s'est cachée, le dernier montrerait une vieille santé
             self.ecran_affiche.montrer()
         self.deja_vus.add(self.ecran)
         self._preparer(PREPARER_MS)
+        self.after(ACCES_MS, self._demander_acces)
 
     def quitter(self):
         self.plateau.retirer()
@@ -1393,7 +1417,7 @@ class Fenetre(tk.Tk):
                 elif genre == "accord":
                     self._accord_repondu(*reste)
                 elif genre == "bande":
-                    self._montrer_bulle("Retour en 5 GHz", f"Windows t'avait mis sur le Wi-Fi lent. Vigie t'a remis sur « {reste[0]} ».")
+                    self._informer("Retour en 5 GHz", f"Windows t'avait mis sur le Wi-Fi lent. Vigie t'a remis sur « {reste[0]} ».")
                 elif genre == "disques":
                     self._disques_lus(reste[0])
                 elif genre == "son":
@@ -1594,6 +1618,9 @@ def main():
         sys.exit(servir(sys.argv[sys.argv.index("--corriger") + 1 :]))
     if "--autoriser" in sys.argv:  # lancé par acces.autoriser(), avec l'accord de Windows
         sys.exit(acces.main(sys.argv[-2:]))
+    if "--demander-acces" in sys.argv:  # lancé par l'installateur, quand tout est en place
+        acces.a_l_installation(int(sys.argv[-1]), Journal(DOSSIER))
+        return
     if "--analyser-disques" in sys.argv:  # lancé par espace.verifier()
         from espace import analyser_vers
 
@@ -1642,6 +1669,7 @@ def main():
     devant = ctypes.wintypes.HWND(ctypes.windll.user32.GetForegroundWindow())
     sys.setswitchinterval(0.001)  # l'affichage reprend la main tout de suite sur les mesures : à 165 Hz, une image ne dure que 6 ms
     ouverture = None
+    mouvement.IMAGES = IMAGES.get(Journal(DOSSIER).reglages().get("images"))
     if not suite and mouvement.animations():
         ouverture = Ouverture(ctypes.windll.user32.GetDpiForSystem() / 96)
         ouverture.start()
@@ -1655,7 +1683,7 @@ def main():
             fenetre.update()
             ctypes.windll.user32.SetForegroundWindow(devant)
     else:
-        fenetre._proposer_acces()
+        fenetre.after(ACCES_MS, fenetre._demander_acces)
     fenetre.mainloop()
 
 
