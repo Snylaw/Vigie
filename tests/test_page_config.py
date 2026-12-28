@@ -86,7 +86,7 @@ class TestOuverture(Base):
         self.assertIn("5800X3D", self.mots(p.plan))
         self.assertEqual(p.total.prix["text"], "0\u00a0€")
         self.assertFalse(p.total.garder.winfo_ismapped() or p.total.zero.winfo_ismapped())
-        self.assertIsNone(p.silhouette)
+        self.assertIsNone(p.progres)
 
     def test_attente(self):
         self.pc = PCS["am4 au bout"][:2]
@@ -94,12 +94,12 @@ class TestOuverture(Base):
         p = self.p = PageConfig(self.racine, self.app, self.lire, lambda: False)
         p.pack(fill="both", expand=True)
         p.montrer()
-        self.attendre(lambda: p.silhouette)
-        self.assertEqual(p.champ.titre["text"], "Je regarde ton PC…")
+        self.attendre(lambda: p.progres)
+        self.assertEqual((p.champ.titre["text"], p.progres.titre), ("", "Vérification en cours…"))
         p.montrer()  # un deuxième clic sur le menu ne relance rien
         self.libre.set()
         self.attendre(lambda: p.atelier)
-        self.assertEqual((p.silhouette, len(self.lectures)), (None, 1))
+        self.assertEqual((p.progres, len(self.lectures)), (None, 1))
 
     def test_pc_illisible(self):
         self.pc = OSError("table du BIOS absente")
@@ -191,7 +191,7 @@ class TestPlan(Base):
         plan, e = p.plan, p.plan.e
         couleur = lambda x, y: "#%02x%02x%02x" % plan.photo.get(round(x * e), round(y * e))
         self.assertEqual(couleur(74, 30), dessin.COULEURS["alerte"])  # le premier trait du cadran : le processeur freine
-        self.assertEqual(couleur(60, 176), page_config.REMPLI)
+        self.assertEqual(couleur(60, 176), dessin.COULEURS["rempli"])
         self.assertEqual(couleur(230, 176), dessin.COULEURS["carte"])  # la carte graphique ne sert qu'à 41 %
         p.agir(("choisir", "cpu", X3D))
         self.assertEqual(couleur(74, 100), dessin.COULEURS["texte"])
@@ -200,7 +200,7 @@ class TestPlan(Base):
 
     def test_carte_graphique_qui_freine(self):
         plan = self.ouvrir("gtx 1060").plan
-        self.assertEqual("#%02x%02x%02x" % plan.photo.get(round(200 * plan.e), round(176 * plan.e)), page_config.CHAUFFE)
+        self.assertEqual("#%02x%02x%02x" % plan.photo.get(round(200 * plan.e), round(176 * plan.e)), dessin.COULEURS["chauffe"])
 
     def test_au_clavier(self):
         p = self.ouvrir()
@@ -348,7 +348,7 @@ class TestVolet(Base):
         carte._viser("dessus", False)
         self.assertEqual(fond(), c["carte"])
         self.au_clavier(carte)
-        self.assertEqual("#%02x%02x%02x" % carte.photo.get(carte.large // 2, 0), c["ok"])
+        self.assertEqual("#%02x%02x%02x" % carte.photo.get(carte.large // 2, 0), c["accent"])
         self.presser(carte, "<Return>")
         self.assertTrue(carte.bloc.choisie and carte.vise and carte.winfo_exists())  # le clavier reste où il était
 

@@ -3,9 +3,12 @@ import threading
 import time
 import tkinter as tk
 import unittest
+from collections import namedtuple
 from unittest import mock
 
 import dessin
+import icones
+import mouvement
 import page_liste
 from espace import Ligne
 from page_liste import EN_COURS, PageListe
@@ -106,7 +109,7 @@ class Liste(Ecran):
         return self.reponse
 
     def page(self, **options):
-        p = PageListe(self.racine, self.app, self.verifier, "Je regarde.", 60, **options)
+        p = PageListe(self.racine, self.app, "Essai", self.verifier, 60, **options)
         p.pack(fill="both", expand=True)
         self.racine.update()
         p.montrer()
@@ -120,52 +123,90 @@ class Liste(Ecran):
 
 
 class TestAttente(Liste):
-    def test_la_silhouette_laisse_la_place_au_resultat(self):
-        p = self.page(ronds=2)
-        s = p.silhouette
+    def test_le_cercle_laisse_la_place_au_resultat(self):
+        p = self.page()
+        s = p.progres
         self.assertTrue(s.winfo_ismapped())
-        self.assertEqual(len(s.find_withtag("rond")), 2)
-        self.assertGreater(s.lignes, 5)
         self.finir(p)
-        self.assertIsNone(p.silhouette)
+        self.assertIsNone(p.progres)
+        self.assertEqual((s.part, s.plein), (1.0, True))  # rempli avant de partir
         self.assertFalse(s.winfo_exists())
-        # La fois suivante, l'ancien résultat reste lisible.
+        # Relancée d'elle-même, l'ancien résultat reste lisible.
         p.lancer()
-        self.assertIsNone(p.silhouette)
+        self.assertIsNone(p.progres)
+        self.assertEqual(p.champ.titre["text"], EN_COURS)
         self.assertTrue(p.zone.contenu.winfo_children())
         self.finir(p)
+        # Demandée d'un clic, le cercle le cache, et il revient ensuite.
+        lignes = p.zone.contenu.winfo_children()
+        p.bouton.invoke()
+        self.racine.update()
+        self.assertTrue(p.progres.winfo_ismapped())
+        self.assertEqual((p.champ.titre["text"], p.bouton.winfo_ismapped()), ("", False))  # tout est sous le cercle
+        self.finir(p)
+        self.racine.update()
+        self.assertEqual((p.champ.titre["text"], p.bouton.winfo_ismapped()), ("Tout est à jour", True))
+        self.assertIsNone(p.progres)
+        self.assertEqual(p.zone.contenu.winfo_children(), lignes)
 
-    def test_la_silhouette_part_aussi_en_cas_d_echec(self):
+    def test_le_cercle_part_aussi_en_cas_d_echec(self):
         self.reponse = OSError("refusé")
         p = self.page()
-        self.assertIsNotNone(p.silhouette)
+        self.assertIsNotNone(p.progres)
         self.finir(p)
-        self.assertIsNone(p.silhouette)
+        self.assertIsNone(p.progres)
         self.assertEqual(p.champ.titre["text"], "La vérification a échoué")
+        self.assertTrue(p.bouton.winfo_manager())
 
-    def test_le_temps_passe_s_affiche(self):
-        p = self.page()
-        p.debut -= 7
-        fin = time.monotonic() + 2
-        while p.champ.titre["text"] == EN_COURS and time.monotonic() < fin:
-            self.racine.update()
-        self.assertEqual(p.champ.titre["text"], f"{EN_COURS} 7 s")
+    def test_le_pourcentage_suit_la_duree_habituelle(self):
+        """Et le temps restant avec. La fois suivante, la durée est celle qui vient d'être mesurée."""
+        p = self.page(duree=1000)
+        p.debut -= 500
+        p.progres.repartir(p.debut)
+        dits = [p.progres.itemcget(x, "text") for x in ("part", "titre", "reste")]
+        self.assertEqual(dits, ["45 %", EN_COURS, "Encore environ 9 min"])
         self.finir(p)
+        self.assertAlmostEqual(p.duree, 500, delta=5)
 
-    def test_la_lumiere_bouge_seulement_a_l_ecran(self):
-        p = self.page(boutons=False)
-        s = p.silhouette
+    def test_relancee_en_cours_de_route(self):
+        """Un seul cercle, qui repart du début."""
+        p = self.page()
+        s = p.progres
+        p.demandes += 1
+        self.suite.set()
+        self.attendre(lambda: p.lues == 1)
+        self.assertIs(p.progres, s)
+        self.assertFalse(s.fini)
+        self.attendre(lambda: not p.en_cours)
+        self.assertEqual(self.dedans(p, dessin.Progression), [])
+
+    def test_le_cercle_se_dessine_seulement_a_l_ecran(self):
+        s = self.page().progres
         dessins = []
-        s.after_cancel(s.minuteur)  # le test tourne la manivelle lui-même
-        s._eclairer = lambda: dessins.append(1)
-        s._tourner()
+        s._dessiner = lambda: dessins.append(1)
+        s._avancer()
         self.assertEqual(len(dessins), 1)
-        s.after_cancel(s.minuteur)
         self.racine.withdraw()
         self.racine.update()
         dessins.clear()
-        s._tourner()
+        s._avancer()
         self.assertEqual(dessins, [])
+        self.assertTrue(s.finir())  # personne ne le voit : rien à attendre
+
+    def test_le_tour_se_termine_sous_les_yeux(self):
+        s = self.page().progres
+        with mock.patch.object(mouvement, "permis", lambda x: True):
+            self.assertFalse(s.finir())
+            self.attendre(s.finir)
+        self.assertEqual([s.itemcget(x, "text") for x in ("part", "titre", "reste")], ["100 %", "Terminé", ""])
+
+    def test_changer_de_theme_pendant_une_verification(self):
+        """Le cercle change de couleurs sans repartir."""
+        s = self.page().progres
+        debut = s.debut
+        self.addCleanup(dessin.choisir_theme, "sombre")
+        dessin.reteindre(self.racine, "clair")
+        self.assertEqual((s["bg"], s.itemcget("part", "fill"), s.debut), (dessin.THEMES["clair"]["fond"], dessin.THEMES["clair"]["texte"], debut))
 
 
 class TestActions(Liste):
@@ -220,6 +261,33 @@ class TestActions(Liste):
         self.assertEqual([x.replace("\xa0", " ") for x in dits[2::3]], ["Fait.", "Refusé.", "OSError : cassé", "Coupé.", "Fais ceci."])
         self.boutons[3].invoke()
         self.attendre(lambda: self.demandes[-1] == "retour")
+
+    def test_couleur_du_verdict(self):
+        """Vert seulement quand il n'y a rien à faire."""
+        for etats, bouton, attendu in (((2, 3), "x", "ok"), ((3,), "", "ok"), ((3,), "x", "doux"), ((1, 3), "x", "alerte"), ((0, 1), "x", "panne")):
+            p = self.liste(*(Ligne(etat, "a", "", bouton, "faire:x") for etat in etats))
+            self.assertEqual(p.champ.etat, attendu, etats)
+            p.destroy()
+
+    def test_icone_d_un_logiciel(self):
+        """La sienne remplace le symbole, et son état se lit à côté de son nom. Windows n'en a pas : une icône neutre, à la même place."""
+        logiciel = namedtuple("Logiciel", "etat titre detail bouton lien icone")
+        demandees = []
+
+        def lire(source, cote):
+            demandees.append((source, cote))
+            return icones.png(bytes(4 * cote * cote), cote) if source == "a.exe" else b""
+
+        with mock.patch.object(icones, "lire", lire):
+            p = self.liste(*(logiciel(etat, nom, "Avant.", "Corriger", "faire:x", source) for etat, nom, source in ((1, "a", "a.exe"), (3, "b", "a.exe"), (3, "c", "c.exe"), (3, "d", ""))))
+        self.assertEqual(demandees, [("a.exe", 24), ("c.exe", 24)])
+        siennes = [x for x in self.dedans(p.zone.contenu, tk.Label) if hasattr(x, "image") or x["text"] == page_liste.LOGICIEL]
+        self.assertEqual([hasattr(x, "image") for x in siennes], [True, True, False, False])
+        self.assertEqual(len({x.master.winfo_rootx() for x in siennes}), 1)
+        self.assertEqual([x["text"] for x in self.dedans(p.zone.contenu, tk.Label) if x["text"] in ("!", "i", "v")], ["!"])
+        self.boutons[2].invoke()
+        self.attendre(lambda: not p.occupee)
+        self.assertEqual([x["text"] for x in self.dedans(p.zone.contenu, tk.Label) if x["text"] in ("!", "i", "v")], ["!", "v"])
 
     def test_verification_plus_vieille_qu_un_clic(self):
         """Elle a lu le PC avant l'action : la montrer ferait croire que rien n'a changé."""

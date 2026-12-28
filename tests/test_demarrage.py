@@ -41,6 +41,16 @@ class Raccourci(unittest.TestCase):
             self.assertNotIn("--reduit".encode("utf-16-le"), contenu)
 
 
+    def test_icones_relues(self):
+        """Seulement celles des raccourcis qui existent : Windows en recréerait la trace sinon."""
+        with tempfile.TemporaryDirectory(prefix="l'été ") as d, mock.patch.object(demarrage.ctypes, "windll") as dll:
+            un, deux = Path(d, "un"), Path(d, "deux")
+            un.mkdir()
+            (un / demarrage.NOM).touch()
+            demarrage.rafraichir_icones((un, deux))
+            self.assertEqual([x.args[2].value for x in dll.shell32.SHChangeNotify.call_args_list], [str(un / demarrage.NOM)])
+
+
 class AncienNom(unittest.TestCase):
     def test_reprise(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(demarrage, "INSTALLE", True), mock.patch.object(demarrage, "_creer", lambda r, _="": r.write_text("neuf")), mock.patch.object(demarrage, "_identifier"):

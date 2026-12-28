@@ -112,7 +112,7 @@ class Conclusions(unittest.TestCase):
         """Ils se vident en un clic ; ce qui reste d'utile n'est ni proposé, ni caché."""
         nvidia, npm = r"C:\Users\Moi\AppData\Local\NVIDIA", r"C:\Users\Moi\AppData\Local\npm-cache"
         r = self.bilan(dossiers={nvidia: 19, npm: 8}, caches={"carte": 17, "npm": 7})
-        self.assertEqual([(x.titre, x.lien) for x in r.lignes[1:3]], [("Vieux cache de la carte graphique : 17 Go", "faire:carte\tvoir"), ("Cache de npm : 7,0 Go", "faire:npm\tvoir")])
+        self.assertEqual([(x.titre, x.lien) for x in r.lignes[1:3]], [("Vieux fichiers de la carte graphique : 17 Go", "faire:carte\tvoir"), ("Fichiers gardés par npm : 7,0 Go", "faire:npm\tvoir")])
         self.assertFalse([x for x in r.lignes[3:] if x.titre.startswith(("NVIDIA", "npm"))])
         self.assertIn("Jusqu'à 24 Go", r.note)
         r = self.bilan(dossiers={nvidia: 19}, caches={"carte": 0.5})

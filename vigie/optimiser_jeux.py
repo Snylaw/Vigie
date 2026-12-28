@@ -19,7 +19,7 @@ from performances import FIL, GPU, PLAFOND, PROCESSEUR
 from programmes import chemin_de
 
 EQUILIBRE, IMAGES = "equilibre", "images"
-NIVEAUX = {"": "Mes réglages", EQUILIBRE: "Équilibré", IMAGES: "Max d'images"}
+NIVEAUX = {"": "Mes réglages", EQUILIBRE: "Équilibré", IMAGES: "Fluidité max"}
 LIGNES = 8
 # `lignes` : un jeu chacune, avec ses niveaux ; `ensemble` : ceux qu'on peut passer ensemble en Équilibré ; `ailleurs` : à régler dans leur menu ; `legers` : [phrases] de ceux qui n'ont rien à baisser.
 Jeux = namedtuple("Jeux", "lignes ensemble ailleurs legers")
@@ -35,7 +35,7 @@ FORMES = {
     "robrun": r'("{}":)("[^"]*"|[^,}}]+)',
     **dict.fromkeys(("apex", "cs2", "deadlock"), _SOURCE),
 }
-# genre : {réglage: (le plus haut permis en Équilibré, en Max d'images, ce que c'est)}. None : laissé tel quel.
+# genre : {réglage: (le plus haut permis en Équilibré, en Fluidité max, ce que c'est)}. None : laissé tel quel.
 # Sans nom : à changer avec les autres, sinon le jeu reprend un de ses niveaux tout faits.
 PLAFONDS = {
     "unreal": {
@@ -254,8 +254,8 @@ def _pour_l_ecran(quoi, jeu, ecran):
 
 _REFUS = {
     OUVERT: "Ferme d'abord {}, puis réessaie : un jeu remet ses réglages en se fermant.",
-    PROTEGE: "Le fichier de réglages de {} est en lecture seule, sans doute exprès : je n'y touche pas.",
-    ILLISIBLE: "Je n'ai pas pu changer les réglages de {}. Rien n'a été touché : règle-les dans son menu.",
+    PROTEGE: "Le fichier de réglages de {} est en lecture seule, sans doute exprès : Vigie n'y touche pas.",
+    ILLISIBLE: "Vigie n'a pas pu changer les réglages de {}. Rien n'a changé : règle-les dans son menu.",
 }
 
 
@@ -271,7 +271,7 @@ def _appliquer(noms, faire):
 
 
 def regler(nom, niveau, journal):
-    """Un jeu passe en Équilibré, en Max d'images, ou reprend les réglages du joueur. Renvoie (réussi, phrase)."""
+    """Un jeu passe en Équilibré, en Fluidité max, ou reprend les réglages du joueur. Renvoie (réussi, phrase)."""
     refus = _appliquer([nom], lambda jeu: _ecrire("image", niveau, jeu, lambda base: _cible(jeu, niveau, base), journal))
     if refus:
         return False, _dire(refus)
@@ -336,7 +336,7 @@ def _constat(partie, hz, limite):
     if partie["limite"] == FIL and not images:  # il était peut-être déjà à sa limite
         return f"{debut}, un cœur du processeur était à fond : si le jeu n'était pas déjà à sa limite d'images, ça aidera un peu. ", False
     if partie["limite"] in (FIL, PROCESSEUR):
-        return f"{debut}, le processeur freinait : ça aidera un peu, surtout en Max d'images. ", False
+        return f"{debut}, le processeur freinait : ça aidera un peu, surtout en Fluidité max. ", False
     if partie["limite"] == GPU:
         return f"{debut}, la carte graphique freinait : c'est là que ça aide le plus. ", False
     return f"{debut}. " if images else "", False

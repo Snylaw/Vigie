@@ -1,4 +1,4 @@
-"""Ce que l'écran Config dit et fait, sans fenêtre : des centaines de clics sur des PC inventés, et ce qui est gardé entre deux ouvertures."""
+"""Ce que l'écran Composants dit et fait, sans fenêtre : des centaines de clics sur des PC inventés, et ce qui est gardé entre deux ouvertures."""
 
 import json
 import random
@@ -139,16 +139,16 @@ class TestConfigs(Base):
         self.assertFalse(a.enregistree())
         a.agir(("garder",))
         prix = a.bilan()[0]
-        self.assertEqual(a.configs(), [(f"Config 1, {atelier.euros(prix)}", True, ("reprendre", 0))])
+        self.assertEqual(a.configs(), [(f"Configuration 1, {atelier.euros(prix)}", True, ("reprendre", 0))])
         a.agir(("choisir", "gpu", a.calcul.cartes()[0][0].cle))
         a.agir(("garder",))
         self.assertEqual([x[1] for x in a.configs()], [False, True])
         a.agir(("reprendre", 0))
         self.assertEqual((a.choix, a.enregistree()), ({"cpu": X3D}, True))
         a.agir(("garder",))
-        self.assertEqual([x[0].split(",")[0] for x in a.configs()], ["Config 2"])
+        self.assertEqual([x[0].split(",")[0] for x in a.configs()], ["Configuration 2"])
         a.agir(("garder",))
-        self.assertEqual([x[0].split(",")[0] for x in a.configs()], ["Config 2", "Config 1"])  # un numéro libre, jamais deux fois le même
+        self.assertEqual([x[0].split(",")[0] for x in a.configs()], ["Configuration 2", "Configuration 1"])  # un numéro libre, jamais deux fois le même
 
     def test_le_prix_a_change(self):
         prix = self.neuf().calcul.prix({"cpu": X3D})

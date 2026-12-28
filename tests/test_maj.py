@@ -273,7 +273,7 @@ class TestReouverture(Site):
 
 
 class TestPieces(Site):
-    """La liste de l'écran Config, reprise sur internet."""
+    """La liste de l'écran Composants, reprise sur internet."""
 
     def setUp(self):
         super().setUp()

@@ -286,8 +286,8 @@ def conclure(liste, sante, dossiers, totaux, steam, corbeille_octets, telecharge
     petit = menage.MINIMUM / GO
     idee(corbeille_octets, petit, "Corbeille", "Des fichiers que tu as déjà jetés. Si tu as un doute, ouvre-la d'abord depuis le bureau.", "Vider", menage.VOIR["corbeille"])
     idee(vieux["temporaires"], petit, "Vieux fichiers temporaires", "Des restes d'installations et de programmes, tous de plus de 7 jours. Vigie te dit d'abord ce qui va partir.", "Voir et effacer", menage.VOIR["temporaires"])
-    idee(vieux["carte"], 1, "Vieux cache de la carte graphique", "Préparé pour d'anciens jeux ou d'anciens pilotes, et pas modifié depuis deux mois. Celui de tes jeux récents reste.", "Vider", menage.VOIR["carte"])
-    idee(vieux["npm"], 2, "Cache de npm", "Des paquets déjà téléchargés par tes outils de développement. Il se recrée tout seul.", "Vider", menage.VOIR["npm"])
+    idee(vieux["carte"], 1, "Vieux fichiers de la carte graphique", "Préparés pour d'anciens jeux ou d'anciens pilotes, et pas modifiés depuis deux mois. Ceux de tes jeux récents restent.", "Vider", menage.VOIR["carte"])
+    idee(vieux["npm"], 2, "Fichiers gardés par npm", "Des modules déjà téléchargés par tes outils de développement. Ils se recréent tout seuls.", "Vider", menage.VOIR["npm"])
     for chemin, octets in dossiers.items():
         bas = chemin.lower()
         jeu = steam.get(bas)

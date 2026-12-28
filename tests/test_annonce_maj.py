@@ -18,12 +18,12 @@ class TestAnnonce(unittest.TestCase):
 
     def setUp(self):
         self.jeu, self.plus_tard = False, []
-        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), version=mock.Mock(), px=int, ouvrir=None, acces_perdu=False)
+        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), barre=mock.Mock(), _ranger_menu=mock.Mock(), _plier=mock.Mock(), replie=False, px=int, ouvrir=None, acces_perdu=False)
         f._en_jeu = lambda: self.jeu
         f.after = lambda ms, quoi: self.plus_tard.append((ms // 1000, quoi))
         f._montrer_bulle, f._relancer, f._occupee = mock.Mock(), mock.Mock(), mock.Mock(return_value=False)
         f._nouveautes = F._nouveautes
-        for nom in ("_suivre_maj", "_retirer_maj", "_maj_prete", "_installer_maj", "_chercher_maj", "_preparer_maj", "_maj_ratee"):
+        for nom in ("_suivre_maj", "_retirer_maj", "_maj_prete", "_installer_maj", "_chercher_maj", "_preparer_maj", "_maj_ratee", "_proposer_relance"):
             setattr(f, nom, types.MethodType(getattr(F, nom), f))
         barre = mock.patch.object(surveille, "Telechargement")
         self.barres = barre.start()
@@ -101,7 +101,7 @@ class TestAnnonce(unittest.TestCase):
                 reponse = sorties.get(timeout=5)
                 self.assertEqual(page.droits_changes.call_args_list, [mock.call(surveille.EN_ATTENTE)])
                 sorties.put(reponse)
-                f._relever()
+                f._traiter()
             corriger.assert_called_once_with(["images"], f.surveillance.journal)
             self.assertEqual((f.droits.demander.call_count, retenir.called), (1, titre == "C'est réglé"))
             self.assertEqual(page.droits_changes.call_args, mock.call(suite))
@@ -259,9 +259,17 @@ class TestErreurs(unittest.TestCase):
     def test_un_message_rate_n_arrete_pas_les_suivants(self):
         f = mock.Mock()
         f._traiter.side_effect = [ValueError, True, False]  # raté, réussi, puis Vigie se ferme
-        for _ in range(3):
-            F._relever(f)
+        with mock.patch.object(surveille, "occupe", lambda _: False):
+            for _ in range(3):
+                F._relever(f)
         self.assertEqual((f.surveillance.journal.erreur.call_count, f.after.call_count), (1, 2))
+
+    def test_un_ecran_qui_arrive_passe_avant(self):
+        """Dessiner une mesure coûterait plusieurs images : elle attend, et n'est pas perdue."""
+        f = mock.Mock()
+        with mock.patch.object(surveille, "occupe", lambda _: True):
+            F._relever(f)
+        self.assertEqual((f._traiter.called, f.after.call_count), (False, 1))
 
     def test_un_diagnostic_rate_sera_refait(self):
         f = mock.Mock()

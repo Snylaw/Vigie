@@ -1,9 +1,10 @@
-"""L'écran Config : le plan du PC, ce qui peut y changer à droite, et le total en bas. Tout ce qu'il dit vient d'atelier.py."""
+"""L'écran Composants : le plan du PC, ce qui peut y changer à droite, et le total en bas. Tout ce qu'il dit vient d'atelier.py."""
 
 import math
 import os
 import queue
 import threading
+import time
 import tkinter as tk
 from collections import namedtuple
 from tkinter import font as polices
@@ -15,10 +16,12 @@ import diagnostic
 import maj
 import pieces
 from atelier import FREIN, INCONNU, NEUF, Atelier, Carte, Legende, Lien, Ligne, Pilules, Recherche, euros
-from dessin import COULEURS, FOND, Attente, Bouton, Champ, Defilant, Flot, LeLien, Saisie, chiffre, lettre, lier, melange, police
+from dessin import COULEURS, FOND, Bouton, Champ, Defilant, Flot, LeLien, Progression, Saisie, avancement, chiffre, lettre, lier, melange, police
+from mouvement import VITE, animer, fondre, occupe
 from lisse import Planche
 
-GUETTER_MS, LONG_MS, FRAPPE_MS, PRIX_MS = 50, 300, 150, 1000  # entre deux regards ; au-delà, la silhouette se montre ; après la dernière lettre tapée ; entre deux regards sur les prix
+GUETTER_MS, LONG_MS, FRAPPE_MS, PRIX_MS = 50, 300, 150, 1000  # entre deux regards ; au-delà, le cercle de progression se montre ; après la dernière lettre tapée ; entre deux regards sur les prix
+LIRE_S = 2  # ce que dure d'habitude la lecture du PC
 RAFRAICHIR_S = 24 * 3600  # les prix sont repris sur internet une fois par jour au plus
 
 # Le plan, en points de la maquette : (x, y, largeur, hauteur, arrondi), du fond vers le dessus.
@@ -36,9 +39,6 @@ FORMES = {
 AU_CLAVIER = ("cpu", "gpu", "ram", "cm", "ssd", "psu", "ven", "boi")
 ECHELLE, MOINDRE, PART = 1.25, 0.9, 0.45  # du plan par rapport à la maquette, au plus et au moins ; sa part de la largeur
 TRAITS = 48  # autour du processeur
-CAISSE, BORD, FLOU, REMPLI = "#191816", "#3a3832", "#6b675d", "#2b3a32"  # l'intérieur du PC ; ses bords ; ce que Windows ne voit pas ; ce qui sert
-ENCRE, OMBRE, AVANT = "#5d594f", "#cfcabd", "#6f8a78"  # sur une pièce neuve, plus claire : les petits textes, ce qui sert ; les images d'aujourd'hui
-CHAUFFE = melange(COULEURS["carte"], COULEURS["alerte"], 0.52)  # ce qui sert, sur la pièce qui freine
 
 Tete = namedtuple("Tete", "titre note retour")  # `retour` : ce qu'on retrouve en revenant, ou « »
 
@@ -60,6 +60,9 @@ class Plan(tk.Canvas):
         self.px, self.ouvrir, self.e = px, ouvrir, 0
         self.zones, self.places, self.ouverte = {}, [], ""
         self.survole = self.vise = self.photo = None
+        self.clair = 0.0  # la pièce sous la souris, de 0 à 1
+        self.mesures = {}  # (texte, place, …) : ce qu'il en reste une fois coupé, sa taille et sa largeur
+        self.textes = True  # faux : seul un bord change, les textes déjà posés restent
         self.create_image(0, 0, anchor="nw", tags="plan")
         self.bind("<Motion>", lambda e: self._survoler(self.sous(e.x, e.y)))
         self.bind("<Leave>", lambda _: self._survoler(None))
@@ -82,8 +85,13 @@ class Plan(tk.Canvas):
             self.e = e
             self.dessiner()
 
+    def repeindre(self):
+        if self.photo:
+            self.dessiner()
+
     def liberer(self):
         self.photo = None
+        self.mesures.clear()
         self.delete("mot")
         self.itemconfigure("plan", image="")
 
@@ -101,12 +109,14 @@ class Plan(tk.Canvas):
         if cle != self.survole:
             self.survole = cle
             self.configure(cursor="hand2" if cle else "")
-            self.dessiner()
+            self.clair = 0.0
+            self._reborder()
+            animer(self, "clair", float(bool(cle)), self._reborder, VITE)
 
     def _viser(self, cle):
         if cle != self.vise:
             self.vise = cle
-            self.dessiner()
+            self._reborder()
 
     def _suivante(self, pas):
         """La pièce d'à côté ; après la dernière, la touche Tab quitte le plan."""
@@ -119,10 +129,17 @@ class Plan(tk.Canvas):
 
     # -------- dessin
 
+    def _reborder(self):
+        """Redessine le plan sans refaire ses textes : assez vite pour suivre la souris."""
+        self.textes = not self.photo
+        self.dessiner()
+        self.textes = True
+
     def dessiner(self):
         if not self.zones or not self.e:
             return
-        self.delete("mot")
+        if self.textes:
+            self.delete("mot")
         tour = "boi" in self.zones
         l, h = round(LARGE * self.e), round((HAUT if tour else PLAT) * self.e)
         self.configure(width=l, height=h)
@@ -133,14 +150,14 @@ class Plan(tk.Canvas):
             self._ventirad()
             self._alimentation()
         else:
-            self._plaque((1, 1, 260, 252, 16), CAISSE, BORD)
+            self._plaque((1, 1, 260, 252, 16), COULEURS["caisse"], COULEURS["bord"])
         self._processeur()
         self._memoire()
         self._carte_graphique()
         self._disques()
         if self.vise:
             x, y, l, h, r = FORMES[self.vise]
-            self._contour((x - 3, y - 3, l + 6, h + 6, r + 3) if self.vise != "boi" else FORMES["boi"], COULEURS["ok"], self.px(2))
+            self._contour((x - 3, y - 3, l + 6, h + 6, r + 3) if self.vise != "boi" else FORMES["boi"], COULEURS["accent"], self.px(2))
         meme_taille = self.photo and (self.photo.width(), self.photo.height()) == (self.plan.largeur, self.plan.hauteur)
         self.photo = self.plan.vers(self.photo if meme_taille else None)
         self.itemconfigure("plan", image=self.photo)
@@ -165,7 +182,8 @@ class Plan(tk.Canvas):
         etat = self.zones[cle].etat
         if cle == self.ouverte or etat == NEUF and cle not in ("cm", "ssd"):  # la carte mère reste sombre, et le disque d'avant reste là
             return COULEURS["texte"], 0
-        return COULEURS["doux"] if cle == self.survole else FLOU if etat == INCONNU else BORD, 4 * self.e if etat == INCONNU else 0
+        bord = COULEURS["flou" if etat == INCONNU else "bord"]
+        return melange(bord, COULEURS["doux"], self.clair) if cle == self.survole else bord, 4 * self.e if etat == INCONNU else 0
 
     def _piece(self, cle, forme=None, fond=None):
         """Dessine le fond et le bord d'une pièce ; rend ses deux encres, celle des valeurs et celle des petits textes."""
@@ -174,24 +192,32 @@ class Plan(tk.Canvas):
         if neuve and not fond and cle == self.ouverte:  # elle est déjà claire : un second bord montre qu'elle est ouverte
             x, y, l, h, r = forme or FORMES[cle]
             self._contour((x - 3, y - 3, l + 6, h + 6, r + 3), COULEURS["texte"], self.px(1))
-        return (FOND, ENCRE) if neuve and not fond else (COULEURS["texte"], COULEURS["doux"])
+        return (FOND, COULEURS["encre"]) if neuve and not fond else (COULEURS["texte"], COULEURS["doux"])
 
     def _ecrire(self, x, y, texte, couleur, large, petit=False, ancre="w", lignes=1):
         """Un texte qui tient dans cette largeur : plus petit s'il le faut, puis coupé. Rend la largeur prise."""
-        pixels, large = round((11 if petit else 12) * self.e), large * self.e
+        cle = texte, large, petit, lignes, self.e
+        if cle not in self.mesures:
+            self.mesures[cle] = self._mesurer(texte, large * self.e, petit, lignes)
+        texte, pixels, prise = self.mesures[cle]
+        if self.textes:
+            self.create_text(x * self.e, y * self.e, text=texte, font=police(-pixels), fill=couleur, anchor=ancre, width=round(large * self.e) + 2 if lignes > 1 else 0, tags="mot")
+        return prise / self.e
+
+    def _mesurer(self, texte, large, petit, lignes):
+        pixels = round((11 if petit else 12) * self.e)
         while (lettres := polices.Font(self, police(-pixels))).measure(texte) > large * lignes * 0.92 and pixels > 9 * self.e:
             pixels -= 1
         while len(texte) > 4 and lettres.measure(texte) > large * lignes * (1 if lignes == 1 else 0.85):
             texte = texte.rstrip("…")[:-1].rstrip() + "…"
-        self.create_text(x * self.e, y * self.e, text=texte, font=police(-pixels), fill=couleur, anchor=ancre, width=round(large) + 2 if lignes > 1 else 0, tags="mot")
-        return lettres.measure(texte) / self.e
+        return texte, pixels, lettres.measure(texte)
 
-    def _rond(self, x, y, *rayons, couleur=BORD):
+    def _rond(self, x, y, *rayons, couleur=None):
         for r in rayons:
-            self.plan.cercle(x * self.e, y * self.e, r * self.e, couleur, self.px(1))
+            self.plan.cercle(x * self.e, y * self.e, r * self.e, couleur or COULEURS["bord"], self.px(1))
 
     def _boitier(self):
-        clair, doux = self._piece("boi", fond=CAISSE)
+        clair, doux = self._piece("boi", fond=COULEURS["caisse"])
         for y in (42, 90, 138):
             self._rond(228, y, 19, 5)
         self._ecrire(156, 308, "Boîtier", doux, 98, petit=True)
@@ -214,11 +240,11 @@ class Plan(tk.Canvas):
         z, c = self.zones["cpu"], COULEURS
         clair, doux = self._piece("cpu")
         neuve, traits = z.etat == NEUF, []
-        plein = ENCRE if neuve else c["alerte" if z.etat == FREIN else "ok"]
+        plein = COULEURS["encre"] if neuve else c["alerte" if z.etat == FREIN else "accent"]
         vifs = round(TRAITS * (z.part or 0) / 100)
         for k in range(TRAITS):
             angle = math.radians(k * 360 / TRAITS - 90)
-            traits.append((*(74 * self.e + r * self.e * f(angle) for r in (39.6, 48.4) for f in (math.cos, math.sin)), plein if k < vifs else OMBRE if neuve else BORD, 1))
+            traits.append((*(74 * self.e + r * self.e * f(angle) for r in (39.6, 48.4) for f in (math.cos, math.sin)), plein if k < vifs else COULEURS["ombre"] if neuve else COULEURS["bord"], 1))
         self.plan.traits(traits, 1.9 * self.e)
         self._ecrire(74, 66, "Processeur", doux, 72, petit=True, ancre="center")
         self._ecrire(74, 82, z.valeur, clair, 72, ancre="center")
@@ -233,13 +259,13 @@ class Plan(tk.Canvas):
         for i, pleine in enumerate(self.places):
             forme = (162 - (12 * n - 4) / 2 + 12 * i, 24, 8, 98, 2)
             if not pleine:
-                self._contour(forme, BORD, self.px(1))
+                self._contour(forme, COULEURS["bord"], self.px(1))
                 continue
             self._plaque(forme, COULEURS["texte" if neuve else "carte"], bord)
             x, y, l, h, _ = self._cadre(forme)
             dedans, haut = l - 2 * self.px(1), round((h - 2 * self.px(1)) * (z.part or 0) / 100)
             if haut > 2:
-                self.plan.rectangle(x + self.px(1), y + h - self.px(1) - haut, dedans, haut, 1, OMBRE if neuve else COULEURS["alerte"] if z.etat == FREIN else REMPLI)
+                self.plan.rectangle(x + self.px(1), y + h - self.px(1) - haut, dedans, haut, 1, COULEURS["ombre"] if neuve else COULEURS["alerte"] if z.etat == FREIN else COULEURS["rempli"])
         self._ecrire(162, 132, "Mémoire", COULEURS["doux"], 60, petit=True, ancre="center")
         self._etiquette(162, 150, z.valeur, COULEURS["texte"], neuve, ancre="center")
 
@@ -254,7 +280,7 @@ class Plan(tk.Canvas):
         z = self.zones["gpu"]
         clair, doux = self._piece("gpu")
         if z.part:
-            self._remplir(FORMES["gpu"], z.part, 14, OMBRE if z.etat == NEUF else CHAUFFE if z.etat == FREIN else REMPLI)
+            self._remplir(FORMES["gpu"], z.part, 14, COULEURS["ombre"] if z.etat == NEUF else COULEURS["chauffe"] if z.etat == FREIN else COULEURS["rempli"])
             self._ecrire(240, 189, f"{z.part} %", clair, 40, ancre="e")
         self._ecrire(34, 181, "Carte graphique", COULEURS["texte"] if z.etat == FREIN else doux, 160, petit=True)
         self._ecrire(34, 197, z.valeur, clair, 160)
@@ -264,12 +290,12 @@ class Plan(tk.Canvas):
             forme = (24 + 82 * i, 220, 76, 20, 5)
             self._plaque(forme, COULEURS["texte" if neuf else "carte"], *((COULEURS["texte"], 0) if neuf else self._bord("ssd")))
             if part:
-                self._remplir(forme, part, 8, REMPLI)
+                self._remplir(forme, part, 8, COULEURS["rempli"])
             self._ecrire(32 + 82 * i, 230, nom, FOND if neuf else COULEURS["texte"], 64, petit=True)
 
     def _alimentation(self):
         clair, doux = self._piece("psu")
-        self._rond(116, 316, 17, 4, couleur=ENCRE if clair == FOND else BORD)
+        self._rond(116, 316, 17, 4, couleur=COULEURS["encre"] if clair == FOND else COULEURS["bord"])
         self._ecrire(24, 308, "Alimentation", doux, 72, petit=True)
         self._ecrire(24, 325, self.zones["psu"].valeur, clair, 72)
 
@@ -286,6 +312,7 @@ class Case(tk.Canvas):
         super().__init__(volet.contenu, bg=FOND, width=1, height=1, highlightthickness=0)
         self.volet, self.px, self.large, self.photo = volet, volet.px, 0, None
         self.dessus = self.vise = False  # sous la souris, atteinte au clavier
+        self.fond = COULEURS["carte"]
         for evenement, nom, oui in (("<Enter>", "dessus", True), ("<Leave>", "dessus", False), ("<FocusIn>", "vise", True), ("<FocusOut>", "vise", False)):
             self.bind(evenement, lambda _, nom=nom, oui=oui: self._viser(nom, oui))
         for evenement in ("<Button-1>", "<Return>", "<space>"):
@@ -307,7 +334,7 @@ class Case(tk.Canvas):
         self.create_image(0, 0, anchor="nw", tags="plaque")
         self.haut = self.poser(large)
         self.configure(height=self.haut)
-        self.peindre()
+        self._suivre()
 
     def _viser(self, nom, oui):
         if nom == "dessus" and not oui and (sous := self.winfo_containing(*self.winfo_pointerxy())) and str(sous).startswith(str(self)):
@@ -315,11 +342,14 @@ class Case(tk.Canvas):
         setattr(self, nom, oui)
         if self.vise and nom == "vise":
             self.volet.voir(self)
+        self._suivre()
+
+    def _suivre(self):
+        animer(self, "fond", COULEURS["survol" if self.dessus and self.bloc.action else "carte"], self.peindre, VITE)
         self.peindre()
 
-    @property
-    def fond(self):
-        return COULEURS["survol" if self.dessus and self.bloc.action else "carte"]
+    def repeindre(self):
+        self.refaire(self.large)
 
     def peindre(self):
         self.photo = self.volet.plaque(self.large, self.haut, self.fond, self.bloc.choisie, self.vise)
@@ -384,7 +414,7 @@ class UneCarte(Case):
         ligne = px(20)
         self.ecrire(gauche, px(20), b.nom, police(10, True), ancre="w")
         if b.conseil:
-            self.ecrire(gauche + self.largeur(b.nom, police(10, True)) + px(9), px(20), "Conseillé", police(9), "ok", "w")
+            self.ecrire(gauche + self.largeur(b.nom, police(10, True)) + px(9), px(20), "Conseillé", police(9), "accent", "w")
         self.ecrire(droite, px(20), euros(b.prix), chiffre(14), ancre="e")
         y = px(33)
         if b.detail:
@@ -418,7 +448,7 @@ class UneCarte(Case):
         l, h = self.large - 2 * self.px(13), self.px(4)
         plan = Planche(l, h, self.fond)
         avant, apres = (max(h, round(l * x)) for x in self.bloc.barre)
-        for long, couleur in ((l, COULEURS["survol"] if self.fond != COULEURS["survol"] else BORD), (apres, COULEURS["texte"]), (avant, AVANT)):
+        for long, couleur in ((l, COULEURS["survol"] if self.fond != COULEURS["survol"] else COULEURS["bord"]), (apres, COULEURS["texte"]), (avant, COULEURS["avant"])):
             plan.rectangle(0, 0, long, h, h / 2, couleur)
         self.barre = plan.vers()
         self.itemconfigure("barre", image=self.barre)
@@ -540,7 +570,7 @@ class Volet(Defilant):
     """La colonne de droite. Un bloc qui n'a pas changé reste en place : rien ne saute, et le clavier garde sa position."""
 
     def __init__(self, parent, px, agir):
-        super().__init__(parent, px, COULEURS)
+        super().__init__(parent, px, COULEURS, parent.master)
         self.px, self.agir = px, agir
         self.blocs, self.plaques, self.taille, self.ouvert = [], {}, 0, None
 
@@ -548,6 +578,9 @@ class Volet(Defilant):
     def large(self):
         """Avant d'être affichée, une largeur vraisemblable : les blocs prennent tout de suite leur bonne hauteur, ou presque."""
         return self.toile.winfo_width() if self.toile.winfo_width() > 50 else self.px(440)
+
+    def repeindre(self):
+        self.plaques.clear()
 
     def vider(self):
         self.blocs, self.ouvert = [], None
@@ -591,11 +624,13 @@ class Volet(Defilant):
             self.plaques.clear()
             self.taille = l
         cle = l, h, fond, bool(choisie), vise
+        if len(self.plaques) > 60:  # les teintes d'un survol, qui ne resservent pas
+            self.plaques.clear()
         if cle not in self.plaques:
             plan, r = Planche(l, h, FOND), self.px(10)
             plan.rectangle(0, 0, l, h, r, fond)
             if vise or choisie:
-                plan.contour(0, 0, l, h, r, COULEURS["ok" if vise else "texte"], self.px(2 if vise else 1))
+                plan.contour(0, 0, l, h, r, COULEURS["accent" if vise else "texte"], self.px(2 if vise else 1))
             self.plaques[cle] = plan.vers()
         return self.plaques[cle]
 
@@ -628,7 +663,7 @@ class Total(tk.Frame):
         self.prix = tk.Label(rangee, font=chiffre(20), fg=c["texte"], bg=FOND, bd=0, padx=0, pady=0)
         self.prix.pack(side="left", padx=(0, px(16)))
         self.garder = Bouton(rangee, px, "Enregistrer", lambda: agir(("garder",)), principal=True)
-        self.zero = Bouton(rangee, px, "Tout remettre", lambda: agir(("zero",)))
+        self.zero = Bouton(rangee, px, "Tout annuler", lambda: agir(("zero",)))
         self.phrase = tk.Label(rangee, font=police(9), fg=c["doux"], bg=FOND, bd=0, padx=0, pady=0, anchor="w", justify="left")
         self.phrase.pack(side="left", fill="x", expand=True)
         self.phrase.bind("<Configure>", lambda e: self.phrase.configure(wraplength=e.width))
@@ -664,15 +699,15 @@ class PageConfig(tk.Frame):
         super().__init__(parent, bg=FOND)
         self.app, self.px, self.lire, self.rafraichir = app, app.px, lire, rafraichir
         px = app.px
-        self.atelier = self.connu = self.silhouette = None  # `connu` : (PC, jeux) de la dernière lecture
+        self.atelier = self.connu = self.progres = None  # `connu` : (PC, jeux) de la dernière lecture
         self.vue, self.montree, self.en_cours, self.prix_demandes = "", False, False, False
         self.reponses, self.prix = queue.Queue(), queue.Queue()
-        self.champ = Champ(self, px)
+        self.champ = Champ(self, px, "Composants")
         self.champ.pack(fill="x")
         self.total = Total(self, px, self.agir)
         self.total.pack(side="bottom", fill="x", padx=px(28), pady=(px(10), px(12)))
         self.corps = tk.Frame(self, bg=FOND)
-        self.corps.pack(fill="both", expand=True, padx=(px(28), px(18)))
+        self.corps.pack(fill="both", expand=True, padx=px(28))
         self.corps.pack_propagate(False)
         gauche = tk.Frame(self.corps, bg=FOND)
         gauche.pack(side="left", fill="y", padx=(0, px(24)))
@@ -690,18 +725,27 @@ class PageConfig(tk.Frame):
 
     # -------- ouverture
 
+    @property
+    def analyse(self):
+        """Comme dans PageListe."""
+        return avancement(time.monotonic() - self.debut, LIRE_S) if self.en_cours else None
+
     def montrer(self):
         self.montree = True
-        if self.connu:  # tout de suite, avec le PC de la dernière fois ; il est relu pendant ce temps
+        if self.connu and not self.atelier:  # tout de suite, avec le PC de la dernière fois ; il est relu pendant ce temps
             try:
                 self._ouvrir(pieces.charger(self.app.dossier), *self.connu)
             except pieces.Invalide:
                 pass
         if not self.en_cours:
-            self.en_cours = True
+            self.en_cours, self.debut = True, time.monotonic()
             threading.Thread(target=self._travailler, daemon=True).start()
             self.after(GUETTER_MS, self._guetter)
             self.after(LONG_MS, self._patienter)
+
+    def partir(self):
+        """Un autre écran le recouvre : tout reste prêt pour son retour."""
+        self.montree = False
 
     def liberer(self):
         """L'écran ne se voit plus : rend le catalogue et les images. Le choix en cours est déjà enregistré."""
@@ -718,26 +762,34 @@ class PageConfig(tk.Frame):
             self.reponses.put(erreur)
 
     def _patienter(self):
-        if self.en_cours and self.montree and not self.atelier and not self.silhouette:
-            self.champ.dire("Je regarde ton PC…", "Je lis ses pièces et tes dernières parties.", "doux")
-            self.silhouette = Attente(self.corps, self.px)
-            self.silhouette.place(relwidth=1, relheight=1)
+        if self.en_cours and self.montree and not self.atelier and not self.progres:
+            self.champ.dire("", "", "doux")
+            self.progres = Progression(self.corps, self.px, LIRE_S, "Vérification en cours…", self.debut)
+            self.progres.place(relwidth=1, relheight=1)
 
     def _guetter(self):
-        try:
-            r = self.reponses.get_nowait()
-        except queue.Empty:
+        if occupe(self) or self.reponses.empty() or (self.progres and not self.progres.finir()):
             self.after(GUETTER_MS, self._guetter)
             return
+        r = self.reponses.get()
         self.en_cours = False
-        if self.silhouette:
-            self.silhouette.destroy()
-            self.silhouette = None
-        if isinstance(r, Exception):
+        if self.progres:
+            fondre(self, lambda: self._recevoir(r))
+        else:
+            self._recevoir(r)
+
+    def _recevoir(self, r):
+        if self.progres:
+            self.progres.destroy()
+            self.progres = None
+        self.ratee = isinstance(r, Exception)
+        if self.ratee:
             if not self.atelier:
                 self.champ.dire("Vigie n'a pas pu lire ton PC", f"{type(r).__name__} : {r}", "alerte")
             return
         catalogue, *neuf = r
+        if not self.montree and neuf != self.connu:
+            self.liberer()  # il se refera à son retour, avec ce PC-là
         if self.montree and (neuf != self.connu or not self.atelier or self.atelier.calcul.catalogue.edition != catalogue.edition):
             self._ouvrir(catalogue, *neuf)
         self.connu = neuf
@@ -766,7 +818,11 @@ class PageConfig(tk.Frame):
         self.plan.montrer(a.zones(), a.places(), a.vue)
         self.legende.configure(text="Plus c'est rempli, plus c'est utilisé.")
         v, n = a.volet(), len(a.idees)
-        self.zone.montrer(a.vue, [Tete(v.titre, v.note, (f"Les {n} idées" if n > 1 else "Retour") if v.retour else ""), *v.blocs])
+        blocs = [Tete(v.titre, v.note, (f"Les {n} idées" if n > 1 else "Retour") if v.retour else ""), *v.blocs]
+        if a.vue != self.zone.ouvert:
+            fondre(self.zone, lambda: self.zone.montrer(a.vue, blocs), glisse=self.px(16 if v.retour else -16))
+        else:
+            self.zone.montrer(a.vue, blocs)
         self.total.montrer(*a.bilan(), a.configs(), a.enregistree(), bool(a.choix))
         if au_clavier and not self._dans_le_volet():  # le lien qu'on vient de suivre n'existe plus
             self.plan.focus_set()

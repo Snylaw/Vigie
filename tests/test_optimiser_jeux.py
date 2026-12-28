@@ -109,9 +109,9 @@ class TestRegler(Base):
         self.assertIn("lecture seule", o.regler("Partie", EQUILIBRE, self.journal)[1])
         fichier.chmod(stat.S_IWRITE)
         with mock.patch.object(o.os, "replace", side_effect=PermissionError):
-            self.assertIn("Rien n'a été touché", o.regler("Partie", EQUILIBRE, self.journal)[1])
+            self.assertIn("Rien n'a changé", o.regler("Partie", EQUILIBRE, self.journal)[1])
         self.assertEqual((fichier.read_bytes(), self.journal.reglages(), list(self.d.glob("*.vigie"))), (UNREAL.encode(), {}, []))
-        self.assertIn("Je n'ai pas pu", o.regler("Inconnu", EQUILIBRE, self.journal)[1])
+        self.assertIn("Vigie n'a pas pu", o.regler("Inconnu", EQUILIBRE, self.journal)[1])
 
     def test_copie_de_secours(self):
         """Une seule, celle d'avant Vigie, même en passant d'un niveau à l'autre."""
@@ -198,7 +198,7 @@ class TestLignes(Base):
         self.assertEqual([partie.titre, autre.titre], ["Partie", "Autre"])
         self.assertEqual(sorted(legers), ["Bas déjà réglé pour les images par seconde", "Tout fait déjà réglé pour les images par seconde"])
         self.assertEqual((partie.detail, partie.note), ("Ce qui baisse : ombres, distance d'affichage.", ""))
-        self.assertEqual(partie.choix, (("Mes réglages", "faire:jeu\tPartie\t", True), ("Équilibré", "faire:jeu\tPartie\tequilibre", False), ("Max d'images", "faire:jeu\tPartie\timages", False)))
+        self.assertEqual(partie.choix, (("Mes réglages", "faire:jeu\tPartie\t", True), ("Équilibré", "faire:jeu\tPartie\tequilibre", False), ("Fluidité max", "faire:jeu\tPartie\timages", False)))
 
     def test_apres_un_clic(self):
         fichier = self.jeu("Partie", "unreal", UNREAL)
@@ -215,7 +215,7 @@ class TestLignes(Base):
     def test_un_seul_niveau_utile(self):
         self.jeu("Partie", "minecraft", "renderDistance:10\n")
         (ligne,), *_ = self.lignes()
-        self.assertEqual([x for x, *_ in ligne.choix], ["Mes réglages", "Max d'images"])
+        self.assertEqual([x for x, *_ in ligne.choix], ["Mes réglages", "Fluidité max"])
 
     def test_derniere_partie(self):
         self.jeu("Partie", "unreal", UNREAL), self.jeu("Autre", "unreal", UNREAL)

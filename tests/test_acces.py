@@ -26,7 +26,7 @@ PRIVEE, PUBLIQUE = signer.creer()
 MOI = acces._compte()
 FICHIERS = {
     "Vigie.exe": b"MZ" * 900, "_internal/python313.dll": b"py" * 9000, "_internal/acces.pyc": b"a", "_internal/droits.pyc": b"d", "_internal/maj.pyc": b"m", "_internal/page_config.pyc": b"p",
-    "Desinstaller.exe": b"MZ", "_internal/icone.ico": b"i", "_internal/pieces.xz": b"x", "_internal/_tkinter.pyd": b"t", "_internal/tcl86t.dll": b"t", "_internal/_tcl_data/init.tcl": b"t", "_internal/maj/reste": b"r", "_internal/libcrypto-3.dll": b"o",
+    "Desinstaller.exe": b"MZ", "_internal/icone.ico": b"i", "_internal/pieces.xz": b"x", "_internal/fini.wav": b"w", "_internal/_tkinter.pyd": b"t", "_internal/tcl86t.dll": b"t", "_internal/_tcl_data/init.tcl": b"t", "_internal/maj/reste": b"r", "_internal/libcrypto-3.dll": b"o",
 }
 EN_LIGNE = {x: y for x, y in FICHIERS.items() if x != "Desinstaller.exe"}  # lui, c'est l'installateur qui l'écrit
 GARDES = ["Vigie.exe", "_internal/acces.pyc", "_internal/droits.pyc", "_internal/maj.pyc", "_internal/page_config.pyc", "_internal/python313.dll"]

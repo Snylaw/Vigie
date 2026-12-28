@@ -129,11 +129,11 @@ class TestCorriger(unittest.TestCase):
         self.assertEqual(self.bilan(points[:1]).titre, "1 chose à corriger")
 
     def test_titre_quand_rien_n_est_a_corriger(self):
-        self.assertEqual(self.bilan([]).titre, "Ton PC est au maximum")
+        self.assertEqual(self.bilan([]).titre, "Ton PC est bien réglé")
         self.assertEqual(self.bilan([], clics={"modejeu": ETEINT}).titre, "1 réglage conseillé à activer")
         self.assertEqual(self.bilan([], clics={"modejeu": ETEINT}, puissance=(COUPE, "")).titre, "2 réglages conseillés à activer")
         # Ceux qui retirent quelque chose (vidéo, transparence) ne sont pas réclamés.
-        self.assertEqual(self.bilan([], clics={"enregistrement": ETEINT, "transparence": ETEINT}).titre, "Ton PC est au maximum")
+        self.assertEqual(self.bilan([], clics={"enregistrement": ETEINT, "transparence": ETEINT}).titre, "Ton PC est bien réglé")
 
     def test_attend_un_redemarrage(self):
         """Ce qui est fait mais pas encore visible n'est pas redemandé."""
@@ -218,7 +218,7 @@ class TestCorriger(unittest.TestCase):
         depart = ("depart", "Run\tMon Son\tnon")
         appels = []
         with self.corriger(), mock.patch.object(optimiser.lancements, "regler", lambda d: appels.append(d) or (True, "")), mock.patch.object(optimiser.optimiser_jeux, "adapter", lambda *a: appels.append(a[:2]) or (True, "")), mock.patch("navigateurs.rendre_la_carte", lambda nom: appels.append(nom) or (True, "")):
-            self.assertEqual(agir(demande, self.s), (True, "C'est fait. Je revérifie…", optimiser.RELIRE))
+            self.assertEqual(agir(demande, self.s), (True, "C'est fait. Vigie revérifie…", optimiser.RELIRE))
         self.assertEqual(self.demandees, [(["economie", "cache", "reception"], (depart,))])
         self.assertEqual(appels, ["arreter\tRun\tSteam", ("taille", ["Partie", "Autre"]), "Google Chrome"])
 
@@ -354,7 +354,7 @@ class TestOptimiser(unittest.TestCase):
         c = FausseCarte()
         c.stable, c.accepte = True, True
         r = conclure("Câble", c, (0, 0, 0), False, [], {"priorite": PAR_VIGIE, "energie": PAR_VIGIE}, controle.Bilan([], {}, []), 60, puissance=(AUTO, ""))
-        self.assertEqual(r.titre, "Ton PC est au maximum")
+        self.assertEqual(r.titre, "Ton PC est bien réglé")
         self.assertEqual([x.positions[0].lien for x in r.lignes.reglages], ["faire:priorite\t0", "faire:energie\t", "faire:souris\t0", "faire:wifi\t0", optimiser.PAGE_POSITION])
         self.assertTrue(all(x.positions[x.rang].allumee for x in r.lignes.reglages))
 

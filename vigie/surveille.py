@@ -5,49 +5,58 @@ import ctypes.wintypes
 import gc
 import os
 import queue
-import subprocess
 import sys
+import textwrap
 import threading
 import time
 import tkinter as tk
-from collections import Counter, deque
+from collections import deque
 from datetime import datetime
 from tkinter import messagebox, ttk
 
 import acces
 import apart
+import bruits
 import demarrage
 import diagnostic
 import garde
 import maj
+import mouvement
 import plateau
 import rythme
-from dessin import COULEURS, FOND, Attente, Bouton, Cadran, Champ, Defilant, Heures, Releves, Telechargement, icone, lettre, lier, melange, ms, police, preparer_polices, releves
+from dessin import COULEURS, Bouton, Champ, Choix, Defilant, EnTete, Heures, Infobulle, LeLien, Menu, Panneau, Progression, Releves, Telechargement, arrondir, avancement, choisir_theme, icone, lettre, lier, logo, melange, police, preparer_polices, rattraper, releves, restant, retarder, reteindre, theme_de_windows
 from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Surveillance, etat_memoire, nombre, ouvrir_dossier
+from mouvement import LENT, VITE, Pile, animer, fondre, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
+from orbite import Orbite, Semaine
+from ouverture import Ouverture
 from programmes import INCONNU
 
 DOSSIER = demarrage.JOURNAUX
 NOM = "Vigie"
 # Icônes de la police « Segoe MDL2 Assets », fournie avec Windows 10 et 11.
 WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6"
-CADENAS, CADENAS_OUVERT = "\ue72e", "\ue785"
+PREPARER_MS, PAUSE_MS = 700, 120  # sans toucher au PC avant de construire les écrans d'avance ; entre deux
+DEPLIE, REDUIT = 224, 64  # largeur du menu
+DEBLOQUER = "Tout débloquer"  # la ligne du menu, tant que Vigie n'a pas l'accès complet
+CADENAS, CADENAS_OUVERT, SOLEIL, LUNE = "\ue72e", "\ue785", "\ue706", "\ue708"
+RETOUR, SUITE = "\ue72b", "\ue76c"
 VALIDE, ATTENTION, ERREUR, INFORMATION, ATTENTE = "\ue930", "\ue7ba", "\uea39", "\ue946", "\ue916"
 # Une recherche de mise à jour ne lit que quelques centaines d'octets : souvent, pour l'annoncer presque aussitôt.
 PREMIERE_MAJ_S, REFAIRE_MAJ_S, PRETE_MAJ_S, EN_JEU_MAJ_S = 5, 120, 3600, 30
 RELANCE_S = 3  # délai entre deux essais
 DISQUES_S, REFAIRE_DISQUES_S = 180, 12 * 3600  # santé des disques : une fois le PC démarré, puis de temps en temps
 PRESENT_S, ABSENT_S = 60, 20  # une bulle importante attend que quelqu'un touche au PC ; délai entre deux coups d'œil
+TEST_S = 25  # ce que dure d'habitude un test de débit
 DETOURS = "detours.json"  # detours.FICHIER, sans charger ce module pour rien
 PATIENCE = 90  # coups d'œil : une demi-heure de plein écran, puis tant pis. Un PC qui ne sert qu'aux films ne la verrait jamais
 CALME_S, CALME_DERRIERE_S = 10, 3  # temps sans toucher au PC avant de la relancer : Vigie devant ; ouverte derrière autre chose
-COCHE, VIDE = "\u2611", "\u2610"
 
 VERDICTS = {
-    LOCAL: ("Problème entre ton PC et la box", "Ta box tarde à répondre. Ta ligne internet n'est pas en cause.", "panne"),
-    LIGNE: ("La box répond, mais internet non", "Le problème vient de la ligne ou de l'opérateur.", "panne"),
-    DNS: ("Les noms de sites ne répondent pas", "Internet marche, c'est le serveur DNS qui bloque.", "alerte"),
+    LOCAL: ("Souci entre ton PC et la box", "Ta box tarde à répondre. Ta ligne internet n'est pas en cause.", "panne"),
+    LIGNE: ("La box répond, pas internet", "Le problème vient de la ligne ou de l'opérateur.", "panne"),
+    DNS: ("Les sites ne s'ouvrent plus", "Internet marche, mais le service qui trouve leur adresse (DNS) ne répond plus.", "alerte"),
     SERVICE: ("Un service rame, pas ta connexion", "Le reste d'internet répond bien.", "alerte"),
 }
 PRECISIONS = {
@@ -90,12 +99,22 @@ def trafic(m):
     return f"↓ {nombre(m.recu)}   ↑ {nombre(m.envoye)}"
 
 
+def _son_eteint(dossier):
+    """L'interrupteur de l'écran Son, lu sans charger egaliseur.py."""
+    try:
+        return b'"actif": false' in (dossier / "son.json").read_bytes()
+    except OSError:
+        return False
+
+
 def _separe(dossier):
     """(volume pour soi, volume pour les autres, sortie choisie) si les partages Discord doivent avoir deux volumes, sinon None."""
     try:
         if b'"partage": [' not in (dossier / "son.json").read_bytes():
             return None  # jamais servi : rien à charger
     except OSError:
+        return None
+    if _son_eteint(dossier):
         return None
     from egaliseur import Choix
 
@@ -140,22 +159,23 @@ class Fenetre(tk.Tk):
     VALIDE, ATTENTION, ERREUR, INFORMATION = VALIDE, ATTENTION, ERREUR, INFORMATION
     icone, duree = staticmethod(icone), staticmethod(duree)
 
-    def __init__(self, dossier=DOSSIER):
+    def __init__(self, dossier=DOSSIER, transparente=False):
+        """`transparente` : elle se prépare sans se voir ; entrer() la montrera."""
         super().__init__()
+        self.opacite = 0.0 if transparente else 1.0
+        if transparente:
+            self.attributes("-alpha", 0.0)
         self.tk.createcommand("bgerror", lambda _: None)  # sinon Tk ouvre lui-même une boîte d'erreur, en anglais
         self.title(NOM)
-        self.iconbitmap(demarrage.ICONE)
+        self.iconphoto(True, *(logo(x) for x in (16, 20, 24, 32, 40, 48, 64)))  # iconbitmap() n'en garde qu'une, que Windows rétrécit
         preparer_polices(self)
-        self.c = c = COULEURS
-        self.configure(bg=c["fond"])
+        self.c = COULEURS
         echelle = self.winfo_fpixels("1i") / 96
         self.px = px = lambda n: round(n * echelle)
-        self.geometry(f"{px(1060)}x{px(800)}")
-        self.minsize(px(940), px(700))
+        self.geometry(f"{px(1160)}x{px(800)}")
+        self.minsize(px(1060), px(720))
         self.dossier = dossier
-        self.depart = time.time()
         self.points = deque(maxlen=600)  # None : trou dans les mesures (PC en veille)
-        self.bilan = Counter()
         self.reseau, self.voisins, self.test = {}, [], None
         self.constats = None
         self.en_panne = False
@@ -167,20 +187,18 @@ class Fenetre(tk.Tk):
         self.droits.garde = acces.garde()
         self.droits_vus = self._etat_des_droits()
         self.accord_demande = False  # celui de compter les images, une fois pour toutes
-        self._styles()
+        self.telechargement = None  # la barre, quand il y a une mise à jour
+        self.surveillance = Surveillance(dossier, self.droits)
+        choix = self.surveillance.journal.reglages()
+        self.theme, self.replie = choix.get("theme") or theme_de_windows(), "menu_replie" in choix
+        choisir_theme(self.theme)
         self._construire()
         self.choisir("direct")
         self.aller("connexion")
-        self.update_idletasks()
-        cadre = ctypes.windll.user32.GetParent(self.winfo_id())
-        # Barre de titre sombre, de la couleur du fond quand Windows 11 le permet.
-        for reglage, valeur in ((20, 1), (35, int(FOND[5:7] + FOND[3:5] + FOND[1:3], 16))):
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(cadre, reglage, ctypes.byref(ctypes.c_int(valeur)), 4)
-        self.surveillance = Surveillance(dossier, self.droits)
-        icones = {"ok": demarrage.ICONE, "panne": demarrage.ICONE.with_name("icone-panne.ico")}
+        self._centrer()
+        self._teinter_cadre(self.c["menu"])
+        icones = {"ok": demarrage.ICONE, "panne": demarrage.ICONE_PANNE}
         self.plateau = plateau.Plateau(self.surveillance.sorties, icones, NOM, self.surveillance.arreter)
-        if self.plateau.raccourci:
-            self.bouton_lag.configure(text=f"Ça bugue maintenant ({plateau.RACCOURCI})")
         self.surveillance.demarrer()
         self.partage, self.averti = None, []  # le son à deux volumes, chargé la première fois qu'il sert
         separe = _separe(dossier)
@@ -192,7 +210,6 @@ class Fenetre(tk.Tk):
         self.after(200, self._relever)
         self.after(1500, self._diagnostiquer)
         self.after(DISQUES_S * 1000, self._garder_disques)
-        self.telechargement = None  # la barre, quand il y a une mise à jour
         self.maj_prete, self.maj_ratees = None, 0  # version prête à installer ; échecs de suite
         self.maj_refusee = None  # version qui n'a pas pu s'installer : ne plus essayer sans un clic
         if demarrage.INSTALLE:  # depuis les sources, il n'y a rien à remplacer
@@ -205,82 +222,190 @@ class Fenetre(tk.Tk):
         c, px = self.c, self.px
         s = ttk.Style(self)
         s.theme_use("default")  # le thème natif de Windows refuse les couleurs
-        s.configure("Treeview", background=c["fond"], fieldbackground=c["fond"], foreground=c["texte"], borderwidth=0, rowheight=px(30), font=police(10))
+        s.configure("Treeview", background=c["carte"], fieldbackground=c["carte"], foreground=c["texte"], borderwidth=0, rowheight=px(30), font=police(10))
         s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         s.map("Treeview", background=[("selected", c["survol"])], foreground=[("selected", c["texte"])])
-        s.configure("Treeview.Heading", background=c["fond"], foreground=c["doux"], relief="flat", borderwidth=0, padding=(px(4), px(4)), font=police(9))
-        s.map("Treeview.Heading", background=[("active", c["fond"])])
-        s.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [("Vertical.Scrollbar.thumb", {"sticky": "nswe"})]})])
-        s.configure("Vertical.TScrollbar", troughcolor=c["fond"], background=c["trait"], borderwidth=0, relief="flat", width=px(8))
+        s.configure("Treeview.Heading", background=c["carte"], foreground=c["doux"], relief="flat", borderwidth=0, padding=(px(4), px(4)), font=police(9))
+        s.map("Treeview.Heading", background=[("active", c["carte"])])
         # Sans rien à faire défiler, la barre se désactive : elle se fond alors dans la page.
-        s.map("Vertical.TScrollbar", background=[("disabled", c["fond"]), ("active", c["doux"])])
 
-    def texte(self, parent, texte="", taille=10, gras=False, couleur="texte", fond="fond", **options):
-        return tk.Label(parent, text=texte, font=police(taille, gras), fg=self.c[couleur], bg=self.c[fond], anchor="w", justify="left", bd=0, padx=0, **options)
+    def texte(self, parent, texte="", taille=10, gras=False, couleur="texte", fond=None, **options):
+        """`fond` : celui de `parent`, sinon."""
+        return tk.Label(parent, text=texte, font=police(taille, gras), fg=self.c[couleur], bg=self.c[fond] if fond else parent["bg"], anchor="w", justify="left", bd=0, padx=0, **options)
 
-    def grand(self, parent, texte, taille, couleur="texte", fond="fond"):
-        return tk.Label(parent, text=texte, font=lettre(taille), fg=self.c[couleur], bg=self.c[fond], anchor="w", justify="left", bd=0, padx=0, pady=0)
+    def grand(self, parent, texte, taille, couleur="texte"):
+        return tk.Label(parent, text=texte, font=lettre(taille), fg=self.c[couleur], bg=parent["bg"], anchor="w", justify="left", bd=0, padx=0, pady=0)
 
     def bouton(self, parent, texte, action, principal=False, largeur=0):
         return Bouton(parent, self.px, texte, action, principal, largeur)
 
+    def _teinter_cadre(self, m):
+        """La barre de titre suit le thème, et prend cette couleur, celle du menu, quand Windows 11 le permet."""
+        cadre = ctypes.windll.user32.GetParent(self.winfo_id())
+        for reglage, valeur in ((20, int(self.theme == "sombre")), (35, int(m[5:7] + m[3:5] + m[1:3], 16))):
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(cadre, reglage, ctypes.byref(ctypes.c_int(valeur)), 4)
+
+    def _retenir(self, nom, valeur):
+        try:
+            self.surveillance.journal.regler(nom, valeur)
+        except OSError:  # disque plein ou fichier bloqué : le choix vaut au moins jusqu'à la fermeture
+            self.surveillance.journal.erreur()
+
+    def changer_theme(self, nom):
+        """Clair ou sombre. Rien n'est refait : ce qui est ouvert, déplié ou en cours le reste."""
+        if nom == self.theme:
+            return
+        self.theme = nom
+        self._retenir("theme", nom)
+        avant = self.c["menu"]
+
+        def changer():
+            for page in self._recouverts():
+                retarder(page)
+            reteindre(self, nom)
+            oublier_le_pli(self)
+            self.themes.choisir(nom)
+            self._nommer_l_autre_theme()
+            retenir(self, True)
+
+        fondre(self, changer, LENT, pendant=lambda part: self._teinter_cadre(melange(avant, self.c["menu"], part)), fin=self._rattraper)
+
+    def _recouverts(self):
+        return [x for pile in (self.pile, self.pile_onglets) for x in pile.pages if x is not pile.devant]
+
+    def _rattraper(self):
+        """Les écrans recouverts changent de couleur ensuite, un par un : le clic n'attend que celui qui se voit."""
+        page = next((x for x in self._recouverts() if getattr(x, "couleurs", None)), None)
+        retenir(self, bool(page))
+        if page:
+            try:
+                rattraper(page)
+            finally:  # une page ratée ne doit pas faire attendre les mesures pour toujours
+                self.after(10, self._rattraper) if permis(self) else self._rattraper()
+
+    def repeindre(self):
+        """Appelé par reteindre()."""
+        self._styles()
+
+    def _nommer_l_autre_theme(self):
+        symbole, nom = (SOLEIL, "Passer en clair") if self.theme == "sombre" else (LUNE, "Passer en sombre")
+        self.autre_theme.changer("theme", symbole, nom)
+
     def _construire(self):
         c, px = self.c, self.px
-        menu = tk.Frame(self, bg=FOND, width=px(186))
-        menu.pack(side="left", fill="y")
-        menu.pack_propagate(False)
-        tk.Label(menu, text=NOM, font=lettre(18), fg=c["texte"], bg=FOND, bd=0, anchor="w").pack(fill="x", padx=px(22), pady=(px(22), px(20)))
+        self.configure(bg=c["menu"])
+        self._styles()
+        self.corps = tk.Frame(self, bg=c["fond"])
+        self._construire_menu()
+        self.coins = arrondir(self, self.corps, px(18), c["fond"], c["menu"])
         connexion = tk.Frame(self, bg=c["fond"])
         # Un écran par fonction. Une fonction : pour ne la charger qu'à sa première ouverture.
         self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes, "acces": self._creer_acces}
-        self.menu = {}
-        for cle, symbole, nom in (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"), ("optimiser", OPTIMISER, "Optimiser"), ("config", CONFIG, "Config"), ("son", SON, "Son"), ("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("pilotes", PILOTES, "Pilotes")):
-            self.menu[cle] = self._entree(menu, symbole, nom, lambda cle=cle: self.aller(cle))
-            self.menu[cle][0].pack(fill="x")
-        self.acces = self._entree(menu, CADENAS, "Accès limité", lambda: self.aller("acces"))
-        self.version = self.texte(menu, f"Version {maj.VERSION}", 9, couleur="doux")
-        self.version.pack(side="bottom", fill="x", padx=px(22), pady=(0, px(14)))
-        self.acces[0].pack(side="bottom", fill="x", pady=(0, px(2)))
-
-        barre = tk.Frame(connexion, bg=c["fond"])
-        barre.pack(fill="x", padx=px(28), pady=(px(20), 0))
-        self.bouton_lag = self.bouton(barre, "Ça bugue maintenant", self._signaler_lag, principal=True, largeur=px(232))
-        self.bouton_lag.pack(side="right")
-        self.onglets = {}
-        for cle, nom in (("direct", "En direct"), ("incidents", "Incidents"), ("diagnostic", "Diagnostic")):
-            b = tk.Button(
-                barre, text=nom, command=lambda cle=cle: self.choisir(cle), font=police(12, True), bg=c["fond"], activebackground=c["fond"],
-                activeforeground=c["texte"], relief="flat", bd=0, padx=0, pady=px(4), cursor="hand2",
-                highlightthickness=px(1), highlightbackground=c["fond"], highlightcolor=c["ok"],
-            )
-            b.pack(side="left", padx=(0, px(24)))
-            self.onglets[cle] = (b, tk.Frame(connexion, bg=c["fond"]))
-        # Hors du cadran, le verdict reste visible en une ligne.
-        self.verdict = self.texte(barre, "", 10)
-        self.verdict.pack(side="right", padx=px(20))
-        self._construire_direct(self.onglets["direct"][1])
-        self._construire_incidents(self.onglets["incidents"][1])
-        self._construire_diagnostic(self.onglets["diagnostic"][1])
-        self.fiches, self.derniers = {}, deque(maxlen=3)
+        self._construire_tete(connexion)
+        self.zone_onglets = tk.Frame(connexion, bg=c["fond"])
+        self.zone_onglets.pack(fill="both", expand=True)
+        self.pile, self.pile_onglets = Pile(self.corps), Pile(self.zone_onglets, px(28), px(18))
+        self.deja_vus = set()  # écrans qui ont quelque chose à montrer dès leur arrivée
+        self.preparation = None
+        sauter_les_dessous(self, (self.pile, self.pile_onglets))
+        self.corps.bind("<Configure>", lambda _: (self.pile.ecarter(), self._preparer(PREPARER_MS)))
+        self.zone_onglets.bind("<Configure>", lambda _: self.pile_onglets.ecarter())
+        self.onglets = {cle: tk.Frame(self.zone_onglets, bg=c["fond"]) for cle in ("direct", "incidents", "diagnostic")}
+        self._construire_direct(self.onglets["direct"])
+        self._construire_incidents(self.onglets["incidents"])
+        self._construire_diagnostic(self.onglets["diagnostic"])
+        self.fiches = {}  # ligne de la liste : son explication
         historique = diagnostic.charger(self.dossier, habitudes=False)  # une seconde plus tard, avec le diagnostic
         passe = [(x["début"], self._ajouter_fiche, x) for x in historique.incidents] + [(x["heure"], self._ajouter_lag, x) for x in historique.lags]
         for _, ajouter, fiche in sorted(passe, key=lambda x: x[0])[-100:]:
             ajouter(fiche)
+        self.semaine.surveiller({x["minute"] for x in historique.minutes})
+        self.debits = diagnostic.dernier_test(self.dossier)  # (date, reçus, envoyés) du dernier test
         self._montrer_essai(historique.essai)
 
-    def _entree(self, menu, symbole, nom, action):
-        """Entrée du menu de gauche : (bloc, icône, titre)."""
-        px = self.px
-        bloc = tk.Frame(menu, bg=FOND, cursor="hand2", takefocus=True, highlightthickness=px(1), highlightbackground=FOND, highlightcolor=self.c["ok"])
-        dessin = tk.Label(bloc, text=symbole, font=icone(12), bg=FOND, bd=0)
-        dessin.pack(side="left", padx=(px(21), px(13)), pady=px(11))
-        titre = tk.Label(bloc, text=nom, font=police(11), bg=FOND, bd=0)
-        titre.pack(side="left")
-        for x in (bloc, dessin, titre):
-            x.bind("<Button-1>", lambda _: action())
-        for touche in ("<Return>", "<space>"):
-            bloc.bind(touche, lambda _: action())
-        return bloc, dessin, titre
+    def _construire_menu(self):
+        c, px = self.c, self.px
+        self.barre = menu = tk.Frame(self, bg=c["menu"])
+        self.entete = EnTete(menu, px, NOM, self._plier, ("Réduire le menu    Ctrl+B", "Déplier le menu    Ctrl+B"))
+        self.entete.prevoir = self._prevoir_le_pli
+        self.entete.pack(fill="x", padx=px(12), pady=(px(8), px(6)))
+        groupes = (
+            ("Surveiller", (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"))),
+            ("Améliorer", (("optimiser", OPTIMISER, "Optimisation"), ("config", CONFIG, "Composants"), ("son", SON, "Son"))),
+            ("Entretenir", (("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("pilotes", PILOTES, "Pilotes"))),
+        )
+        self.menu = Menu(menu, px, groupes, self.aller)
+        self.menu.pack(fill="x", padx=px(12))
+        self.menu.eteindre("son", _son_eteint(self.dossier))
+        bas = tk.Frame(menu, bg=c["menu"], height=px(20))
+        bas.pack(side="bottom", fill="x", padx=px(20), pady=(0, px(10)))
+        bas.pack_propagate(False)
+        self.version = self.texte(bas, "", 9, couleur="doux")
+        self.version.pack(side="left")
+        self.cadenas = LeLien(bas, px, CADENAS_OUVERT, lambda: self.aller("acces"), "doux")
+        self.cadenas.configure(font=icone(11))
+        bulle = Infobulle(self)
+        self.cadenas.bind("<Enter>", lambda _: bulle.montrer("Accès complet : le gérer ou le retirer", self.winfo_rootx() + self._bord + px(10), self.cadenas.winfo_rooty() + self.cadenas.winfo_height() // 2, 400), add=True)
+        for evenement in ("<Leave>", "<Unmap>", "<Button-1>"):
+            self.cadenas.bind(evenement, lambda _: bulle.cacher(), add=True)
+        self.pied = tk.Frame(menu, bg=c["menu"], height=px(46))  # la même place, menu réduit ou non : rien ne saute
+        self.pied.pack(side="bottom", fill="x", padx=px(12))
+        self.themes = Choix(self.pied, px, (("clair", SOLEIL, "Clair"), ("sombre", LUNE, "Sombre")), self.changer_theme, px(200), 34)
+        self.themes.choisir(self.theme)
+        self.autre_theme = Menu(self.pied, px, (("", (("theme", LUNE, ""),)),), lambda _: self.changer_theme("clair" if self.theme == "sombre" else "sombre"))
+        self._nommer_l_autre_theme()
+        self.acces = Menu(menu, px, (("", (("acces", CADENAS, DEBLOQUER),)),), self.aller)
+        self.bind("<Control-b>", self._plier_au_clavier)
+        self._ranger_menu()
+
+    @property
+    def _bord(self):
+        """Largeur du menu, une fois rangé."""
+        return self.px(REDUIT if self.replie else DEPLIE)
+
+    def _plier_au_clavier(self, e):
+        if not e.state & 0x20000 and not isinstance(self.focus_get(), tk.Entry):  # Alt, c'est le raccourci des bugs ; dans un texte, il recule
+            self._plier()
+
+    def _plier(self):
+        de, self.replie = self._bord, not self.replie
+        self._retenir("menu_replie", "oui" if self.replie else "")
+        plier(self, self.pile.devant, de, self._bord, self._ranger_menu)
+
+    def _prevoir_le_pli(self):
+        def retourner():
+            self.replie = not self.replie
+            self._ranger_menu()
+
+        prevoir_le_pli(self, self.pile.devant, self.px(DEPLIE if self.replie else REDUIT), retourner, retourner)
+
+    def _ranger_menu(self):
+        """La mise en page d'arrivée : la page à côté du menu déplié, ou réduit à ses icônes."""
+        px, bord = self.px, self._bord
+        self.corps.place(x=bord, y=px(2), relwidth=1, width=-bord - px(10), relheight=1, height=-px(12))
+        self.barre.place(x=0, y=0, width=bord, relheight=1)
+        self.barre.lift()
+        for x in (self.entete, self.menu, self.acces, self.autre_theme):
+            x.plier(self.replie)
+        self.version.configure(text="" if self.replie else f"Version {maj.VERSION}")
+        self._ranger_acces()
+        garde, retire = (self.autre_theme, self.themes) if self.replie else (self.themes, self.autre_theme)
+        retire.place_forget()
+        garde.place(x=0, y=px(5), **({"relwidth": 1} if self.replie else {}))
+        if self.telechargement:
+            if self.replie:
+                self.telechargement.pack_forget()
+            else:
+                self.telechargement.pack(side="bottom", fill="x", padx=px(20), pady=(px(4), px(8)), before=self.pied)
+
+    def _ranger_acces(self):
+        """Une fois donné, l'accès complet ne prend plus une ligne du menu : un cadenas discret suffit pour le retirer un jour."""
+        if self.acces_complet and (self.droits.garde or not acces.ici()):  # lancée depuis ses sources, elle ne peut pas le garder
+            self.acces.pack_forget()
+            self.cadenas.pack(side="top" if self.replie else "right")
+        else:
+            self.cadenas.pack_forget()
+            self.acces.pack(side="bottom", fill="x", padx=self.px(12), pady=(0, self.px(4)), after=self.pied)
 
     def defilant(self, parent):
         return Defilant(parent, self.px, self.c)
@@ -295,20 +420,19 @@ class Fenetre(tk.Tk):
         from page_liste import PageListe
         from pilotes import verifier
 
-        attente = "Je demande à Windows Update et à NVIDIA. Ça peut prendre une demi-minute."
-        return PageListe(self, self, verifier, attente, 24 * 3600)
+        return PageListe(self, self, "Pilotes", verifier, 24 * 3600, duree=12)
 
     def _creer_logiciels(self):
         from logiciels import mettre_a_jour, verifier
         from page_liste import PageListe
 
-        return PageListe(self, self, verifier, "Je demande à winget, l'outil d'installation de Windows.", 24 * 3600, mettre_a_jour, "Téléchargement et installation. Ça peut prendre quelques minutes.")
+        return PageListe(self, self, "Logiciels", verifier, 24 * 3600, mettre_a_jour, "Téléchargement et installation. Ça peut prendre quelques minutes.", duree=3)
 
     def _creer_demarrage(self):
         from lancements import regler, verifier
         from page_liste import PageListe
 
-        return PageListe(self, self, verifier, "Je regarde ce qui se lance avec Windows.", 300, regler)
+        return PageListe(self, self, "Démarrage", verifier, 300, regler, duree=2)
 
     def _creer_disques(self):
         from page_disques import PageDisques
@@ -347,50 +471,94 @@ class Fenetre(tk.Tk):
 
         manque = ("Écran bleu", "Vigie ne peut pas lire quel pilote a causé l'écran bleu. Windows réserve ces fichiers à l'administrateur.")
         attente = "C'est en cours, et ça peut prendre 20 minutes. Tu peux continuer à utiliser ton PC : ne l'éteins pas, c'est tout."
-        return PageListe(self, self, lambda: verifier(self.droits.lire_pannes()), "Je relis les journaux de Windows.", 300, reparer, attente, manque, boutons=False)
+        return PageListe(self, self, "Plantages", lambda: verifier(self.droits.lire_pannes()), 300, reparer, attente, manque, duree=7)
+
+    def _construire_tete(self, connexion):
+        """Où on est et ce qui s'y passe ; à droite, ce qui sert partout. Un détail ouvert a sa flèche de retour."""
+        c, px = self.c, self.px
+        tete = tk.Frame(connexion, bg=c["fond"], height=px(74))
+        tete.pack(fill="x", padx=px(28), pady=(px(18), px(12)))
+        tete.pack_propagate(False)
+        self.retour = self.bouton(tete, RETOUR, lambda: self.choisir("direct"), largeur=px(38))
+        self.retour.configure(font=icone(11), text=RETOUR)
+        self.bouton_lag = self.bouton(tete, "Expliquer un lag", self._signaler_lag, principal=True)
+        self.bouton_lag.pack(side="right", anchor="n", pady=(px(6), 0))
+        self.bouton_test = self.bouton(tete, "Tester ma connexion", self._lancer_test)
+        self.bouton_test.pack(side="right", anchor="n", padx=(0, px(8)), pady=(px(6), 0))
+        self.noms = tk.Frame(tete, bg=c["fond"])
+        self.noms.pack(side="left", fill="both", expand=True)
+        self.nom_onglet = self.grand(self.noms, "Connexion", 24)
+        self.nom_onglet.pack(fill="x")
+        self.verdict = self.texte(self.noms, "", 10, couleur="doux")
+        self.verdict.pack(fill="x", pady=(px(4), 0))
+        bulle = Infobulle(self)
+        for x, texte in ((self.retour, "Retour    Échap"), (self.bouton_test, "Dure 25 secondes, et ralentit ta connexion pendant ce temps"), (self.bouton_lag, "Ça vient de ramer ? Vigie te dit pourquoi")):
+            x.bind("<Enter>", lambda _, x=x, texte=texte: bulle.montrer(texte, x.winfo_rootx(), x.winfo_rooty() + x.winfo_height() + px(20), 400), add=True)
+            for evenement in ("<Leave>", "<Unmap>", "<Button-1>"):
+                x.bind(evenement, lambda _: bulle.cacher(), add=True)
+        self.bind("<Escape>", lambda _: self._reculer())
 
     def _construire_direct(self, page):
+        """Le cercle et ses étapes ; en dessous, la semaine et ce qu'il y a à faire."""
         c, px = self.c, self.px
-        bas = tk.Frame(page, bg=c["fond"], height=px(104))
-        bas.pack(side="bottom", fill="x")
+        bas = tk.Frame(page, bg=c["fond"], height=px(126))
+        bas.pack(side="bottom", fill="x", pady=(px(16), 0))
         bas.pack_propagate(False)
-        tk.Frame(bas, bg=c["trait"], height=1).pack(fill="x")
-        self.recents = []  # les 3 derniers incidents, à cliquer pour l'explication
-        rangee = tk.Frame(bas, bg=c["fond"])
-        rangee.pack(fill="both", expand=True, pady=(px(12), 0))
-        for i in range(3):
-            case = tk.Frame(rangee, bg=c["fond"])
-            case.grid(row=0, column=i, sticky="nsew", padx=(0, px(20)))
-            rangee.columnconfigure(i, weight=1, uniform="recent")
-            lignes = [self.texte(case, "", 10, couleur=teinte) for teinte in ("alerte", "texte", "doux")]
-            for x in lignes:
-                x.pack(fill="x")
-            self.recents.append((case, lignes))
-        self.recents[0][1][1].configure(text="Aucun incident ces 7 derniers jours")
 
-        cote = tk.Frame(page, bg=c["fond"], width=px(232))
-        cote.pack(side="right", fill="y", pady=(px(26), 0))
-        cote.pack_propagate(False)
-        self.releves = Releves(cote, px, ("pc", "box", "oper", "pertes"))
-        self.releves.pack(fill="x")
-        self.services = self.texte(cote, "", 9, couleur="doux")
-        self.services.pack(side="bottom", fill="x", pady=(0, px(12)))
-        self.cadran = Cadran(page, px)
-        self.cadran.pack(side="left", fill="both", expand=True, padx=(0, px(24)), pady=(px(4), px(10)))
+        carte = Panneau(bas, px)
+        carte.pack(side="right", fill="y", padx=(px(12), 0))
+        carte.configure(width=px(264))
+        carte.pack_propagate(False)
+        self.combien = self._titre_de_carte(carte, "Conseils")
+        corps = tk.Frame(carte, bg=carte["bg"])
+        corps.pack(fill="both", expand=True, padx=px(16), pady=(px(8), px(12)))
+        self.signe = tk.Label(corps, text=INFORMATION, font=icone(14), fg=c["doux"], bg=carte["bg"], bd=0, padx=0, pady=0)
+        self.signe.pack(side="left", anchor="n", padx=(0, px(10)), pady=(px(1), 0))
+        self.conseil, self.pourquoi = (self.texte(corps, texte, taille, couleur=couleur, wraplength=px(202), pady=0) for texte, taille, couleur in (("Vigie regarde ces 7 derniers jours…", 10, "texte"), ("", 9, "doux")))
+        self.conseil.pack(fill="x")
+        self.pourquoi.pack(fill="x", pady=(px(3), 0))
+        self._cliquable(carte, lambda: self.choisir("diagnostic"))
+        carte.reagir()
+
+        carte = Panneau(bas, px)
+        carte.pack(side="left", fill="both", expand=True)
+        self.nombre_incidents = self._titre_de_carte(carte, "7 derniers jours")
+        self._cliquable(carte, lambda: self.choisir("incidents"))
+        self.semaine = Semaine(carte, px, self._ouvrir_incident)
+        self.semaine.pack(fill="x", padx=px(16), pady=(px(12), 0))
+
+        self.orbite = Orbite(page, px)
+        self.cadran = self.orbite.cadran
+        self.cadran.cran = bruits.cran
+        self.orbite.pack(fill="both", expand=True)
+
+    def _titre_de_carte(self, carte, nom):
+        """Le nom à gauche ; à droite, ce qu'il faut en savoir, qu'on renvoie, et la flèche qui dit que ça s'ouvre."""
+        px, haut = self.px, tk.Frame(carte, bg=carte["bg"])
+        haut.pack(fill="x", padx=px(16), pady=(px(12), 0))
+        titre = self.texte(haut, nom, 11, True)
+        titre.pack(side="left")
+        carte.configure(takefocus=True)
+        for evenement, couleur in (("<FocusIn>", "accent"), ("<FocusOut>", "texte")):
+            carte.bind(evenement, lambda _, couleur=couleur: titre.configure(fg=self.c[couleur]))
+        tk.Label(haut, text=SUITE, font=icone(8), fg=self.c["doux"], bg=carte["bg"], bd=0, padx=0).pack(side="right", padx=(px(6), 0))
+        x = self.texte(haut, "", 9, couleur="doux")
+        x.pack(side="right")
+        return x
+
+    def _cliquable(self, x, action):
+        x.configure(cursor="hand2")
+        for evenement in ("<Button-1>", "<Return>", "<space>"):
+            x.bind(evenement, lambda _: action(), add=True)
+        for y in x.winfo_children():
+            self._cliquable(y, action)
 
     def _construire_incidents(self, page):
         c, px = self.c, self.px
-        pied = tk.Frame(page, bg=c["fond"])
-        pied.pack(side="bottom", fill="x", pady=(px(14), 0))
-        self.resume = self.texte(pied, "", 9, couleur="doux")
-        self.resume.pack(side="left")
-        self.bouton(pied, "Ouvrir les journaux", lambda: ouvrir_dossier(self.dossier)).pack(side="right")
-        self.auto = self.bouton(pied, "", self._basculer_auto)
-        self.auto.pack(side="right", padx=px(8))
-        self._montrer_auto()
-
-        self.rythme = tk.Frame(page, bg=c["fond"])
-        self.rythme.pack(fill="x", pady=(px(18), 0))
+        carte = Panneau(page, px)
+        carte.pack(fill="x")
+        self.rythme = tk.Frame(carte, bg=c["carte"])
+        self.rythme.pack(fill="x", padx=px(20), pady=px(14))
         self.heures = Heures(self.rythme, px, rythme.DEBUT_JOUR)
         self.heures.pack(side="right", padx=(px(28), 0))
         self.rythme_titre = self.grand(self.rythme, "", 14)
@@ -402,57 +570,112 @@ class Fenetre(tk.Tk):
             x.bind("<Configure>", lambda e: e.widget.configure(wraplength=e.width))
 
         colonnes = (("debut", "Début", 130), ("duree", "Durée", 100), ("resume", "Ce qui s'est passé", 250), ("programme", "Programme en cause", 290))
-        self.liste = ttk.Treeview(page, columns=[x[0] for x in colonnes], show="headings", height=8)
+        carte = Panneau(page, px)
+        carte.pack(side="bottom", fill="x", pady=(px(12), 0))
+        self.explication = self.texte(carte, "Choisis un incident pour savoir ce qui s'est passé.", 10, wraplength=px(740), height=2)
+        self.explication.configure(anchor="w")
+        self.explication.pack(fill="x", padx=px(20), pady=px(12))
+        self.explication.bind("<Configure>", lambda e: self.explication.configure(wraplength=e.width))
+        carte = Panneau(page, px)
+        carte.pack(fill="both", expand=True, pady=(px(12), 0))
+        self.liste = ttk.Treeview(carte, columns=[x[0] for x in colonnes], show="headings", height=8)
         for cle, nom, largeur in colonnes:
             self.liste.heading(cle, text=nom, anchor="w")
             self.liste.column(cle, width=px(largeur), anchor="w")
-        self.explication = self.texte(page, "", 10, fond="carte", wraplength=px(740), height=2)
-        self.explication.configure(anchor="nw", padx=px(14), pady=px(7))
-        self.explication.pack(side="bottom", fill="x", pady=(px(6), 0))
-        self.explication.bind("<Configure>", lambda e: self.explication.configure(wraplength=e.width - px(32)))
-        self.liste.pack(fill="both", expand=True, pady=(px(16), 0))
+        self.liste.pack(fill="both", expand=True, padx=px(16), pady=px(12))
         self.liste.bind("<<TreeviewSelect>>", self._expliquer_choix)
-        self.aucun = self.texte(self.liste, "Aucun incident ces 7 derniers jours.", 10, couleur="doux")
+        self.aucun = self.texte(self.liste, "Aucun incident ces 7 derniers jours.", 10, couleur="doux", fond="carte")
         self.aucun.place(relx=0.5, rely=0.6, anchor="center")
 
     def _construire_diagnostic(self, page):
         c, px = self.c, self.px
+        page.deborde = px(28)  # jusqu'au bord de l'écran : c'est là que se pose la barre de défilement
         barre = tk.Frame(page, bg=c["fond"])
-        barre.pack(fill="x", pady=px(14))
-        self.bouton_test = self.bouton(barre, "Tester ma connexion", self._lancer_test, principal=True)
-        self.bouton_test.pack(side="left")
-        self.bouton(barre, "Copier un bilan", self._copier_bilan).pack(side="left", padx=px(8))
+        barre.pack(fill="x", pady=(0, px(12)))
+        self.bouton(barre, "Copier un bilan", self._copier_bilan).pack(side="left")
         self.bouton_essai = self.bouton(barre, "", self._basculer_essai)
-        self.bouton_essai.pack(side="left", padx=(0, px(8)))
-        self.etape = self.texte(barre, "Le test dure 25 s et ralentit la connexion.", 9, couleur="doux")
+        self.bouton_essai.pack(side="left", padx=px(8))
+        self.bouton(barre, "Dossier des mesures", lambda: ouvrir_dossier(self.dossier)).pack(side="left", padx=(0, px(8)))
+        self.etape = self.texte(barre, "Le bilan se colle dans un message à ton opérateur.", 9, couleur="doux")
         self.etape.pack(side="left", padx=px(6))
 
         self.cartes = self.defilant(page)
-        self.cartes.pack(fill="both", expand=True)
-        self.silhouette = None  # pendant un test, à la place du résultat qui arrive
+        self.cartes.pack(fill="both", expand=True, padx=(0, px(28)))
+        self.progres = None  # pendant un test, à la place du résultat qui arrive
+        self.test_rate = False
+        self.en_analyse = set()  # les écrans dont l'analyse tourne, et dont un son dira qu'elle est finie
+        self.deja_lus = set()  # ceux qui ont déjà fini leur première analyse : relus au retour, ils se taisent
         self.bind("<MouseWheel>", self._molette)
 
     # ------------------------------------------------------------ actions
 
     def aller(self, cle):
         """Affiche un des écrans du menu de gauche."""
-        self.ecran = cle
+        avant, self.ecran = getattr(self, "ecran", None), cle
+        self.colorer_menu()
+        if cle == avant == "connexion" and self.onglet != "direct":  # déjà là, mais dans un détail : en sortir
+            self.choisir("direct")
+        elif cle == avant or not avant:
+            self._afficher_ecran(cle)
+            self._rafraichir(cle)
+        else:
+            self.menu.update_idletasks()  # le menu répond tout de suite
+            fondre(self.corps, lambda: self._afficher_ecran(cle), LENT, monte=self.px(12), bord=self.px(18), fin=lambda: self._rafraichir(cle))
+
+    def _construire_ecran(self, cle):
         if callable(self.ecrans[cle]) and not isinstance(self.ecrans[cle], tk.Widget):
             self.ecrans[cle] = self.ecrans[cle]()
-        for nom, page in self.ecrans.items():
-            if isinstance(page, tk.Widget) and nom != cle:
-                page.pack_forget()
-        self.ecrans[cle].pack(side="left", fill="both", expand=True)
-        self.colorer_menu()
-        if cle == "connexion":
-            self._liberer()
-            self._montrer_mesure()
-        else:
-            self._liberer()
-            self.ecrans[cle].montrer()
+        return self.ecrans[cle]
+
+    def _afficher_ecran(self, cle):
+        page, partante = self._construire_ecran(cle), self.pile.devant
+        if partante and partante is not page and hasattr(partante, "partir"):
+            partante.partir()
+        rattraper(page)
+        self.pile.montrer(page)
+        for x in self.coins:
+            tk.Misc.lift(x)  # l'écran vient de les recouvrir
+        self.barre.lift()
+        if cle not in self.deja_vus:
+            self._remplir(cle)
+
+    def _remplir(self, cle):
+        self.deja_vus.add(cle)
+        self.a_jour = cle
+        self._montrer_mesure() if cle == "connexion" else self.ecrans[cle].montrer()
+
+    def _rafraichir(self, cle):
+        """Ce que l'écran doit relire, une fois arrivé : il montrait ce qu'il savait déjà."""
+        if cle == self.ecran and self.a_jour != cle:
+            self._remplir(cle)
+        self.a_jour = None
+
+    def _preparer(self, dans_ms):
+        """Construit les écrans d'avance, un par un, quand personne ne touche à rien : le premier clic n'attend plus."""
+        if self.preparation:
+            self.after_cancel(self.preparation)
+        self.preparation = self.after(dans_ms, self._preparer_un_ecran)
+
+    def _preparer_un_ecran(self):
+        self.preparation = None
+        if self.state() not in ("normal", "zoomed"):
+            return
+        if occupe(self) or _sans_toucher_s() < PREPARER_MS / 1000:
+            self._preparer(PREPARER_MS)
+            return
+        reste = next((cle for cle, x in self.ecrans.items() if not isinstance(x, tk.Widget)), None)
+        if reste:
+            self.pile.glisser_dessous(self._construire_ecran(reste))
+            tk.Misc.lift(self.pile.devant)
+            for x in (*self.coins, self.barre):
+                tk.Misc.lift(x)
+        if reste or self.pile.ajuster() or self.pile_onglets.ajuster():
+            self._preparer(PAUSE_MS)
 
     def _liberer(self):
-        """Rend la mémoire des cadrans qui ne se voient plus ; la prochaine mesure les redessine."""
+        """Fenêtre cachée : rend la mémoire de ce qui ne se voit plus. Chaque écran se redessine quand il revient."""
+        self.deja_vus.clear()
+        oublier_le_pli(self)
         self.cadran.liberer()
         for page in self.ecrans.values():
             if hasattr(page, "liberer"):
@@ -507,7 +730,7 @@ class Fenetre(tk.Tk):
         self.ecrans["performances"].droits_changes(raison or self.droits.visible)
 
     def _retenir_accord(self):
-        """Windows a dit oui : a-t-il aussi gardé l'accord de compter les images ? Optimiser permet de le retirer."""
+        """Windows a dit oui : a-t-il aussi gardé l'accord de compter les images ? Optimisation permet de le retirer."""
         if self.droits.accord == ABSENT:
             self._montrer_bulle("Compter les images : seulement pour aujourd'hui", "Vigie les compte jusqu'à ce que tu la fermes, mais Windows n'a pas gardé ton accord pour la suite.")
             return
@@ -609,8 +832,8 @@ class Fenetre(tk.Tk):
         if self.maj_prete and version != self.maj_prete:  # encore plus récente : la précédente n'est plus complète
             self._retirer_maj()
         if not self.telechargement:
-            self.telechargement = Telechargement(self.version.master, self.px, "Relancer", self._relancer)
-            self.telechargement.pack(side="bottom", fill="x", padx=self.px(22), pady=(self.px(4), self.px(10)), after=self.version)
+            self.telechargement = Telechargement(self.barre, self.px, "Relancer", self._relancer)
+            self._ranger_menu()
         self.telechargement.suivre(f"Vigie {version}", fait / total if total else 1)
 
     def _retirer_maj(self):
@@ -639,13 +862,19 @@ class Fenetre(tk.Tk):
             self.after(EN_JEU_MAJ_S * 1000, lambda: self._installer_maj(version, notes))
         elif self.acces_perdu or version == self.maj_refusee:
             self.telechargement.suivre(f"Vigie {version} est prête", 1)
-            self.telechargement.proposer()
+            self._proposer_relance()
             perte = "Windows te redemandera ton accord pour l'accès complet.\n\n" if self.acces_perdu else ""
             self._montrer_bulle(f"Vigie {version} est prête", f"{self._nouveautes(notes)}\n\n{perte}Clique ici, puis sur « Relancer » en bas à gauche.", self.ouvrir, 30)
         elif self._occupee() or not self.telechargement.pleine:
             self.after(RELANCE_S * 1000, lambda: self._installer_maj(version, notes))
         else:
             self._relancer()
+
+    def _proposer_relance(self):
+        """Le bouton est dans le menu : le déplier s'il est réduit."""
+        self.telechargement.proposer()
+        if self.replie:
+            self._plier()
 
     def _occupee(self):
         """Une relance couperait quelque chose : un test, une action, un incident en cours, ou toi en train de t'en servir."""
@@ -699,7 +928,7 @@ class Fenetre(tk.Tk):
         if erreur:
             self.maj_refusee = self.maj_prete
             if self.telechargement:
-                self.telechargement.proposer()
+                self._proposer_relance()
                 if self.telechargement.bouton:
                     self.telechargement.bouton.activer(True, "Relancer")
             self._montrer_bulle("La mise à jour n'est pas installée", erreur)
@@ -709,74 +938,136 @@ class Fenetre(tk.Tk):
         if r:
             reussie, version, notes = r
             if reussie:
+                demarrage.rafraichir_icones()
                 self._montrer_bulle(f"Vigie {version} est installée", self._nouveautes(notes))
             else:
                 self.maj_refusee = version
                 self._montrer_bulle("La mise à jour n'est pas installée", "Un fichier était occupé. La version d'avant marche toujours, tu peux réessayer.")
 
     def colorer_menu(self):
-        """L'écran ouvert est en clair, les autres en gris."""
+        """L'écran ouvert est mis en avant, les autres sont en gris."""
         if not hasattr(self, "ecran"):
             return
-        c, malades = self.c, {"connexion": self.en_panne, "disques": bool(self.alertes)}
-        for nom, (_, dessin, titre) in self.menu.items():
-            actif = nom == self.ecran
-            titre.configure(fg=c["texte" if actif else "doux"], font=police(11, actif))
-            # Un problème de connexion ou de disque se voit aussi depuis les autres écrans.
-            dessin.configure(fg=c["alerte" if malades.get(nom) else "texte" if actif else "doux"])
-        bloc, dessin, titre = self.acces
-        d, couleur = self.droits, c["texte" if self.ecran == "acces" else "doux"]
-        texte = "Accès complet,\ngardé au redémarrage" if d.garde else "Accès complet" if self.acces_complet else "En attente…" if d.visible == EN_ATTENTE else "Accès limité"
-        titre.configure(text=texte, fg=couleur, justify="left", font=police(10 if d.garde else 11))
-        dessin.configure(text=CADENAS_OUVERT if self.acces_complet else CADENAS, fg=couleur)
+        self.menu.choisir(self.ecran)
+        self.acces.choisir(self.ecran)
+        # Un problème de connexion ou de disque se voit aussi depuis les autres écrans.
+        for nom, malade in (("connexion", self.en_panne), ("disques", bool(self.alertes))):
+            self.menu.changer(nom, couleur="alerte" if malade else None)
+        d = self.droits
+        texte = "Garder l'accès" if self.acces_complet else "En attente…" if d.visible == EN_ATTENTE else DEBLOQUER
+        self.acces.changer("acces", CADENAS_OUVERT if self.acces_complet else CADENAS, texte)
+        self._ranger_acces()
 
     def choisir(self, cle):
+        avant = getattr(self, "onglet", cle)
+        if cle == avant:
+            self._afficher_onglet(cle)
+            return
+        ordre = list(self.onglets)
+        fondre(self.zone_onglets, lambda: self._afficher_onglet(cle), glisse=self.px(20 if ordre.index(cle) > ordre.index(avant) else -20), bord=self.px(18))
+
+    def _afficher_onglet(self, cle):
         self.onglet = cle
-        for nom, (bouton, page) in self.onglets.items():
-            bouton.configure(fg=self.c["texte" if nom == cle else "doux"])
-            if nom == cle:
-                page.pack(fill="both", expand=True, padx=self.px(28), pady=(0, self.px(18)))
-            else:
-                page.pack_forget()
-        if cle != "direct":
-            self.cadran.liberer()
+        self.nom_onglet.configure(text={"direct": "Connexion", "incidents": "7 derniers jours", "diagnostic": "Conseils"}[cle])
+        if cle == "direct":
+            self.retour.pack_forget()
+        else:
+            self.retour.pack(side="left", anchor="n", padx=(0, self.px(14)), pady=(self.px(6), 0), before=self.noms)
+        self._sous_titrer()
+        rattraper(self.onglets[cle])
+        self.pile_onglets.montrer(self.onglets[cle])
         self._montrer_mesure()
+
+    def _reculer(self):
+        """Échap : lâche ce qui est gardé sur le cercle, ou revient d'un détail."""
+        if self.ecran == "connexion":
+            if self.onglet != "direct":
+                self.choisir("direct")
+            else:
+                self.orbite.lacher()
+
+    def _sous_titrer(self):
+        """Sous le nom : ce qui relie ce PC et son dernier débit ; dans un détail, ce qu'on y trouve."""
+        n = self.semaine.compter()
+        combien = f"{n} incident{'s' if n > 1 else ''}" if n else "Aucun incident"
+        self.nombre_incidents.configure(text=combien, fg=self.c["doux" if n else "ok"])
+        if self.onglet == "incidents":
+            texte = f"{combien}. Choisis-en un pour savoir ce qui s'est passé." if n else "Aucun incident. Vigie note ici chaque coupure et chaque ralentissement."
+        elif self.onglet == "diagnostic":
+            texte = "Ce que Vigie a remarqué, et ce que tu peux faire."
+        else:
+            texte = "Aucun débit mesuré : lance un test pour le connaître"
+            if self.debits:
+                quand, recus, envoyes = self.debits
+                jour = {0: "aujourd'hui", 1: "hier"}.get((datetime.now().date() - quand.date()).days, quand.strftime("le %d/%m"))
+                texte = f"Dernier test : ↓ {recus}   ↑ {envoyes} Mbit/s, {jour} à {quand:%H:%M}"
+            liaison = self.derniere[3] if self.derniere else ""
+            texte = f"{liaison}   ·   {texte}" if liaison else texte
+        if self.verdict["text"] != texte:
+            self.verdict.configure(text=texte)
 
     def _molette(self, e):
         if self.ecran not in ("connexion", "performances"):
-            self.ecrans[self.ecran].zone.molette(e.delta // 120)
+            self.ecrans[self.ecran].zone.molette(e.delta / 120)
         elif self.ecran == "connexion" and self.onglet == "diagnostic":
-            self.cartes.molette(e.delta // 120)
-
-    def _montrer_auto(self):
-        self.auto.configure(text=f"{COCHE if demarrage.actif() else VIDE}  Lancer avec Windows")
-
-    def _basculer_auto(self):
-        try:
-            demarrage.desactiver() if demarrage.actif() else demarrage.activer()
-        except (OSError, subprocess.SubprocessError) as erreur:
-            messagebox.showerror(NOM, f"Réglage impossible : {erreur}")
-        self._montrer_auto()
+            self.cartes.molette(e.delta / 120)
 
     def _lancer_test(self):
-        self.bouton_test.activer(False)
-        self.silhouette = Attente(self.onglets["diagnostic"][1], self.px, boutons=False, height=self.px(10 + Attente.LIGNE))
-        self.silhouette.pack(fill="x", before=self.cartes)
+        if self.onglet != "direct":  # il se suit sur le cercle, et son résultat y arrive
+            self.choisir("direct")
+        self.bouton_test.activer(False, "Test en cours…")
+        self.progres = Progression(self.onglets["diagnostic"], self.px, TEST_S, "Test en cours…")
+        self.progres.pack(fill="x", padx=(0, self.px(28)), before=self.cartes)
+        self._dire_etape("Le test commence…")
+        self._compter_test()
         self.surveillance.tester()
 
+    def _dire_etape(self, texte):
+        """Où en est le test : au centre du cercle, dans Conseils, et sur la carte qui y mène."""
+        self.etape.configure(text=texte)
+        if self.progres:
+            rang, _, quoi = texte.rpartition("/3 : ")
+            self.rang = rang
+            self.orbite.tester(quoi[0].upper() + quoi[1:], self._reste_du_test(), "ms" if rang == "1" or texte.startswith("Le test") else "Mbit/s")
+            self.combien.configure(text="Test en cours", fg=self.c["doux"])
+            self.signe.configure(text=ATTENTE, fg=self.c["accent"])
+            self.conseil.configure(text=lier(texte))
+            self.pourquoi.configure(text=f"{TEST_S} secondes. Ta connexion ralentit pendant ce temps.")
+
+    def _reste_du_test(self):
+        etape = f"Étape {self.rang} sur 3\n" if self.rang else ""
+        return etape + restant(TEST_S - (time.monotonic() - self.progres.debut))
+
+    def _compter_test(self):
+        """Chaque seconde, au centre du cercle, le temps qui reste."""
+        if self.progres and not self.progres.fini:
+            self.orbite.preciser(self._reste_du_test())
+            self.after(1000, self._compter_test)
+
     def _finir_test(self, resultat, voisins):
-        self.bouton_test.activer(True)
-        if self.silhouette:
-            self.silhouette.destroy()
-            self.silhouette = None
+        if self.progres and not self.progres.finir():
+            self.after(50, self._finir_test, resultat, voisins)
+            return
+        self.bouton_test.activer(True, "Tester ma connexion")
+        if self.progres:
+            self.progres.destroy()
+            self.progres = None
         self.voisins = voisins or self.voisins
+        self.test_rate = not resultat
         if not resultat:
             self.etape.configure(text="Le test a échoué, réessaie.")
+            self._resumer_constats()
+            self.combien.configure(text="Test raté, réessaie")
+            self.orbite.conclure("–", "", "Le test a échoué", "Attends un instant, puis relance-le.", "alerte")
             return
         self.test = resultat
         self.surveillance.journal.test(resultat)
+        self.debits = diagnostic.dernier_test(self.dossier)
         self.etape.configure(text=f"Test terminé à {resultat.date[11:]}.")
         self._diagnostiquer(relancer=False)
+        self._resumer_constats()
+        self._sous_titrer()
+        self.orbite.conclure(*diagnostic.resumer_test(resultat))
 
     def _copier_bilan(self):
         historique = diagnostic.charger(self.dossier)
@@ -806,7 +1097,7 @@ class Fenetre(tk.Tk):
         self._noter_essai({"début": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "fin": "", "quoi": quoi, "liaison avant": avant})
 
     def _suivre_essai(self, quoi, oui, avant=None):
-        """Un réglage de l'écran Optimiser se compare tout seul, sans interrompre un autre essai."""
+        """Un réglage de l'écran Optimisation se compare tout seul, sans interrompre un autre essai."""
         if oui and not self.essai:
             self._commencer_essai(quoi, avant)
         elif not oui and self.essai and self.essai["quoi"] == quoi:
@@ -823,7 +1114,7 @@ class Fenetre(tk.Tk):
 
     def _signaler_lag(self):
         if self.surveillance.en_test.is_set():
-            self._montrer_bulle("Test en cours", "Il charge la connexion exprès, c'est normal si ça rame. Réessaie quand il est fini.")
+            self._montrer_bulle("Test en cours", "Il utilise toute ta connexion exprès : c'est normal si ça rame. Réessaie quand il sera fini.")
             return
         t = time.time()
         fiche = diagnostic.expliquer_lag(self.points, t, bool(self.surveillance.carte.cherchait(t - diagnostic.RETOUR_S, t)))
@@ -842,31 +1133,78 @@ class Fenetre(tk.Tk):
         b.withdraw()
         b.overrideredirect(True)
         b.attributes("-topmost", True)
-        for ligne, lettres, teinte, marges in ((titre, lettre(14), self.c[couleur], (16, 0)), (texte, police(10), melange(self.c["carte"], self.c["texte"], 0.78), (6, 18))):
+        b.logo = logo(px(16), couleur == "panne")
+        tk.Label(b, text=f"  {NOM}", image=b.logo, compound="left", font=police(9), fg=self.c["doux"], bg=self.c["carte"], bd=0, anchor="w").pack(fill="x", padx=px(22), pady=(px(14), 0))
+        for ligne, lettres, teinte, marges in ((titre, lettre(14), self.c[couleur], (8, 0)), (texte, police(10), self.c["lu"], (6, 18))):
             tk.Label(b, text=lier(ligne), font=lettres, fg=teinte, bg=self.c["carte"], bd=0, anchor="w", justify="left", wraplength=px(380)).pack(fill="x", padx=px(22), pady=[px(x) for x in marges])
         b.update_idletasks()
         zone = ctypes.wintypes.RECT()  # l'écran sans la barre des tâches
         ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(zone), 0)
-        b.geometry(f"+{zone.right - b.winfo_reqwidth() - px(14)}+{zone.bottom - b.winfo_reqheight() - px(14)}")
-        b.deiconify()
+        poser_bulle(b, zone.right - b.winfo_reqwidth() - px(14), zone.bottom - b.winfo_reqheight() - px(14), 0, px(16))
         for x in (b, *b.winfo_children()):
-            x.bind("<Button-1>", lambda _: (self._fermer_bulle(), action and action()))
+            x.bind("<Button-1>", lambda _: self.bulle is b and (self._fermer_bulle(), action and action()))  # une seule fois, même d'un double-clic
         b.after(duree_s * 1000, lambda: self.bulle is b and self._fermer_bulle())
 
     def _fermer_bulle(self):
         if self.bulle:
-            self.bulle.destroy()
+            retirer_bulle(self.bulle)
             self.bulle = None
             self.after(500, self._alleger)  # montrée fenêtre fermée : rendre sa mémoire
 
     def cacher(self):
         """La croix : la surveillance continue, avec l'icône près de l'horloge."""
+        tout_finir(self)  # une photo de la fenêtre resterait un instant sur le bureau
         if self.plateau.present:
             self.withdraw()
             self._liberer()
             self.after(500, self._alleger)
         else:  # pas d'icône pour revenir : rester dans la barre des tâches
             self.iconify()
+
+    def _centrer(self):
+        """Au milieu de l'écran principal, barre des tâches exclue, dès sa première apparition."""
+        self.withdraw()  # sinon elle se montrerait d'abord ailleurs
+        self.update_idletasks()
+        libre, mesure = ctypes.wintypes.RECT(), ctypes.windll.user32.GetSystemMetrics
+        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(libre), 0)  # SPI_GETWORKAREA
+        bord, titre = mesure(32) + mesure(92), mesure(4)
+        large, haut = (int(x) for x in self.geometry().split("+")[0].split("x"))
+        large, haut = large + 2 * bord, haut + 2 * bord + titre
+        self.geometry(f"+{max(libre.left, (libre.left + libre.right - large) // 2)}+{max(libre.top, (libre.top + libre.bottom - haut) // 2)}")
+        self.deiconify()
+        self.update_idletasks()
+
+    def entrer(self, ouverture):
+        """Le logo dessiné au milieu de l'écran rejoint le menu, et la fenêtre apparaît autour de lui."""
+        if not ouverture.prete.is_set():
+            self.update()  # se peint tant que rien ne bouge
+            ouverture.prete.set()
+        if not ouverture.posee.is_set():
+            self.after(5, self.entrer, ouverture)
+            return
+        self.attributes("-topmost", True)  # Windows laisse parfois derrière les autres une fenêtre qui a mis du temps à venir
+        try:
+            self.ouvrir()
+        except Exception:  # la suite rend la fenêtre visible : elle doit se faire quoi qu'il arrive
+            self.surveillance.journal.erreur()
+        self.update_idletasks()
+        self.attributes("-topmost", False)
+        e = self.entete
+        if ouverture.is_alive() and not self.replie:  # réduit, le menu n'a pas de logo
+            e.itemconfigure("logo", state="hidden")
+            x, y = e.coords("logo")
+            cote = e.logo.width()
+            ouverture.partir((e.winfo_rootx() + x - cote / 2, e.winfo_rooty() + y - cote / 2, cote))
+        else:
+            ouverture.partir()
+        animer(self, "opacite", 1.0, lambda: self.attributes("-alpha", self.opacite), LENT)
+        self._poser_le_logo(ouverture)
+
+    def _poser_le_logo(self, ouverture):
+        if ouverture.arrivee.is_set():
+            self.entete.plier(self.replie)
+        else:
+            self.after(5, self._poser_le_logo, ouverture)
 
     def ouvrir(self):
         self._fermer_apercu()
@@ -877,9 +1215,12 @@ class Fenetre(tk.Tk):
         self._proposer_acces()
         if self.ecran in ("config", "son", "disques"):  # les premiers se sont vidés quand la fenêtre s'est cachée, le dernier montrerait une vieille santé
             self.ecran_affiche.montrer()
+        self.deja_vus.add(self.ecran)
+        self._preparer(PREPARER_MS)
 
     def quitter(self):
         self.plateau.retirer()
+        tout_finir(self)
         self.withdraw()
         self._liberer()
         if self.partage:
@@ -905,7 +1246,7 @@ class Fenetre(tk.Tk):
             return True
         self.partage.demarrer()  # pour lui rendre sa sortie dès qu'elle s'ouvre
         noms = " et ".join(self.averti)
-        self._montrer_bulle(f"Rouvre {noms} avant de quitter Vigie", f"Fermer {noms} pendant ton partage l'a laissé sur une sortie que tu n'écoutes pas : la prochaine fois, tu n'aurais aucun son. Un instant d'ouverture suffit, et Vigie remet tout à sa place.\n\nSinon, quitte quand même, et redémarre le PC avant d'y revenir.", self.ouvrir, 30)
+        self._montrer_bulle(f"Rouvre {noms} avant de quitter Vigie", f"{noms} : fermé pendant ton partage, avec le son sur une sortie que tu n'écoutes pas. La prochaine fois, tu n'entendrais rien. Un instant d'ouverture suffit, et Vigie remet tout à sa place.\n\nSinon, quitte quand même, et redémarre le PC avant d'y revenir.", self.ouvrir, 30)
         return False
 
     def _ouvrir_apercu(self):
@@ -918,7 +1259,7 @@ class Fenetre(tk.Tk):
         a.attributes("-topmost", True)
         a.champ = Champ(a, px)
         a.champ.pack(fill="x")
-        a.releves = Releves(a, px, ("pc", "box", "oper", "net"), en_ligne=True)
+        a.releves = Releves(a, px, ("pc", "box", "oper", "net"))
         a.releves.pack(padx=(px(28), px(2)), pady=(0, px(22)))
         self._montrer_mesure(a)
         a.update_idletasks()
@@ -931,12 +1272,12 @@ class Fenetre(tk.Tk):
         y = haut - hauteur - marge
         if y < 0:  # barre des tâches en haut de l'écran
             y = cadre[3] + marge
-        a.geometry(f"{largeur}x{hauteur}+{x}+{y}")
-        a.deiconify()
+        a.geometry(f"{largeur}x{hauteur}")
+        poser_bulle(a, x, y, 0, px(8), VITE)
 
     def _fermer_apercu(self):
         if self.apercu:
-            self.apercu.destroy()
+            retirer_bulle(self.apercu)
             self.apercu = None
         self.plateau.survole = False
 
@@ -956,10 +1297,41 @@ class Fenetre(tk.Tk):
         """Une erreur dans un clic ou un minuteur : tkinter ne la montrerait à personne."""
         self.surveillance.journal.erreur()
 
+    def _suivre_les_analyses(self):
+        """Une analyse continue quand on change d'écran : le menu dit où elle en est, et quand elle est finie. Un petit son le dit aussi."""
+        finies = False
+        for cle, page in self.ecrans.items():
+            if cle == "connexion":
+                part = avancement(time.monotonic() - self.progres.debut, TEST_S) if self.progres else None
+                ratee = self.test_rate
+            else:
+                part, ratee = getattr(page, "analyse", None), getattr(page, "ratee", False)
+            if part is not None:
+                if cle == "connexion" or cle not in self.deja_lus or page.progres:  # demandée, elle a son cercle
+                    self.en_analyse.add(cle)
+            elif cle in self.en_analyse:
+                self.en_analyse.discard(cle)
+                if not ratee:
+                    self.deja_lus.add(cle)
+                    finies = True
+            if part is not None and cle != self.ecran:
+                self.menu.analyser(cle, part)
+            elif cle == self.ecran or ratee:
+                self.menu.retirer(cle)
+            else:
+                self.menu.valider(cle)
+        if finies and not self._en_jeu():
+            bruits.fini()
+
     def _relever(self):
+        if occupe(self):  # une mesure peut attendre qu'un écran soit posé : la dessiner coûterait plusieurs images
+            self.after(50, self._relever)
+            return
         encore = True
         try:
             encore = self._traiter()
+            if encore:
+                self._suivre_les_analyses()
         except Exception:  # un message raté ne doit pas arrêter les suivants
             self.surveillance.journal.erreur()
         if encore:
@@ -1009,11 +1381,10 @@ class Fenetre(tk.Tk):
                     if not self._suivre_plateau(reste[0]):
                         return False
                 elif genre == "etape":
-                    self.etape.configure(text=reste[0])
+                    self._dire_etape(reste[0])
                 elif genre == "test":
                     self._finir_test(*reste)
                 else:
-                    self.bilan[reste[0].cause] += 1
                     self._ajouter_fiche(reste[1])
         except queue.Empty:
             pass
@@ -1027,7 +1398,7 @@ class Fenetre(tk.Tk):
     def _verdict(self, incident):
         """(état du schéma, icône, titre, détail, couleur, lieu de la panne)."""
         if self.surveillance.en_test.is_set():
-            return "ok", ATTENTE, "Test en cours", "La connexion est chargée exprès, c'est normal si ça rame.", "doux", None
+            return "ok", ATTENTE, "Test en cours", "Le test utilise toute ta connexion exprès : c'est normal si ça rame.", "doux", None
         if incident:
             titre, detail, couleur = VERDICTS[incident.cause]
             symbole = ERREUR if couleur == "panne" else ATTENTION
@@ -1072,13 +1443,6 @@ class Fenetre(tk.Tk):
                 self.ecrans["performances"].mesure(self.points)
             return
         self._montrer_mesure()
-        if self.onglet == "direct":
-            self.services.configure(text="\n".join(f"{nom if len(nom) <= 18 else nom[:17] + '…'} : {ms(v)}" for nom, v in list(m.services.items())[:3]))
-        if self.onglet != "incidents":
-            return
-        details = ", ".join(f"{self.bilan[x]} {CAUSES[x]}" for x in CAUSES if self.bilan[x])
-        details = details or ("premier incident en cours" if incident else "aucun incident")
-        self.resume.configure(text=f"Ouvert depuis {duree(time.time() - self.depart)} : {details}")
 
     def _montrer_mesure(self, ou=None):
         """Verdict et temps de réponse, dans la fenêtre ou dans l'aperçu près de l'horloge."""
@@ -1087,25 +1451,21 @@ class Fenetre(tk.Tk):
         (etat, _, titre, detail, couleur, lieu), m, points, liaison, box = self.derniere
         if ou:
             ou.champ.dire(titre, detail, couleur)
+            ou.releves.montrer(releves(m, points, liaison, box, etat, lieu))
         elif self.onglet == "direct":
-            self.verdict.configure(text="")
+            self._sous_titrer()
             self.cadran.dire(titre, detail, couleur, m.net)
+            self.orbite.montrer(m, points, liaison, box, etat, lieu)
             self.cadran.dessiner()
-            ou = self
-        else:
-            self.verdict.configure(text=titre, fg=self.c["texte" if couleur == "doux" else couleur])
-            return
-        ou.releves.montrer(releves(m, points, liaison, box, etat, lieu))
 
     def _ajouter_fiche(self, fiche):
         resume, explication, programme = diagnostic.expliquer(fiche)
-        innocent = {CAUSES[LOCAL]: "Pas ta ligne internet", CAUSES[SERVICE]: "Pas ta connexion"}.get(fiche["cause"], "Pas ton PC")
-        self._ajouter_ligne(fiche["début"], duree(fiche["durée (s)"]), resume, programme or "Aucun", explication, programme or innocent)
+        self._ajouter_ligne(fiche["début"], duree(fiche["durée (s)"]), resume, programme or "Aucun", explication, "panne" if fiche["cause"] in (CAUSES[LOCAL], CAUSES[LIGNE]) else "alerte")
 
     def _ajouter_lag(self, fiche):
-        self._ajouter_ligne(fiche["heure"], "Signalé", f"Lag : {fiche['cause']}", "–", fiche["explication"], "Signalé par toi")
+        self._ajouter_ligne(fiche["heure"], "Signalé", f"Ralentissement : {fiche['cause']}", "–", fiche["explication"], "alerte")
 
-    def _ajouter_ligne(self, heure, combien, resume, programme, explication, court):
+    def _ajouter_ligne(self, heure, combien, resume, programme, explication, couleur):
         self.aucun.place_forget()
         quand = datetime.strptime(heure, "%Y-%m-%d %H:%M:%S")
         debut = quand.strftime("%d/%m %H:%M:%S")
@@ -1113,20 +1473,15 @@ class Fenetre(tk.Tk):
         self.fiches[ligne] = f"{debut[6:]} : {explication}"
         self.liste.selection_set(ligne)
         self.liste.see(ligne)
-        self.derniers.appendleft((ligne, quand, resume if combien == "Signalé" else f"{resume}, {combien}", court))
-        self._montrer_recents()
-
-    def _montrer_recents(self):
-        for (case, lignes), (ligne, quand, resume, court) in zip(self.recents, self.derniers):
-            jour = "" if quand.date() == datetime.now().date() else quand.strftime("%d/%m ")
-            for x, texte in zip(lignes, (jour + quand.strftime("%H:%M"), resume, court)):
-                x.configure(text=texte)
-            for x in (case, *lignes):
-                x.configure(cursor="hand2")
-                x.bind("<Button-1>", lambda _, ligne=ligne: self._ouvrir_incident(ligne))
+        self.semaine.ajouter(quand, ligne, resume if combien == "Signalé" else f"{resume}, {combien}", couleur)
+        if hasattr(self, "onglet"):
+            self._sous_titrer()
 
     def _ouvrir_incident(self, ligne):
+        """`ligne` None : la liste, sans rien y choisir."""
         self.choisir("incidents")
+        if not ligne:
+            return
         self.liste.selection_set(ligne)
         self.liste.see(ligne)
 
@@ -1138,6 +1493,7 @@ class Fenetre(tk.Tk):
         if relancer:  # d'abord : une erreur ne doit pas arrêter les suivants
             self.after(60000, self._diagnostiquer)
         historique = diagnostic.charger(self.dossier)
+        self.semaine.surveiller({x["minute"] for x in historique.minutes})
         self._montrer_rythme(historique.rythme)
         constats = diagnostic.diagnostiquer(self.reseau, self.voisins, historique, self.test)
         if constats != self.constats:  # ne pas redessiner sous les yeux pour rien
@@ -1160,13 +1516,11 @@ class Fenetre(tk.Tk):
         self.cartes.vider()
         for rang, x in enumerate(self.constats):
             symbole, couleur = GRAVITES[x.gravite]
-            if rang:
-                tk.Frame(self.cartes.contenu, bg=c["trait"], height=1).pack(fill="x")
-            carte = tk.Frame(self.cartes.contenu, bg=c["fond"])
-            carte.pack(fill="x")
-            tk.Label(carte, text=symbole, font=icone(15), fg=c[couleur], bg=c["fond"], bd=0).pack(side="left", anchor="n", padx=(0, px(16)), pady=px(15))
-            corps = tk.Frame(carte, bg=c["fond"])
-            corps.pack(fill="x", pady=px(12))
+            carte = Panneau(self.cartes.contenu, px)
+            carte.pack(fill="x", pady=(0, px(10)))
+            tk.Label(carte, text=symbole, font=icone(15), fg=c[couleur], bg=c["carte"], bd=0).pack(side="left", anchor="n", padx=px(18), pady=px(15))
+            corps = tk.Frame(carte, bg=c["carte"])
+            corps.pack(fill="x", padx=(0, px(18)), pady=px(12))
             lignes = [(x.titre, 12 if rang else 15, True, "texte"), (x.explication, 10, False, "doux")]
             if x.conseil:
                 lignes.append((f"À faire : {x.conseil}", 10, False, "texte"))
@@ -1179,9 +1533,20 @@ class Fenetre(tk.Tk):
             for texte, taille, gras, teinte in lignes:
                 ligne = self.grand(corps, texte, 14) if taille == 15 else self.texte(corps, texte, taille, gras, teinte)
                 ligne.pack(fill="x", pady=(0, px(3)))
-                self.cartes.suivre(ligne, px(50))
+                self.cartes.suivre(ligne, px(80))
+        self._resumer_constats()
+
+    def _resumer_constats(self):
+        """Le plus important, sur la carte qui ouvre tous les autres."""
+        if self.progres or not self.constats:
+            return
         n = sum(x.gravite in (diagnostic.PROBLEME, diagnostic.CONSEIL) for x in self.constats)
-        self.onglets["diagnostic"][0].configure(text=f"Diagnostic ({n})" if n else "Diagnostic")
+        premier = next((x for grave in (diagnostic.PROBLEME, diagnostic.CONSEIL) for x in self.constats if x.gravite == grave), self.constats[0])
+        symbole, couleur = GRAVITES[premier.gravite]
+        self.signe.configure(text=symbole, fg=self.c[couleur])
+        self.conseil.configure(text=lier(premier.titre))
+        self.pourquoi.configure(text=lier(textwrap.shorten(premier.conseil or premier.explication, 72 if len(premier.titre) < 32 else 38, placeholder="…")))
+        self.combien.configure(text=f"{n} à suivre" if n else "Rien à faire", fg=self.c["doux" if n else "ok"])
 
 
 def main():
@@ -1234,16 +1599,22 @@ def main():
     if verrou and ctypes.get_last_error() == 183:
         # Déjà lancé, sans doute caché près de l'horloge : montrer sa fenêtre.
         if "--reduit" not in sys.argv and not plateau.reveiller():
-            messagebox.showinfo(NOM, "La surveillance est déjà ouverte.")
+            messagebox.showinfo(NOM, "Vigie est déjà ouverte.")
         sys.exit()
     demarrage.reprendre_ancien_nom()
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(demarrage.IDENTITE))
     suite = os.environ.pop(maj.SUITE, "")  # après une mise à jour
     devant = ctypes.wintypes.HWND(ctypes.windll.user32.GetForegroundWindow())
-    fenetre = Fenetre()
-    if "--reduit" in sys.argv:
-        fenetre.cacher()
+    sys.setswitchinterval(0.001)  # l'affichage reprend la main tout de suite sur les mesures : à 165 Hz, une image ne dure que 6 ms
+    ouverture = None
+    if not suite and mouvement.animations():
+        ouverture = Ouverture(ctypes.windll.user32.GetDpiForSystem() / 96)
+        ouverture.start()
+        ouverture.calme.wait(2)
+    fenetre = Fenetre(transparente=bool(ouverture))
+    if ouverture:
+        fenetre.entrer(ouverture)
     elif suite:
         fenetre.reprendre(suite)
         if suite.endswith("|0"):  # rendre le clavier au programme qui l'avait

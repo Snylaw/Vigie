@@ -21,8 +21,9 @@ JOUR = 86400
 
 # `depuis` : quand ses premiers fichiers y ont été mis ; `vie` : % qui reste ; `coupures` : fois où le courant a manqué ; `chaud` : minutes passées
 # trop chaud ; `secteurs` : ceux qui sont abîmés ; `alerte` : il signale lui-même un problème. None : il ne le dit pas.
-# `numero` : le sien pour Windows ; `releve` : la réponse d'où tout cela vient, que `details` montre en entier.
-Sante = namedtuple("Sante", "genre nom taille lettres depuis vie heures ecrit lu allumages coupures temp chaud reserve erreurs secteurs alerte numero modele releve", defaults=[None] * 12 + [False, None, "", b""])
+# `numero` : le sien pour Windows ; `releve` : la réponse d'où tout cela vient, que `details` montre en entier ;
+# `raid` : il passe par un contrôleur RAID, qui parle à sa place.
+Sante = namedtuple("Sante", "genre nom taille lettres depuis vie heures ecrit lu allumages coupures temp chaud reserve erreurs secteurs alerte numero modele releve raid", defaults=[None] * 12 + [False, None, "", b"", False])
 
 
 def demander(numero, protocole, sorte, valeur, page=0, combien=SECTEUR, a_qui=50):
@@ -220,18 +221,30 @@ def lire_fiche(x):
     return struct.unpack_from("<I", x, 28)[0], " ".join((marque + produit).split())
 
 
+# Seagate, Western Digital, Toshiba, Hitachi et Samsung. Leurs SSD ont d'autres noms : ST480FN0021, WDS500G2B0A, THNSNJ256GCSU, SSD 870…
+_NOMS_DE_DURS = re.compile(r"ST\d+(?!F[MNP]|HM)[A-Z]{2}|(?:WDC )?(?:WD\d|WUH\d)|(?:TOSHIBA )?(?:DT0\d|HDW[A-Z]\d|M[CDGNQ]0\d)|(?:HGST |HITACHI )?H[DTU][A-Z]\d{5}|SAMSUNG H[DM]\d", re.I)
+
+
+def a_plateaux(chemin):
+    """Un disque dur ? `chemin` : un disque ou un lecteur. Certains contrôleurs RAID, comme celui d'AMD, ne répondent pas à la question : le nom du disque tranche."""
+    x = espace._interroger(chemin, 0x2D1400, struct.pack("<II4x", 7, 0), 12)
+    if x:
+        return bool(x[8])
+    x = espace._interroger(chemin, 0x2D1400, struct.pack("<II4x", 0, 0), 1024)
+    return bool(x and _NOMS_DE_DURS.match(lire_fiche(x)[1]))
+
+
 def identite(numero):
-    """(genre, modèle), ou None pour une image de disque, qui n'existe pas vraiment."""
+    """(genre, modèle, derrière un contrôleur RAID ?), ou None pour une image de disque, qui n'existe pas vraiment."""
     x = fiche_windows(numero)
     branche, modele = lire_fiche(x) if x else (0, "")
     if branche in (14, 15):
         return None
     if branche in (7, 12, 13):  # USB, cartes mémoire
-        return USB, modele
+        return USB, modele, False
     if branche == 17:
-        return NVME, modele
-    plateaux = espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1400, struct.pack("<II4x", 7, 0), 12)
-    return DUR if plateaux and plateaux[8] else SSD, modele
+        return NVME, modele, False
+    return DUR if a_plateaux(rf"\\.\PhysicalDrive{numero}") else SSD, modele, branche == 8
 
 
 _NOMS = (
@@ -267,13 +280,13 @@ def _lire(numero, lettres):
     qui = identite(numero)
     if not qui:
         return None
-    (genre, modele), taille, releve = qui, taille_de(numero), demander(numero, 3, 2, 2)
+    (genre, modele, raid), taille, releve = qui, taille_de(numero), demander(numero, 3, 2, 2)
     champs = lire_nvme(releve)
     if champs:  # même derrière un contrôleur RAID, courant sur les portables
         genre = NVME
     elif genre != USB and (releve := espace._interroger(rf"\\.\PhysicalDrive{numero}", 0x2D1100, b"", 4 + SECTEUR)):
         champs = lire_sata(genre, modele, taille, releve, _statistiques(numero, modele))
-    return Sante(genre, nommer(modele) or genre, taille, lettres, _premiers_fichiers(lettres), **champs, numero=numero, modele=modele, releve=releve or b"")
+    return Sante(genre, nommer(modele) or genre, taille, lettres, _premiers_fichiers(lettres), **champs, numero=numero, modele=modele, releve=releve or b"", raid=raid)
 
 
 def lire():
@@ -377,7 +390,9 @@ def juger(s, maintenant):
         return Verdict(BIEN, f"Aucun secteur abîmé{tourne}. Un disque dur ne dit jamais combien de temps il lui reste : {COPIE}.")
     if s.heures:
         return Verdict(BIEN, "Il ne signale aucun problème. Ce modèle ne dit pas combien de vie il lui reste.")
-    return Verdict(NEUTRE, "Branché en USB, il ne transmet rien de sa santé." if s.genre == USB else "Il ne dit rien de sa santé.")
+    if s.genre == USB:
+        return Verdict(NEUTRE, "Branché en USB, il ne transmet rien de sa santé.")
+    return Verdict(NEUTRE, "Il passe par le contrôleur RAID du PC, qui ne transmet pas son état de santé." if s.raid else "Il ne dit rien de sa santé.")
 
 
 def annoncer(s, verdict, vu):

@@ -197,13 +197,13 @@ _FAUTE = {
     WIFI: "Ça vient du Wi-Fi (ou de la box), pas de ta ligne internet.",
     CABLE: "Ça vient du câble ou de la box, pas de ta ligne internet.",
     PROGRAMME: "Un programme de ton PC utilisait beaucoup la connexion à ces moments-là.",
-    LIGNE_INTERNET: "Ça vient d'après ta box : ta ligne ou ton opérateur, pas ton Wi-Fi.",
+    LIGNE_INTERNET: "Ça vient de plus loin que ta box : ta ligne ou ton opérateur, pas ton Wi-Fi.",
 }
 _CONSEIL = {
-    WIFI: "À heures fixes, c'est souvent le Wi-Fi des voisins : un câble règle ça, sinon essaie une autre bande Wi-Fi.",
+    WIFI: "À heures fixes, c'est souvent le Wi-Fi des voisins. Un câble règle ça. Sinon, essaie l'autre Wi-Fi de ta box (2,4 ou 5 GHz).",
     CABLE: "Regarde ce qui tourne à ces heures-là chez toi : une sauvegarde ou un gros téléchargement peut occuper la box.",
-    PROGRAMME: "Décale ses téléchargements à une autre heure : l'onglet Incidents dit lequel c'est.",
-    LIGNE_INTERNET: "C'est typique d'un réseau trop chargé : dans Diagnostic, clique sur « Copier un bilan » et envoie-le à ton opérateur.",
+    PROGRAMME: "Décale ses téléchargements à une autre heure : dans Connexion, la carte « 7 derniers jours » dit lequel c'est.",
+    LIGNE_INTERNET: "C'est typique d'un réseau trop chargé : dans Conseils, clique sur « Copier un bilan » et envoie-le à ton opérateur.",
 }
 
 
@@ -229,4 +229,4 @@ def dire(r):
         return "Aucune heure ne ressort", f"{vu} Ils arrivent à n'importe quel moment. {faute}", ""
     bugue, vus = r.retours
     fois = "et jamais aux autres heures" if r.fois is None else f"{round(r.fois)} fois plus qu'aux autres heures" if r.fois < 20 else "et presque jamais aux autres heures"
-    return f"Ça bugue surtout {moment(r.plage)}", f"{_pluriel(bugue, 'jour')} sur {vus}, {fois}. {faute}", _CONSEIL.get(r.source, "")
+    return f"Ça rame surtout {moment(r.plage)}", f"{_pluriel(bugue, 'jour')} sur {vus}, {fois}. {faute}", _CONSEIL.get(r.source, "")

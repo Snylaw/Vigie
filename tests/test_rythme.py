@@ -41,7 +41,7 @@ class Heures(unittest.TestCase):
         r = self.calculer([incident(t + timedelta(hours=h, minutes=5)) for t in jours[:8] for h in (20, 21, 22)] + [incident(jours[2] + timedelta(hours=9))])
         self.assertEqual((r.etat, r.plage, r.retours, r.source), (PLAGE, (20, 23), (8, 10), rythme.WIFI))
         titre, detail, conseil = dire(r)
-        self.assertEqual(titre, "Ça bugue surtout entre 20 h et 23 h")
+        self.assertEqual(titre, "Ça rame surtout entre 20 h et 23 h")
         self.assertIn("8 jours sur 10, et presque jamais aux autres heures. Ça vient du Wi-Fi", detail)
         self.assertIn("câble", conseil)
 
@@ -56,7 +56,7 @@ class Heures(unittest.TestCase):
         jours = self.surveiller(9)
         r = self.calculer([incident(t + timedelta(hours=h), cause=LIGNE) for t in jours[:-1] for h in (23, 24, 25)])
         self.assertEqual((r.etat, r.plage, r.retours[0], r.fois), (PLAGE, (23, 2), 8, None))
-        self.assertIn("jamais aux autres heures. Ça vient d'après ta box", dire(r)[1])
+        self.assertIn("jamais aux autres heures. Ça vient de plus loin que ta box", dire(r)[1])
         self.assertIn("opérateur", dire(r)[2])
 
     def test_une_seule_mauvaise_soiree(self):

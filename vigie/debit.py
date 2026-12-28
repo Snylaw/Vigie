@@ -33,11 +33,22 @@ class ResultatTest:
     repos: Phase
     descente: Phase
     montee: Phase
+    attendre: int = 0  # minutes, quand le serveur refuse d'autres essais pour l'instant
+
+
+class Refus(OSError):
+    """Le serveur limite le nombre d'essais par heure."""
+
+    def __init__(self, secondes):
+        super().__init__("serveur de test : trop d'essais")
+        self.minutes = -(-int(secondes) // 60) if (secondes or "").isdigit() else 60
 
 
 def _descendre(connexion, fin, compter):
     connexion.request("GET", f"/__down?bytes={PAQUET}")
     reponse = connexion.getresponse()
+    if reponse.status == 429:
+        raise Refus(reponse.getheader("Retry-After"))
     if reponse.status != 200:
         raise OSError(f"serveur de test : {reponse.status}")
     while time.monotonic() < fin and (bloc := reponse.read(BLOC)):
@@ -59,18 +70,22 @@ def _monter(connexion, fin, compter):
         connexion.getresponse().read()
 
 
-def _charger(sens, fin, compter):
+def _charger(sens, fin, compter, refus):
     while time.monotonic() < fin:
         connexion = http.client.HTTPSConnection(SERVEUR, timeout=5)
         try:
             sens(connexion, fin, compter)
+        except Refus as x:
+            refus.append(x.minutes)
+            return
         except (OSError, http.client.HTTPException):
             return
         finally:
             connexion.close()
 
 
-def _phase(box, sens=None):
+def _phase(box, sens=None, refus=None):
+    """`refus` : liste où noter les minutes à attendre, si le serveur en demande."""
     debut = time.monotonic()
     fin = debut + DUREE
     total = 0
@@ -82,7 +97,7 @@ def _phase(box, sens=None):
             with verrou:
                 total += n
 
-    fils = [threading.Thread(target=_charger, args=(sens, fin, compter), daemon=True) for _ in range(FILS if sens else 0)]
+    fils = [threading.Thread(target=_charger, args=(sens, fin, compter, [] if refus is None else refus), daemon=True) for _ in range(FILS if sens else 0)]
     for fil in fils:
         fil.start()
     if sens:
@@ -117,7 +132,8 @@ def test_complet(surveillance, etape):
     etape("1/3 : temps de réponse au repos…")
     repos = _phase(box)
     etape("2/3 : téléchargement…")
-    descente = _phase(box, _descendre)
+    refus = []
+    descente = _phase(box, _descendre, refus)
     etape("3/3 : envoi…")
     montee = _phase(box, _monter)
     return ResultatTest(
@@ -127,4 +143,5 @@ def test_complet(surveillance, etape):
         repos,
         descente,
         montee,
+        max(refus, default=0),
     )

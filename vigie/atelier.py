@@ -1,4 +1,4 @@
-"""Ce que l'écran Config dit et ce qu'on y fait, sans rien dessiner : page_config.py n'a plus qu'à le montrer.
+"""Ce que l'écran Composants dit et ce qu'on y fait, sans rien dessiner : page_config.py n'a plus qu'à le montrer.
 
 Le volet de droite est une suite de Carte, Ligne, Legende, Pilules et Lien. Chacun porte une action, un tuple que
 la page rend tel quel à agir() quand on clique dessus.
@@ -31,7 +31,7 @@ Lien = namedtuple("Lien", "texte action")
 Recherche = namedtuple("Recherche", "texte")
 PIECES = ("cpu", "gpu", "ram", "ssd")  # ce qui se choisit ; la carte mère, l'alimentation et le ventirad suivent
 
-VENTIRADS = {"origine": "D'origine", "grand": "Grand ventirad", "eau": "Watercooling"}
+VENTIRADS = {"origine": "D'origine", "grand": "Grand ventirad", "eau": "Refroidissement à eau"}
 WATTS = (450, 550, 650, 750, 850, 1000)
 # Quoi faire sans rien acheter, selon ce qui freine le jeu.
 GRATUIT = {
@@ -323,7 +323,7 @@ class Atelier:
         elif self.pc.mere.fermee:
             blocs.append(Legende(f"Les PC {self._marque()} ont souvent une carte mère et une alimentation à eux : vérifie auprès de la marque avant d'acheter."))
         if a_verifier := self._a_verifier():
-            blocs.append(Legende(f"À vérifier avant d'acheter : {_liste(a_verifier)}. Clique dessus sur le plan pour me le dire."))
+            blocs.append(Legende(f"À vérifier avant d'acheter : {_liste(a_verifier)}. Clique dessus sur le plan pour le dire à Vigie."))
         if self.vedette and self.vedette.images and any((e := self.calcul.effet(self.vedette, i.choix)) and e.apres > self.calcul.hz * 1.05 for i in self.idees):
             blocs.append(Legende(f"Ton écran montre {self.calcul.hz} images par seconde au plus : au-delà, le jeu répond mieux mais n'est pas plus fluide."))
         blocs.append(Legende("Les gains sont des estimations, tirées de tests publics. Pièces : BuildCores OpenDB, licence CC BY-NC-SA 4.0."))
@@ -534,7 +534,7 @@ class Atelier:
         if c.windows_lent():
             dit = "Windows est sur un disque dur : sur un SSD, ton PC et tes jeux s'ouvriraient bien plus vite."
         elif libre < 60e9:
-            dit = f"Il ne te reste que {taille(libre)} : un disque de plus te donnerait de l'air."
+            dit = f"Il ne te reste que {taille(libre)} : un disque de plus te donnerait de la place."
         elif windows and windows.libre < 25e9:
             dit = f"Il te reste {taille(libre)}, mais le disque de Windows est presque plein : fais-y de la place dans « Disques »."
         else:
@@ -588,7 +588,7 @@ class Atelier:
         if achat := next((a for a in c.achats(self.choix) if a.zone == "ven"), None):
             haut = (self.infos.get("boitier") or [None] * 3)[2]
             blocs.append(Ligne(achat.nom, f"Ajouté avec le processeur. Prends-en un de moins de {haut} mm de haut" if haut and haut < 170 else "Ajouté avec le processeur", achat.prix, True, None, ("boutique", achat.nom)))
-        return Volet("Ventirad", "Windows ne le voit pas. Un processeur plus puissant peut en demander un meilleur.", True, blocs)
+        return Volet("Ventirad", "C'est ce qui refroidit le processeur. Windows ne le voit pas. Un processeur plus puissant peut en demander un meilleur.", True, blocs)
 
     # -------- bas de page
 
@@ -658,7 +658,7 @@ class Atelier:
                 self.garde["configs"] = [c for c in self.garde["configs"] if c["choix"] != self.choix]
             else:
                 pris = {c.get("nom") for c in self.garde["configs"]}
-                nom = next(f"Config {n}" for n in range(1, 1000) if f"Config {n}" not in pris)
+                nom = next(f"Configuration {n}" for n in range(1, 1000) if f"Configuration {n}" not in pris)
                 self.garde["configs"].append({"nom": nom, "date": f"{datetime.now():%Y-%m-%d}", "choix": dict(self.choix), "prix": self.calcul.prix(self.choix)})
             self._garder()
         elif quoi == "reprendre":

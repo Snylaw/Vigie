@@ -4,6 +4,7 @@ GDI+ est fourni avec Windows. Une Planche est une petite image en mémoire, remi
 """
 
 import ctypes
+import os
 import tkinter as tk
 from ctypes import POINTER, byref, c_float, c_int, c_uint, c_void_p
 
@@ -56,6 +57,7 @@ class Planche:
         # L'image PPM que tkinter relit telle quelle : un en-tête (calé sur 4 octets pour GDI+), puis les points.
         entete = b"P6 %d %d 255\n" % (self.largeur, hauteur)
         entete = entete.replace(b" ", b" " * (1 + -len(entete) % 4), 1)
+        self.entete = len(entete)
         self.octets = (ctypes.c_char * (len(entete) + self.largeur * hauteur * 3)).from_buffer(bytearray(entete) + bytearray(self.largeur * hauteur * 3))
         self._image, self._g = _P(), _P()
         _g.GdipCreateBitmapFromScan0(self.largeur, hauteur, self.largeur * 3, 0x21808, ctypes.addressof(self.octets) + len(entete), byref(self._image))
@@ -63,6 +65,12 @@ class Planche:
         _g.GdipSetSmoothingMode(self._g, 4)
         _g.GdipSetPixelOffsetMode(self._g, 4)
         self.effacer(fond)
+
+    def copier(self, points, cote, x, y):
+        """Y remet un morceau d'une planche de `cote` points de large, à partir de (x, y). `points` : les siens, sans l'en-tête."""
+        large, points = 3 * self.largeur, memoryview(points)
+        morceau = b"".join(points[(d := 3 * (cote * rang + x)) : d + large] for rang in range(y, y + self.hauteur))
+        ctypes.memmove(ctypes.addressof(self.octets) + self.entete, morceau, len(morceau))
 
     def effacer(self, fond):
         _g.GdipGraphicsClear(self._g, _argb(fond))
@@ -138,9 +146,19 @@ class Planche:
         _g.GdipDeleteBrush(pinceau)
         _g.GdipDeletePath(chemin)
 
+    def grainer(self, fond, force=2):
+        """Un grain très fin : sans lui, un dégradé doux se voit par bandes. La couleur `fond` n'en prend pas, pour se fondre dans la page."""
+        points, unis = self.octets.raw[self.entete :], {int(fond[i : i + 2], 16) for i in (1, 3, 5)}
+        clair, fonce = (bytes(v if v in unis else min(255, max(0, v + ecart)) for v in range(256)) for ecart in (force, -force))
+        hasard, masque = os.urandom(self.largeur * self.hauteur).translate(bytes(128) + b"\xff" * 128), bytearray(len(points))
+        for canal in range(3):
+            masque[canal::3] = hasard
+        a, b, m = (int.from_bytes(x, "little") for x in (points.translate(clair), points.translate(fonce), masque))
+        ctypes.memmove(ctypes.addressof(self.octets) + self.entete, (b ^ (a ^ b) & m).to_bytes(len(points), "little"), len(points))
+
     def vers(self, photo=None):
-        """Remet le dessin dans une image tkinter, nouvelle ou déjà affichée."""
-        if photo:
+        """Remet le dessin dans une image tkinter, nouvelle, ou déjà affichée si elle a la même taille."""
+        if photo and (photo.width(), photo.height()) == (self.largeur, self.hauteur):
             photo.configure(data=self.octets.raw)
             return photo
         return tk.PhotoImage(data=self.octets.raw)

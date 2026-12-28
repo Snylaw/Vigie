@@ -142,7 +142,7 @@ class TestPagePartage(Base):
         x = self.partager()
         self.faux.actif = self.faux.en_cours = True
         self.faux.appli = r"d:\jeux\essai.exe"
-        for etat, mot in (("", "Un instant"), ("marche", "tu entends à 100 %, tes potes à 100 %"), ("silence", "rien ne joue"), ("relance", "essai n'a pas suivi"), ("sans_casque", "ton casque")):
+        for etat, mot in (("", "Un instant"), ("marche", "tu entends à 100 %, tes potes à 100 %"), ("silence", "rien ne joue"), ("relance", "n'est pas passé dans le partage"), ("sans_casque", "ton casque")):
             self.faux.etat = etat
             self.p.partage_change()
             self.assertIn(mot, self.dit(x.phrase))

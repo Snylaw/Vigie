@@ -29,7 +29,7 @@ PRESETS = {  # rangés par usage
     CASQUE: {
         "Jeux": (
             Reglage("Pas et tirs", (-6, -5, -3, -1, 0, 1.5, 3, 4, 2, 0)),
-            Reglage("Pas à fond", (-12, -10, -7, -3, 0, 2, 5, 6, 3, -1)),
+            Reglage("Bruits de pas", (-12, -10, -7, -3, 0, 2, 5, 6, 3, -1)),
             Reglage("Voix des potes", (-4, -3, -2, 0, 1, 2.5, 3, 2, 0, -1)),
             Reglage("Grand spectacle", (5, 4.5, 2, -1, -2.5, -1, 1.5, 3.5, 4, 3.5)),
         ),
@@ -64,6 +64,9 @@ PRESETS = {  # rangés par usage
     },
 }
 LES_TIENS = "Les tiens"  # la rangée des siens, après celles de Vigie
+
+
+RENOMMES = {"Pas à fond": "Bruits de pas"}  # anciens noms, gardés dans les fichiers des versions d'avant
 
 
 def presets(ecran):
@@ -261,6 +264,14 @@ def chercher(texte, connus, combien=8):
 # ---------------------------------------------------------------- ce que l'utilisateur a choisi
 
 
+def a_jour(ecran, r):
+    """Un réglage de Vigie venu d'une version d'avant prend son nom d'aujourd'hui ; un réglage perso qui portait déjà ce nom-là en change, sinon il ne se choisirait plus."""
+    neuf = preset(ecran, RENOMMES.get(r.nom, r.nom))
+    if not neuf or r[1:] == neuf[1:]:
+        return neuf or r
+    return r._replace(nom=f"{r.nom} (à toi)") if r.nom in RENOMMES.values() else r
+
+
 # Les réglages en service, et celui de Vigie qui les remplace au besoin. Pour le micro : ne pas toucher à une voix sans qu'on le demande.
 PLACES = {"jeu": (CASQUE, "Pas et tirs"), "reste": (CASQUE, "Musique"), "micro": (MICRO, "Naturel")}
 
@@ -275,17 +286,21 @@ class Choix:
         except (OSError, ValueError):
             x = {}
         x = x if isinstance(x, dict) else {}
+        miens = x.get("miens")
+        miens = {e: [r for c in (miens if isinstance(miens, list) else ()) if (r := self._un(c, e))] for e in (CASQUE, MICRO)}
+        self.miens = {e: [a_jour(e, r) for r in siens] for e, siens in miens.items()}
         for place, (ecran, sinon) in PLACES.items():
             r = self._un(x.get(place), ecran)
-            setattr(self, place, preset(ecran, r.nom if r else sinon) or r)
-        miens = x.get("miens")
-        self.miens = {e: [r for c in (miens if isinstance(miens, list) else ()) if (r := self._un(c, e))] for e in (CASQUE, MICRO)}
+            r = a_jour(ecran, r) if r in miens[ecran] else r
+            setattr(self, place, preset(ecran, RENOMMES.get(r.nom, r.nom) if r else sinon) or r)
         self.auto = x.get("auto") is not False  # changer tout seul en jeu
         self.modele = x["modele"] if isinstance(x.get("modele"), str) else None  # le casque mesuré qui est le sien ; None : pas encore cherché
         self.corriger = x.get("corriger") is not False  # les défauts de ce casque-là
         appareils = x.get("appareils")
         appareils = appareils if isinstance(appareils, dict) else {}
         self.appareils = {e: a for e in (CASQUE, MICRO) if isinstance(a := appareils.get(e), str) and _GUID.fullmatch(a)}  # ceux que Vigie règle
+        self.actif = x.get("actif") is not False  # l'interrupteur de l'écran Son
+        self.suivait = x.get("suivait") is True  # éteint : Equalizer APO suivait-il Vigie juste avant ?
         self.partage = self._partage(x.get("partage"))  # [actif, volume pour soi, volume pour les autres, sortie choisie ou None] des partages Discord, ou None
 
     @staticmethod
@@ -304,6 +319,7 @@ class Choix:
         x = {place: coder(ecran, getattr(self, place)) for place, (ecran, _) in PLACES.items()} | {
             "miens": [coder(e, r) for e in (CASQUE, MICRO) for r in self.miens[e]],
             "auto": self.auto, "modele": self.modele, "corriger": self.corriger, "appareils": self.appareils, "partage": self.partage,
+            "actif": self.actif, "suivait": self.suivait,
         }  # fmt: skip
         neuf = self.chemin.with_suffix(".tmp")
         neuf.write_text(json.dumps(x, ensure_ascii=False, indent=1), "utf-8")
@@ -341,6 +357,7 @@ class Choix:
 
     def recevoir(self, ecran, r):
         """Ajoute un réglage reçu sans jamais écraser les siens ; rend celui qui est gardé."""
+        r = a_jour(ecran, r)
         if r in self.tous(ecran):
             return r
         nom, n = r.nom, 1

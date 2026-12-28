@@ -12,7 +12,8 @@ import droits
 import egaliseur
 import maj
 import son
-from dessin import COULEURS, FOND, Bouton, Champ, Coche, Flot, LeLien, Saisie, lier, melange, police
+from dessin import COULEURS, FOND, Bouton, Champ, Coche, Flot, Interrupteur, LeLien, Saisie, icone, lier, melange, police
+from mouvement import LENT, animer, arreter, en_route, fondre
 from egaliseur import A_MOI, BANDES, CASQUE, LES_TIENS, MICRO, MOINS, PAS, PLAT, PLEIN, PLUS, PRESETS, Refus, dire, frequence
 from lisse import Planche
 
@@ -21,6 +22,7 @@ ENVOYER_MS, SUIVRE_MS = 120, 150  # après le dernier geste ; entre deux regards
 ABSENT, A_POSER, ARRETE, EN_MARCHE = "absent", "à poser", "arrêté", "en marche"  # le moteur
 TELECHARGE, INSTALLE = "télécharge", "installe"
 JETER = "Supprimer ce réglage"
+MUET = "\ue74f"  # un haut-parleur barré
 PARTAGE = "partage"  # le troisième bouton du haut
 APPAREIL = {CASQUE: ("ce casque", "Périphériques de lecture"), MICRO: ("ce micro", "Périphériques de capture")}  # où les cocher : sa fenêtre suit la langue de Windows
 RATE_MICRO = "Vigie n'arrive pas à ouvrir ton micro. Est-il branché ? Windows le bloque peut-être : Paramètres, Confidentialité et sécurité, Microphone."
@@ -29,13 +31,17 @@ RATE_MICRO = "Vigie n'arrive pas à ouvrir ton micro. Est-il branché ? Windows 
 class Curseurs(tk.Canvas):
     """Dix curseurs, du grave à l'aigu, et la courbe qu'ils dessinent ensemble. Au clavier : les flèches."""
 
+    glisse = "etirer"
+
     COURSE, ROND = 150, 7.5
 
     def __init__(self, parent, px, change):
         super().__init__(parent, bg=FOND, highlightthickness=0, width=1, height=px(self.COURSE + 60), takefocus=True)
         self.px, self.change = px, change
         self.gains, self.vise, self.tenu, self.choisi = list(PLAT), None, None, 4
+        self.vus = list(PLAT)  # où en sont les curseurs quand un preset les fait bouger
         self.photo = self.prevu = None
+        self.dits = {}  # les valeurs déjà écrites
         doux = COULEURS["doux"]
         self.create_image(0, px(20), anchor="nw", tags="image")
         for i, f in enumerate(BANDES):
@@ -66,7 +72,15 @@ class Curseurs(tk.Canvas):
         self.itemconfigure("zone", state="normal" if zones else "hidden")
         if list(gains) != self.gains or not self.photo:
             self.gains = list(gains)
-            self._redessiner()
+            if self.photo:
+                animer(self, "vus", self.gains, self._peindre, LENT)
+            else:
+                self.vus = self.gains
+                self._redessiner()
+
+    def repeindre(self):
+        if self.photo:
+            self._peindre()
 
     @property
     def _large(self):
@@ -111,7 +125,9 @@ class Curseurs(tk.Canvas):
     def _changer(self, i, gain):
         gain = max(-PLEIN, min(PLEIN, round(gain / PAS) * PAS))
         if gain != self.gains[i]:
-            self.gains[i] = gain
+            arreter(self, "vus")
+            self.gains = [*self.gains[:i], gain, *self.gains[i + 1 :]]
+            self.vus = self.gains
             self._redessiner()
             self.change(tuple(self.gains))
 
@@ -134,23 +150,26 @@ class Curseurs(tk.Canvas):
             return
         plan, milieu, pas = Planche(l, h, FOND), self._y(0), self._large
         plan.traits([(0, milieu, l, milieu, c["trait"], 1)], 1)
-        suite = egaliseur.filtres(self.gains)
-        points = []
-        for k in range(121):
-            octave = k / 12 - 0.5  # de la moitié du premier curseur à la moitié du dernier
+        suite = egaliseur.filtres(self.vus)
+        points, finesse = [], 6 if en_route(self, "vus") else 12  # points par octave : moins pendant que ça bouge
+        for k in range(10 * finesse + 1):
+            octave = k / finesse - 0.5  # de la moitié du premier curseur à la moitié du dernier
             gain = egaliseur.reponse(suite, min(21000, 31.25 * 2**octave))
             points.append(((octave + 0.5) * pas, self._y(max(-PLEIN, min(PLEIN, gain)))))
-        plan.courbe(points, c["ok"], px(2) * 0.8, melange(FOND, c["ok"], 0.14), milieu)
+        plan.courbe(points, c["accent"], px(2) * 0.8, melange(FOND, c["accent"], 0.14), milieu)
         ici = self.tenu[0] if self.tenu else self.vise
         plan.traits([((i + 0.5) * pas, px(3), (i + 0.5) * pas, h - px(3), melange(c["trait"], c["texte"], 0.25 if i == ici else 0.06), 1) for i in range(len(BANDES))], px(3))
         clavier = self.choisi if self.focus_get() is self else None
-        for i, gain in enumerate(self.gains):
-            x, y = (i + 0.5) * pas, self._y(gain)
+        for i, (gain, vu) in enumerate(zip(self.gains, self.vus)):
+            x, y = (i + 0.5) * pas, self._y(vu)
             if i == clavier:
-                plan.disque(x, y, px(self.ROND + 2), c["ok"])
+                plan.disque(x, y, px(self.ROND + 2), c["accent"])
             plan.disque(x, y, px(self.ROND + (1 if i == ici and i != clavier else 0)), c["texte"])
-            self.itemconfigure(f"v{i}", text=dire(gain), fill=c["texte" if gain or i == ici else "doux"])
-        self.photo = plan.vers(self.photo if self.photo and self.photo.width() == plan.largeur else None)
+            dit = dire(gain), c["texte" if gain or i == ici else "doux"]
+            if self.dits.get(i) != dit:
+                self.dits[i] = dit
+                self.itemconfigure(f"v{i}", text=dit[0], fill=dit[1])
+        self.photo = plan.vers(self.photo)
         self.itemconfigure("image", image=self.photo)
 
 
@@ -183,9 +202,11 @@ class Rangees(tk.Frame):
 class Glissiere(tk.Canvas):
     """Un volume, couché : celui du micro en décibels, ou de `bas` à `haut`."""
 
+    glisse = "etirer"
+
     def __init__(self, parent, px, change, bas=MOINS, haut=PLUS, longueur=200, pas=1):
         super().__init__(parent, bg=FOND, highlightthickness=0, width=px(longueur + 20), height=px(24), takefocus=True, cursor="hand2")
-        self.px, self.change, self.valeur, self.photo = px, change, 0, None
+        self.px, self.change, self.valeur, self.vue, self.photo = px, change, 0, 0, None  # `vue` : où en est son rond
         self.bas, self.haut, self.longueur = bas, haut, longueur
         self.create_image(0, 0, anchor="nw", tags="image")
         for evenement in ("<Button-1>", "<B1-Motion>"):
@@ -193,27 +214,28 @@ class Glissiere(tk.Canvas):
         for touche, pas in (("<Left>", -pas), ("<Down>", -pas), ("<Right>", pas), ("<Up>", pas)):
             self.bind(touche, lambda _, pas=pas: self._changer(self.valeur + pas))
         for evenement in ("<FocusIn>", "<FocusOut>"):
-            self.bind(evenement, lambda _: self.after_idle(self._peindre))
-        self._peindre()
+            self.bind(evenement, lambda _: self.after_idle(self.repeindre))
+        self.repeindre()
 
     def montrer(self, valeur):
-        if valeur != self.valeur:
-            self.valeur = valeur
-            self._peindre()
+        self.valeur = valeur
+        animer(self, "vue", valeur, self.repeindre)
 
     def _changer(self, valeur):
         valeur = max(self.bas, min(self.haut, round(valeur)))
-        if valeur != self.valeur:
-            self.montrer(valeur)
+        if valeur != self.valeur:  # à la main : il suit la souris, sans retard
+            arreter(self, "vue")
+            self.valeur = self.vue = valeur
+            self.repeindre()
             self.change(valeur)
 
-    def _peindre(self):
+    def repeindre(self):
         px, c = self.px, COULEURS
         plan, y = Planche(px(self.longueur + 20), px(24), FOND), px(12)
-        zero, x = (px(10) + px(self.longueur) * (v - self.bas) / (self.haut - self.bas) for v in (0, self.valeur))
-        plan.traits([(px(10), y, px(self.longueur + 10), y, melange(c["trait"], c["texte"], 0.06), 1), (zero, y, x, y, c["ok"], 1)], px(3))
+        zero, x = (px(10) + px(self.longueur) * (v - self.bas) / (self.haut - self.bas) for v in (0, self.vue))
+        plan.traits([(px(10), y, px(self.longueur + 10), y, melange(c["trait"], c["texte"], 0.06), 1), (zero, y, x, y, c["accent"], 1)], px(3))
         if self.focus_get() is self:
-            plan.disque(x, y, px(9.5), c["ok"])
+            plan.disque(x, y, px(9.5), c["accent"])
         plan.disque(x, y, px(7.5), c["texte"])
         self.photo = plan.vers(self.photo)
         self.itemconfigure("image", image=self.photo)
@@ -267,29 +289,29 @@ class Moteur(tk.Frame):
         page, (ce, ou) = self.page, APPAREIL[self.page.ecran]
         nom = page.appareil.nom if page.appareil else ce
         if page.travail == TELECHARGE:
-            return "Je télécharge Equalizer APO…", f"{page.avance} %. Ensuite, Windows te demandera ton accord.", "Un instant…", ""
+            return "Téléchargement d'Equalizer APO…", f"{page.avance} %. Ensuite, Windows te demandera ton accord.", "Un instant…", ""
         if page.travail == INSTALLE:
             debut, fin = ("Clique sur Next, I Agree, Next, puis Install. Dans la liste, coche", "Ensuite, OK à chaque fenêtre, puis Finish.") if page.etat == ABSENT else ("Coche", "Ensuite, OK à chaque fenêtre.")
             a_cocher = [f"« {a.nom} » sous « {APPAREIL[e][1]} »" for e in page.presents if (a := page._branche(e)) and (e == page.ecran or page.etat == ABSENT)]
             return "À toi de jouer, dans la fenêtre d'Equalizer APO", f"{debut} {', et '.join(a_cocher)}. {fin} Le son du PC se coupe pendant son test : c'est normal.", "En attente…", ""
         if page.etat == EN_MARCHE:
             if page.ecran == MICRO:
-                return "C'est en marche : les autres t'entendent avec ce réglage", "Dans tes jeux et tes applis, même quand Vigie est fermée.", "", "Couper"
+                return "C'est en marche : les autres t'entendent avec ce réglage", "Dans tes jeux et tes applis, même quand Vigie est fermée.", "", "Désactiver"
             baisse = round(egaliseur.marge(egaliseur.filtres(page.correction, page.reglage.gains)))
             volume = f"Le son est baissé de {baisse} dB pour ne jamais grésiller : monte le volume de ton casque. " if baisse > 1 else ""
-            return "C'est en marche : ce que tu règles ici s'entend tout de suite", volume + "Si le logiciel de ton casque a aussi un égaliseur, laisse-le à plat.", "", "Couper"
+            return "C'est en marche : ce que tu règles ici s'entend tout de suite", volume + "Si le logiciel de ton casque a aussi un égaliseur, laisse-le à plat.", "", "Désactiver"
         if self.chiffres:
             gains = " · ".join(f"{frequence(f)} : {dire(g)}" for f, g in zip(BANDES, page.reglage.gains))
             quoi = "ton casque" if page.ecran == CASQUE else "ton micro"
             return f"À recopier dans le logiciel de {quoi} (G HUB, Synapse, iCUE…)", gains, *self._proposer(), "Masquer"
         return *{
-            ABSENT: ("Pour l'entendre dans tes jeux, il faut un moteur audio gratuit : Equalizer APO", page.rate or "Vigie le télécharge (12 Mo) et vérifie que c'est le bon fichier. Il n'est pas signé : Windows acceptera alors ce genre de module, jusqu'à ce que tu le désinstalles. Je n'ai trouvé personne banni d'un jeu à cause de lui, mais aucun anti-triche ne l'a promis."),
-            A_POSER: (f"Equalizer APO n'est pas encore posé sur {ce}", page.rate or f"Dans sa fenêtre, coche « {nom} » sous « {ou} », puis clique sur OK."),
-            ARRETE: ("Equalizer APO est prêt", page.rate or "Il ne suit pas encore ces réglages. Ce qu'il suit maintenant est gardé de côté, et revient si tu coupes. Pour l'enlever du PC : Paramètres de Windows, Applications."),
+            ABSENT: ("Pour l'entendre dans tes jeux, il faut un moteur audio gratuit : Equalizer APO", page.rate or "Vigie le télécharge (12 Mo) et vérifie que c'est le bon fichier. Il n'est pas signé : Windows acceptera alors ce genre de module, jusqu'à ce que tu le désinstalles. On ne connaît personne banni d'un jeu à cause de lui, mais aucun anti-triche ne l'a promis."),
+            A_POSER: (f"Equalizer APO n'est pas encore activé sur {ce}", page.rate or f"Dans sa fenêtre, coche « {nom} » sous « {ou} », puis clique sur OK."),
+            ARRETE: ("Equalizer APO est prêt", page.rate or "Il ne suit pas encore ces réglages. Ses réglages d'avant sont gardés de côté, et reviennent si tu désactives ceux de Vigie. Pour l'enlever du PC : Paramètres de Windows, Applications."),
         }[page.etat], *self._proposer(), "Sans l'installer" if page.etat == ABSENT else ""
 
     def _proposer(self):
-        return ({ABSENT: "Réessayer" if self.page.rate else "L'installer", A_POSER: "Le poser", ARRETE: "Utiliser ces réglages"}[self.page.etat],)
+        return ({ABSENT: "Réessayer" if self.page.rate else "L'installer", A_POSER: "L'activer", ARRETE: "Utiliser ces réglages"}[self.page.etat],)
 
 
 class PageSon(tk.Frame):
@@ -308,19 +330,23 @@ class PageSon(tk.Frame):
         self.etat, self.travail, self.avance, self.rate = ABSENT, "", 0, ""  # le moteur
         self.ecoute = self.envoi = None
 
-        self.champ = Champ(self, px)
+        self.champ = Champ(self, px, "Son")
         self.champ.pack(fill="x")
         rangee = tk.Frame(self.champ.cote, bg=FOND)
         rangee.pack(anchor="e")
+        self.interrupteur = Interrupteur(rangee, px, self._basculer, self.choix.actif)
+        self.interrupteur.pack(side="right", padx=(px(18), 0))
+        self.onglets = tk.Frame(rangee, bg=FOND)
+        self.onglets.pack(side="left")
         self.ecrans = {}
         for ecran, nom in ((CASQUE, "Casque"), (MICRO, "Micro"), (PARTAGE, "Partage Discord")):
-            self.ecrans[ecran] = Bouton(rangee, px, nom, lambda ecran=ecran: self.aller(ecran), hauteur=30)
+            self.ecrans[ecran] = Bouton(self.onglets, px, nom, lambda ecran=ecran: self.aller(ecran), hauteur=30)
             self.ecrans[ecran].pack(side="left", padx=(px(6), 0))
         self.autre = LeLien(self.champ.cote, px, "", self._montrer_appareils, "doux")
         self.moteur = Moteur(self)
         self.moteur.pack(side="bottom", fill="x", padx=px(28))
         self.zone = app.defilant(self)
-        self.zone.pack(fill="both", expand=True, padx=(px(28), px(18)))
+        self.zone.pack(fill="both", expand=True, padx=px(28))
         z = self.zone.contenu
 
         self.haut = tk.Frame(z, bg=FOND)  # ce qui ne se montre qu'au besoin, au-dessus des presets
@@ -389,6 +415,82 @@ class PageSon(tk.Frame):
         self.mot.pack(fill="x", pady=(0, px(10)))
         self.zone.suivre(self.mot, 0)
 
+        self.vide = tk.Frame(self, bg=FOND)  # à la place de tout, une fois éteint
+        milieu = tk.Frame(self.vide, bg=FOND)
+        milieu.place(relx=0.5, rely=0.42, anchor="center")
+        tk.Label(milieu, text=MUET, font=icone(40), fg=COULEURS["doux"], bg=FOND, bd=0).pack()
+        app.grand(milieu, "Cette fonctionnalité est désactivée", 15).pack(pady=(px(18), px(4)))
+        app.texte(milieu, "Ton casque et ton micro ont leur son normal. Tes réglages sont gardés.", 10, couleur="doux").pack()
+        Bouton(milieu, px, "Activer", self._basculer, principal=True, largeur=px(130)).pack(pady=(px(20), 0))
+        self.erreur = app.texte(self, "", 9, couleur="alerte")
+        if not self.choix.actif:
+            self._ranger()
+
+    # ------------------------------------------------------------ tout éteindre
+
+    def _basculer(self):
+        """Éteint, plus rien de cet écran n'agit sur le son. Rallumé, tout reprend comme avant."""
+        if self.travail:  # Equalizer APO est en train de s'installer
+            return
+        try:
+            if self.choix.actif:
+                self._eteindre()
+            else:
+                self._rallumer()
+        except OSError:
+            self.erreur.configure(text="Vigie n'a pas pu changer le son du PC. Un antivirus la bloque peut-être : réessaie dans un instant.")
+            self.erreur.pack(fill="x", padx=self.px(28), after=self.champ)
+            return
+        self.erreur.pack_forget()
+        self.app.menu.eteindre("son", not self.choix.actif)
+        self.interrupteur.montrer(self.choix.actif, lambda: fondre(self, self._ranger))
+
+    def _eteindre(self):
+        self._arreter_l_ecoute()
+        if self.partage:
+            self.partage.liberer()  # garde un volume qui vient de bouger
+        self.choix.suivait = bool(apo.dossier() and apo.en_marche(apo.dossier()))
+        apo.rendre()
+        self.choix.actif = False
+        self.choix.garder()
+        if self.app.partage:
+            self.app.partage.couper()
+
+    def _rallumer(self):
+        if self.choix.suivait and apo.dossier():
+            apo.prendre(apo.dossier())
+        self.choix.actif = True
+        self.choix.garder()
+        if self.choix.partage and self.choix.partage[0]:
+            self.app.ouvrir_partage().activer(*self.choix.partage[1:])
+
+    def _ranger(self):
+        """Montre les réglages, ou l'écran vide."""
+        if self.choix.actif:
+            if self.en_partage:  # éteint puis rallumé d'un double-clic
+                self._quitter_le_partage()
+            self.vide.pack_forget()
+            self.onglets.pack(side="left")
+            self._poser_les_reglages()
+            self.montrer()
+            self._envoyer()
+            return
+        if self.en_partage:
+            self._quitter_le_partage()
+        for x in (self.moteur, self.zone, self.autre, self.onglets):
+            x.pack_forget()
+        self.champ.dire("", "", "doux")
+        self.vide.pack(fill="both", expand=True)
+
+    def _poser_les_reglages(self):
+        self.moteur.pack(side="bottom", fill="x", padx=self.px(28))
+        self.zone.pack(fill="both", expand=True, padx=self.px(28))
+
+    def _quitter_le_partage(self):
+        self.en_partage = False
+        self.partage.liberer()
+        self.partage.pack_forget()
+
     # ------------------------------------------------------------ ce qui se montre
 
     def _branche(self, ecran):
@@ -413,6 +515,8 @@ class PageSon(tk.Frame):
         self.liberer()  # rouverte sans avoir été cachée : repartir du réglage du moment
         self.visible = True
         self.en_jeu = bool(self.app.surveillance.en_jeu)
+        if not self.choix.actif:
+            return
         self.presents = {ecran: son.appareils(ecran) for ecran in (CASQUE, MICRO)}
         self.connus = egaliseur.casques()
         if self.en_partage:
@@ -437,6 +541,8 @@ class PageSon(tk.Frame):
             self._envoyer()
         self.connus = {}
 
+    partir = liberer
+
     def jeu_change(self, en_jeu):
         """Un jeu commence ou finit pendant que l'écran est ouvert."""
         if self.visible and self.choix.auto and en_jeu != self.en_jeu:
@@ -444,15 +550,16 @@ class PageSon(tk.Frame):
             self._tout_montrer()
 
     def aller(self, ecran):
+        if ecran != (PARTAGE if self.en_partage else self.ecran):
+            fondre(self, lambda: self._aller(ecran))
+
+    def _aller(self, ecran):
         if ecran == PARTAGE:
             self._montrer_le_partage()
             return
         if self.en_partage:
-            self.en_partage = False
-            self.partage.liberer()
-            self.partage.pack_forget()
-            self.moteur.pack(side="bottom", fill="x", padx=self.px(28))
-            self.zone.pack(fill="both", expand=True, padx=(self.px(28), self.px(18)))
+            self._quitter_le_partage()
+            self._poser_les_reglages()
             self._tout_montrer()
         if ecran != self.ecran:
             self._arreter_l_ecoute()
@@ -488,14 +595,14 @@ class PageSon(tk.Frame):
         for ecran, bouton in self.ecrans.items():
             if bouton.principal != (ecran == ici):
                 bouton.principal = ecran == ici
-                bouton._peindre()
+                bouton._suivre()
 
     def _replier(self):
         for x in (self.appareils, self.modeles, self.nom):
             x.pack_forget()
 
     def _tout_montrer(self):
-        if self.en_partage:
+        if self.en_partage or not self.choix.actif:
             return
         px, r, a, micro = self.px, self.reglage, self.appareil, self.ecran == MICRO
         rien = "Aucun micro branché" if micro else "Aucun casque branché"
@@ -675,7 +782,7 @@ class PageSon(tk.Frame):
         if not nom:
             self.dire("Donne-lui d'abord un nom.", "alerte")
         elif nom == A_MOI or egaliseur.preset(self.ecran, nom):
-            self.dire("Ce nom est déjà pris par un preset de Vigie.", "alerte")
+            self.dire("Ce nom est déjà pris par un réglage de Vigie.", "alerte")
         else:
             r = self.reglage._replace(nom=nom)
             self.choix.ajouter(self.ecran, r)
@@ -882,7 +989,7 @@ class PageSon(tk.Frame):
         try:
             apo.prendre(apo.dossier())
         except OSError:
-            self.rate = "Vigie n'a pas pu changer ses réglages. Un antivirus la bloque peut-être."
+            self.rate = "Vigie n'a pas pu changer les réglages d'Equalizer APO. Un antivirus la bloque peut-être."
         self._envoyer()
         self._regarder_le_moteur()
         self._tout_montrer()
@@ -892,7 +999,7 @@ class PageSon(tk.Frame):
         try:
             apo.rendre()
         except OSError:
-            self.rate = "Vigie n'a pas pu rendre la main. Réessaie dans un instant."
+            self.rate = "Vigie n'a pas pu remettre le son d'avant. Réessaie dans un instant."
         self._regarder_le_moteur()
         self._tout_montrer()
         self._faire_entendre()

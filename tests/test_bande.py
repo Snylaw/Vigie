@@ -324,14 +324,14 @@ class TestOptimiser(Base):
     def test_le_5ghz_bugue_plus(self):
         """Mesuré moins bon ici : ni à corriger, ni dans « Tout corriger », et la tuile dit pourquoi."""
         for ici in (LENTE, RAPIDE):
-            self.assertIn("Pas conseillé chez toi : aux mêmes heures, ça bugue 6 fois par heure en 5 GHz, contre 2 fois", self.aide(ici, PIRE))
+            self.assertIn("Pas conseillé chez toi : aux mêmes heures, ça rame 6 fois par heure en 5 GHz, contre 2 fois", self.aide(ici, PIRE))
         self.b.active = True
         for ici in (LENTE, RAPIDE):
             self.assertIn("Coupe ce réglage, puis choisis « Box »", self.aide(ici, PIRE))
             self.assertNotIn("Coupe ce réglage", self.aide(ici, MIEUX))
 
     def test_ce_que_disent_les_mesures(self):
-        self.assertIn("aux mêmes heures, ça bugue 6 fois par heure en 2,4 GHz, contre 2 fois en 5 GHz.", self.lu(LENTE, MIEUX).ligne.detail)
+        self.assertIn("aux mêmes heures, ça rame 6 fois par heure en 2,4 GHz, contre 2 fois en 5 GHz.", self.lu(LENTE, MIEUX).ligne.detail)
         self.assertIn("pas de vraie différence", self.lu(LENTE, PAREIL).ligne.detail)
         for duel in (None, PAREIL._replace(peu=0, beaucoup=0, sur=False)):
             self.assertNotIn("mesures", self.lu(LENTE, duel).ligne.detail)

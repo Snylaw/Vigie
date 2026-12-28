@@ -9,6 +9,7 @@ import re
 import subprocess
 from collections import namedtuple
 
+import icones
 from pilotes import Resultat
 
 GRAVE, _, _, A_FAIRE = range(4)  # mêmes rangs que dans pilotes : la page est commune
@@ -16,7 +17,7 @@ DELAI_S = 90
 MAGASIN = "ms-windows-store://pdp/?productid=9NBLGGH4NNS1"  # « Programme d'installation d'application », qui contient winget
 
 Logiciel = namedtuple("Logiciel", "nom id version nouvelle")
-Ligne = namedtuple("Ligne", "etat titre detail bouton lien", defaults=["", "", ""])  # `etat` None : intertitre
+Ligne = namedtuple("Ligne", "etat titre detail bouton lien icone", defaults=["", "", "", ""])  # `etat` None : intertitre ; `icone` : voir icones.lire, None si ce n'est pas un logiciel
 
 # Versions dangereuses, vérifiées le 23/12/2026 : CVE-2025-8088 et CVE-2026-14191 (WinRAR), CVE-2025-11001 et la faille XZ corrigée en 26.02 (7-Zip).
 _EXPLOITEE = "Ta version a une faille déjà utilisée par des pirates : ouvrir une archive piégée peut suffire à infecter le PC."
@@ -51,7 +52,7 @@ def _winget(*arguments, sortie=True):
 
 
 def verifier():
-    return analyser(_winget("upgrade"))
+    return analyser(_winget("upgrade"), {nom_court(nom).lower(): fichier for nom, fichier in icones.des_logiciels().items()})
 
 
 # ---------------------------------------------------------------- liste
@@ -100,14 +101,21 @@ def _bouton(*liste):
     return {"bouton": "Mettre à jour" if len(liste) == 1 else "Tout mettre à jour", "lien": "faire:" + ",".join(ids)} if ids else {}
 
 
-def analyser(reponse):
+def _icone(x, dessins):
+    """`dessins` : {nom en minuscules: fichier}. winget coupe les noms trop longs par « … »."""
+    nom = x.nom.lower()
+    trouve = dessins.get(nom) or nom.endswith("…") and next((y for n, y in dessins.items() if n.startswith(nom[:-1])), "")
+    return trouve or icones.PAQUET + x.id
+
+
+def analyser(reponse, dessins={}):
     if reponse is None or (reponse[0] == 0x8A150002):  # absent, ou trop vieux pour comprendre la demande
-        aide = Ligne(A_FAIRE, "Installe ou mets à jour winget", "C'est l'outil de Windows qui sait tout ça. Il s'appelle « Programme d'installation d'application » dans le Microsoft Store.", "Ouvrir le Store", MAGASIN)
-        return Resultat("Impossible de vérifier", [aide], "winget ne répond pas sur ce PC.")
+        aide = Ligne(A_FAIRE, "Il manque un outil de Windows", "C'est lui qui trouve et installe les nouvelles versions. Il s'appelle « Programme d'installation d'application » dans le Microsoft Store.", "Ouvrir le Store", MAGASIN, None)
+        return Resultat("Impossible de vérifier", [aide], "L'outil d'installation de Windows ne répond pas sur ce PC.")
     code, texte = reponse
     liste = lire(texte)
     if not liste and code not in (0, 0x8A15002B, 0x8A150014):
-        return Resultat("La vérification a échoué", [], f"winget n'a pas pu répondre (code {code:X}). Vérifie ta connexion et réessaie.")
+        return Resultat("La vérification a échoué", [], f"Windows n'a pas pu répondre (code {code:X}). Vérifie ta connexion et réessaie.")
     urgents, autres, dev, composants, seuls = ([] for _ in range(5))
     for x in sorted(liste, key=lambda x: x.nom.lower()):
         if faille(x):
@@ -120,7 +128,7 @@ def analyser(reponse):
             (dev if x.id.startswith(DEVELOPPEMENT) else autres).append(x)
 
     def ligne(x, etat=A_FAIRE, avant=""):
-        return Ligne(etat, x.nom, f"{avant}Installé : {x.version}. Nouvelle version : {x.nouvelle}.", **_bouton(x))
+        return Ligne(etat, x.nom, f"{avant}Installé : {x.version}. Nouvelle version : {x.nouvelle}.", **_bouton(x), icone=_icone(x, dessins))
 
     lignes = [ligne(x, GRAVE, f"{faille(x)} ") for x in urgents]
     if autres:
@@ -139,7 +147,7 @@ def analyser(reponse):
         titre = f"{reste} mise{'s' * (reste > 1)} à jour disponible{'s' * (reste > 1)}"
     else:
         titre = "Tes logiciels sont à jour"
-    note = "D'après winget, l'outil d'installation de Windows."
+    note = "D'après l'outil d'installation de Windows."
     if n or reste:
         note += " Ferme le logiciel avant de le mettre à jour. Windows peut te demander ton accord : regarde aussi la barre des tâches."
     return Resultat(titre, lignes, note)
@@ -158,10 +166,10 @@ _ERREURS = {
     0x8A15010A: "Il faut d'abord redémarrer le PC.",
     0x8A15010C: "Tu as annulé la mise à jour.",
     0x8A15010F: "Ce PC interdit cette installation.",
-    0x8A150011: "Le fichier téléchargé ne correspond pas à celui attendu : winget l'a refusé, par sécurité. Réessaie demain.",
+    0x8A150011: "Le fichier téléchargé ne correspond pas à celui attendu : Windows l'a refusé, par sécurité. Réessaie demain.",
     0x8A150041: "Il faut accepter sa licence : mets-le à jour depuis le logiciel lui-même.",
-    0x8A15002B: "winget ne sait pas remplacer cette installation : mets-le à jour depuis le logiciel lui-même.",
-    0x8A150014: "winget ne le trouve plus sur ce PC.",
+    0x8A15002B: "Windows ne sait pas remplacer cette installation : mets-le à jour depuis le logiciel lui-même.",
+    0x8A150014: "Windows ne le trouve plus sur ce PC.",
 }
 _REDEMARRER = (0x8A150109, 0x8A15010B)
 
@@ -183,7 +191,7 @@ def bilan(codes):
     if not rates:
         return True, ("C'est à jour." if len(codes) == 1 else "Tout est à jour.") + redemarrer
     code = next(iter(rates.values()))
-    raison = _ERREURS.get(code) or ("winget ne répond pas." if code is None else f"L'installation n'a pas abouti (code {code:X}). Si tu as refusé l'accord demandé par Windows, réessaie ; sinon, mets-le à jour depuis le logiciel lui-même.")
+    raison = _ERREURS.get(code) or ("L'outil d'installation de Windows ne répond pas." if code is None else f"L'installation n'a pas abouti (code {code:X}). Si tu as refusé l'accord demandé par Windows, réessaie ; sinon, mets-le à jour depuis le logiciel lui-même.")
     if len(codes) > 1:
         raison = f"{len(codes) - len(rates)} sur {len(codes)} à jour. Pour {', '.join(rates)} : {raison[0].lower()}{raison[1:]}"
     return False, raison + redemarrer

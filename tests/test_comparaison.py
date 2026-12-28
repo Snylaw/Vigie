@@ -47,7 +47,7 @@ class TestComparaison(unittest.TestCase):
     def test_trop_tot(self):
         r = comparer(serie(90, 90, reglages=AVANT) + serie(120), "partie")
         self.assertIn("+33 % pour l'instant, trop tôt", r.titre)
-        self.assertIn("1 partie avec les anciens et 2 parties avec les nouveaux réglages", r.detail)
+        self.assertIn("1 partie avec les anciens réglages et 2 parties avec les nouveaux réglages", r.detail)
 
     def test_plusieurs_changements(self):
         r = comparer(serie(90, 91, 90, reglages=AVANT) + serie(120, 121, 120, reglages=APRES.replace("3200", "3600")), "partie")
@@ -65,7 +65,7 @@ class TestComparaison(unittest.TestCase):
         # Inutile alors de proposer d'en changer un.
         for n in (1, 3):
             self.assertIn("aucun réglage ne peut lui en donner plus", comparer(serie(119) + serie(*[119] * n, limite=PLAFOND), "partie").detail)
-            self.assertIn("un réglage dans Optimiser et rejoue", comparer(serie(119, limite=PLAFOND) + serie(*[91] * n), "partie").detail)
+            self.assertIn("un réglage dans Optimisation et rejoue", comparer(serie(119, limite=PLAFOND) + serie(*[91] * n), "partie").detail)
         # La limite montée de 60 à 120, ou le jeu enfin assez rapide pour l'atteindre : de vrais gains.
         for avant, limite in (((60, 60, 59), PLAFOND), ((90, 91, 90), FIL)):
             r = comparer(serie(*avant, reglages=AVANT, limite=limite) + serie(120, 119, 120, limite=PLAFOND), "partie")

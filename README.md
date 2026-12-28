@@ -1,6 +1,8 @@
+<img src="ressources/logo.svg" width="80" alt="">
+
 # Vigie
 
-Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des presets à partager entre potes.
+Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
 
 ## Installer
 
@@ -20,7 +22,7 @@ Vigie regarde ici toutes les 2 minutes s'il existe une nouvelle version. Elle ne
 
 ## Le son
 
-L'onglet Son règle ton casque et ton micro : des presets, tes propres réglages, et un code à copier pour les donner à un pote. Pour les entendre dans tes jeux, il faut [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), un moteur audio gratuit. Vigie ne l'installe que si tu le demandes : elle le prend sur son site officiel et vérifie que c'est le bon fichier. Il n'est pas signé par Microsoft : tant qu'il est installé, Windows accepte ce genre de module audio. Sans lui, Vigie te donne les chiffres à recopier dans le logiciel de ton casque.
+L'onglet Son règle ton casque et ton micro : des réglages tout prêts, tes propres réglages, et un code à copier pour les donner à un pote. Pour les entendre dans tes jeux, il faut [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), un moteur audio gratuit. Vigie ne l'installe que si tu le demandes : elle le prend sur son site officiel et vérifie que c'est le bon fichier. Il n'est pas signé par Microsoft : tant qu'il est installé, Windows accepte ce genre de module audio. Sans lui, Vigie te donne les chiffres à recopier dans le logiciel de ton casque.
 
 « Partage Discord » donne deux volumes à ce que tu partages : un pour toi, un pour ceux qui te regardent. Tu l'actives une fois ; ensuite, ça se met en route tout seul dès que tu partages un jeu, une appli ou ton écran sur Discord, et ça s'arrête avec le partage. Pendant ce temps, tes applis jouent sur une sortie audio que tu n'écoutes pas (prise optique, son d'un écran…) et Vigie te les rejoue dans ton casque, avec 2 centièmes de seconde de retard et en stéréo. Rien à installer.
 
@@ -35,18 +37,19 @@ Vigie est écrite en Python, avec la bibliothèque standard seule. Pour la lance
 | Dossier | Contenu |
 | --- | --- |
 | `vigie/` | Le programme : un fichier par sujet. |
-| `ressources/` | Les icônes, la liste des pièces de l'onglet Config et les casques mesurés de l'onglet Son. |
+| `ressources/` | Les icônes, les sons, la liste des pièces de l'onglet Composants et les casques mesurés de l'onglet Son. |
 | `tests/` | Les tests. |
 | `outils/` | La fabrication et la signature de l'installateur, et l'assemblage des listes de pièces et de casques. |
 
 Dans `vigie/`, on s'y retrouve ainsi :
 
-- **La fenêtre :** `surveille`, les écrans `page_*`, `dessin`, `lisse` et `plateau` (l'icône près de l'heure).
+- **La fenêtre :** `surveille`, les écrans `page_*`, `plateau` (l'icône près de l'heure).
+- **Le dessin :** `dessin` (boutons, cartes, menu, cercle), `lisse` (traits et courbes), `icones` et `traceur` (les icônes, et leur tracé), `orbite` (l'écran Connexion), `loupe` (son cercle sous la souris), `mouvement` (les animations), `ouverture` (le logo au lancement), `bruits` (les deux sons).
 - **La connexion :** `moteur`, `debit`, `diagnostic`, `bande`, `wifi`, `liaisons`, `rythme`, `services`, `programmes`.
 - **Les jeux et les performances :** `performances`, `comparaison`, `photo`, `jeu`, `reglages_jeux`, `optimiser_jeux`, `priorites`.
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
 - **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`.
-- **L'onglet Config :** `atelier`, `composants`, `configurateur`, `pieces`.
+- **L'onglet Composants :** `atelier`, `composants`, `configurateur`, `pieces`.
 - **L'onglet Son :** `egaliseur` (réglages et codes), `apo` (le moteur), `son` (la démo et l'essai du micro). Pour le partage à deux volumes : `direct` (voit quand Discord partage), `partage`, `renvoi` (le programme à part qui rejoue le son), `detours` (la sortie de chaque appli), `wasapi`.
 - **Le reste :** `demarrage` (emplacements et raccourcis), `droits` et `acces` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).
 

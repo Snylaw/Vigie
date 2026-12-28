@@ -331,7 +331,7 @@ CORRECTIONS = {
     "gsync": Correction("G-Sync", "oui", _lire_gsync, _mettre_gsync),
     "gsync_commun": Correction("G-Sync permis dans le pilote", "1", *_nvidia(oublis.GSYNC), r"absent|[012]"),
     "limite": Correction("Sans limite d'images NVIDIA", ABSENT, *_nvidia(oublis.LIMITE), r"absent|\d{1,4}"),
-    "planification": Correction("Planification GPU matérielle", "2", *_registre(_SYSTEME + r"\Control\GraphicsDrivers", "HwSchMode"), r"absent|[012]", True),
+    "planification": Correction("Tâches gérées par la carte graphique", "2", *_registre(_SYSTEME + r"\Control\GraphicsDrivers", "HwSchMode"), r"absent|[012]", True),
     "horloge": Correction("Horloge rapide de Windows", "non", lambda: "oui" if oublis.horloge_lente() else "non", _mettre_horloge, r"oui|non", True, False),
     "echange": Correction("Mémoire de secours", r"?:\pagefile.sys", *_registre(_MEMOIRE, "PagingFiles", winreg.REG_MULTI_SZ), rf"(?i)aucun|absent|{_ECHANGE}(?:\|{_ECHANGE})*", True),
     "trim": Correction("Entretien des SSD", "0", lambda: _lire(_SYSTEME + r"\Control\FileSystem", "DisableDeleteNotification"), lambda v: _commande("fsutil.exe", "behavior", "set", "DisableDeleteNotify", v), r"[01]"),

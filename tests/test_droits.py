@@ -165,7 +165,7 @@ class Accord(unittest.TestCase):
             ([b"autre"], (), ABSENT),
             ([MOI], (), BIENTOT),
             ([MOI], (JOURNAL,), DONNE),
-            ([], (JOURNAL,), ABSENT),  # retiré dans Optimiser : Windows ne le verra qu'au prochain démarrage, Vigie s'arrête tout de suite
+            ([], (JOURNAL,), ABSENT),  # retiré dans Optimisation : Windows ne le verra qu'au prochain démarrage, Vigie s'arrête tout de suite
             ([], (ADMINISTRATEURS,), DONNE),  # Windows réglé pour ne jamais demander
         ):
             self.groupe, self.jeton = groupe, set(jeton)

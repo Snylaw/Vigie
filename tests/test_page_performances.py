@@ -19,7 +19,7 @@ def partie(**change):
 class TestExplication(unittest.TestCase):
     def test_jeu_a_sa_limite(self):
         dit = expliquer(partie(limite=PLAFOND, **{"images/s le plus souvent": "120 (91 %)"}))
-        self.assertTrue(dit.startswith("Partie : le jeu est à son maximum. Il tient"), dit)
+        self.assertTrue(dit.startswith("Partie : le jeu est à son maximum. Ton PC suit"), dit)
 
     def test_ne_pas_accuser_sans_savoir(self):
         """Avant la 3.18, ou sans les images, un jeu à sa limite passait pour un jeu freiné."""
@@ -76,7 +76,7 @@ class TestPage(Ecran):
         self.app.droits.accord = DONNE
         p = self.page()
         self.assertIsNone(self.dire(p))
-        self.app.droits.accord = ABSENT  # retiré dans Optimiser, puis de retour ici
+        self.app.droits.accord = ABSENT  # retiré dans Optimisation, puis de retour ici
         p.montrer()
         self.racine.update()
         self.assertIn("une seule fois", self.dire(p)[0])
