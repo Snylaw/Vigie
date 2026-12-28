@@ -374,6 +374,19 @@ class TestFenetre(unittest.TestCase):
         erreur.assert_called_once()
         self.assertEqual((f.attributes("-alpha"), f.attributes("-topmost")), (1.0, 0))
 
+    def test_nait_cachee(self):
+        """Lancée avec Windows, elle ne se voit pas, même un instant. Ouverte ensuite, elle n'est plus transparente."""
+        f = surveille.Fenetre(self.dossier, transparente=True)
+        self.addCleanup(f.quitter)
+        self.assertEqual(f.attributes("-alpha"), 0.0)
+        with mock.patch.object(f.plateau, "present", True):
+            f.reprendre("cachee")
+        self.assertEqual((f.state(), f.opacite, f.attributes("-alpha")), ("withdrawn", 1.0, 1.0))
+        f.geometry("+-9000+0")
+        f.ouvrir()
+        f.update()
+        self.assertEqual((f.state(), f.attributes("-alpha")), ("normal", 1.0))
+
     def test_quittee_pendant_l_ouverture(self):
         """Une mise à jour ou l'installateur peut la fermer avant même qu'elle se montre : elle s'arrête, sans message d'erreur."""
         f = surveille.Fenetre(self.dossier)
