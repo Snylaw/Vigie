@@ -33,6 +33,7 @@ for _f, _args, _rend in (
     (_u.InvalidateRect, (c_void_p, c_void_p, c_int), c_int),
     (_u.TrackMouseEvent, (c_void_p,), c_int),
     (_u.PostMessageW, (c_void_p, wintypes.UINT, c_size_t, c_ssize_t), c_int),
+    (_u.DefWindowProcW, (c_void_p, wintypes.UINT, c_size_t, c_ssize_t), c_ssize_t),
     (_u.SetWindowPos, (c_void_p, c_void_p, c_int, c_int, c_int, c_int, wintypes.UINT), c_int),
     (_s.SHAppBarMessage, (wintypes.DWORD, c_void_p), c_size_t),
     (_c.SetWindowSubclass, (c_void_p, _APPEL, c_size_t, c_size_t), c_int),
@@ -44,6 +45,7 @@ for _f, _args, _rend in (
 FERMER, AGRANDIR, REDUIRE = "fermer", "agrandir", "reduire"
 _BOUTONS = {20: FERMER, 9: AGRANDIR, 8: REDUIRE}  # HTCLOSE, HTMAXBUTTON, HTMINBUTTON
 _DEPUIS_LA_DROITE = (20, 9, 8)
+_ORDRES = 0xF020, 0xF030, 0xF060, 0xF120  # réduire, agrandir, fermer, rétablir
 _PASSER = -1  # HTTRANSPARENT : c'est la fenêtre qui répond
 _suivies = {}  # fenêtre de Windows : la fonction qui reçoit ses messages
 
@@ -159,6 +161,8 @@ class Cadre:
                     ordre = {FERMER: 0xF060, REDUIRE: 0xF020, AGRANDIR: 0xF120 if _u.IsZoomed(h) else 0xF030}[tenu]
                     _u.PostMessageW(h, 0x112, ordre, l)  # WM_SYSCOMMAND
                 return 0
+        elif message == 0x112 and w & 0xFFF0 in _ORDRES:  # WM_SYSCOMMAND : pendant la visite guidée, qui garde les clics (grab_set), Tk le jetterait
+            return _u.DefWindowProcW(h, message, w, l)
         elif message == 0x86:  # WM_NCACTIVATE
             self._noter(actif=bool(w))
         elif message == 0x47:  # WM_WINDOWPOSCHANGED : Tk garde WM_SIZE pour lui

@@ -97,6 +97,20 @@ class TestCadre(unittest.TestCase):
         self.r.update()
         ferme.assert_called_once()
 
+    def test_repond_pendant_la_visite(self):
+        """Une autre fenêtre garde les clics : on peut quand même fermer et réduire, depuis la barre de titre ou celle des tâches."""
+        ferme, voile = mock.Mock(), tk.Toplevel(self.r)
+        self.r.protocol("WM_DELETE_WINDOW", ferme)
+        voile.geometry("1x1+-9000+0")
+        voile.update()
+        voile.grab_set()
+        self.envoyer(0x112, 0xF060)
+        self.r.update()
+        ferme.assert_called_once()
+        self.envoyer(0x112, 0xF020)
+        self.r.update()
+        self.assertTrue(cadre._u.IsIconic(self.c.h))
+
     def test_les_boutons_se_repeignent(self):
         dessin.preparer_polices(self.r)
         self.r.configure(bg="#202020")
