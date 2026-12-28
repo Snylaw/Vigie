@@ -28,7 +28,7 @@ from dessin import COULEURS, Bouton, Champ, Choix, Defilant, EnTete, Heures, Inf
 from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Surveillance, etat_memoire, nombre, ouvrir_dossier
-from mouvement import LENT, VITE, Pile, animer, fondre, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
+from mouvement import LENT, VITE, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
 from ouverture import Ouverture
 from programmes import INCONNU
@@ -676,6 +676,8 @@ class Fenetre(tk.Tk):
         """Fenêtre cachée : rend la mémoire de ce qui ne se voit plus. Chaque écran se redessine quand il revient."""
         self.deja_vus.clear()
         oublier_le_pli(self)
+        for pile in (self.pile, self.pile_onglets):
+            pile.isoler()
         self.cadran.liberer()
         for page in self.ecrans.values():
             if hasattr(page, "liberer"):
@@ -1212,9 +1214,15 @@ class Fenetre(tk.Tk):
 
     def ouvrir(self):
         self._fermer_apercu()
-        self.deiconify()
+        if self.state() == "withdrawn":
+            montrer_d_un_coup(self, self._montrer)
+        else:
+            self.deiconify()
+            self._montrer()
         self.lift()
         self.focus_force()
+
+    def _montrer(self):
         self._montrer_mesure()
         self._proposer_acces()
         if self.ecran in ("config", "son", "disques"):  # les premiers se sont vidés quand la fenêtre s'est cachée, le dernier montrerait une vieille santé

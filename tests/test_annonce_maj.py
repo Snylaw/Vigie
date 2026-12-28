@@ -248,6 +248,7 @@ class TestReprise(unittest.TestCase):
         """Config se vide quand la fenêtre se cache, et la santé des disques a pu changer. Les autres n'ont rien à refaire."""
         for ecran, fois in (("config", 1), ("disques", 1), ("connexion", 0), ("pilotes", 0)):
             f = mock.Mock(ecran=ecran)
+            f._montrer = lambda: F._montrer(f)
             F.ouvrir(f)
             self.assertEqual((f.deiconify.call_count, f.ecran_affiche.montrer.call_count), (1, fois), ecran)
 
