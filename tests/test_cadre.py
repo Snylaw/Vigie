@@ -23,7 +23,9 @@ cadre._u.SendMessageW.argtypes, cadre._u.SendMessageW.restype = (ctypes.c_void_p
 
 class TestCadre(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(gc.enable)
+        faux = mock.patch.object(cadre, "gc")  # tester.py règle déjà le vrai
+        self.gc = faux.start()
+        self.addCleanup(faux.stop)
         self.addCleanup(gc.collect)
         self.r = tk.Tk()
         self.addCleanup(self.r.destroy)
@@ -116,11 +118,10 @@ class TestCadre(unittest.TestCase):
 
     def test_menage(self):
         """Python ne le fait plus de lui-même : jeter une image pendant un appel de Windows l'arrêterait net."""
-        self.assertFalse(gc.isenabled())
-        with mock.patch.object(cadre.gc, "collect") as passe:
-            for _ in range(300):
-                self.c.menage()
-        self.assertEqual([x.args[0] for x in passe.call_args_list], [1] * 299 + [2])
+        self.gc.disable.assert_called_once()
+        for _ in range(300):
+            self.c.menage()
+        self.assertEqual([x.args[0] for x in self.gc.collect.call_args_list], [1] * 299 + [2])
 
     def test_fermee_elle_ne_laisse_rien(self):
         r = tk.Tk()
@@ -138,9 +139,9 @@ class TestRefus(unittest.TestCase):
         self.addCleanup(r.destroy)
         r.update_idletasks()
         for reponses in ([0], [1, 0]):
-            with self.subTest(reponses), mock.patch.object(cadre._c, "SetWindowSubclass", side_effect=reponses):
+            with self.subTest(reponses), mock.patch.object(cadre._c, "SetWindowSubclass", side_effect=reponses), mock.patch.object(cadre, "gc") as ramasse:
                 self.assertIsNone(cadre.installer(r, HAUT, BOUTON, BORD))
-                self.assertEqual((cadre._suivies, gc.isenabled()), ({}, True))
+                self.assertEqual((cadre._suivies, ramasse.disable.called), ({}, False))
 
 
 if __name__ == "__main__":

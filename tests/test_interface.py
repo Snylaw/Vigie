@@ -472,15 +472,21 @@ class TestFenetre(unittest.TestCase):
             self.assertAlmostEqual(cadre.top + cadre.bottom, libre.top + libre.bottom, delta=4)
 
     def test_barre_de_titre(self):
-        """Celle de Vigie, avec ses trois boutons au-dessus de la page ; si elle ne peut pas s'installer, celle de Windows, comme avant."""
+        """Celle de Vigie, avec ses trois boutons au-dessus de la page."""
         f = self.ouvrir()
         self.assertEqual((f.corps.winfo_y(), f.boutons_fenetre.winfo_x() + f.boutons_fenetre.winfo_width()), (f.cadre.haut, f.winfo_width()))
-        haut = f.corps.winfo_height()
+        self.assertAlmostEqual(f.corps.winfo_height(), f.px(788), delta=f.px(8))  # la page garde sa hauteur
+
+    def test_barre_de_windows(self):
+        """Quand celle de Vigie ne peut pas s'installer : la page est à sa place d'avant, et le logo n'a où aller que menu déplié."""
         with mock.patch.object(surveille.cadre, "installer", return_value=None):
             f = self.ouvrir()
         self.assertFalse(hasattr(f, "boutons_fenetre"))
-        self.assertEqual(f.corps.winfo_y(), f.px(2))
-        self.assertAlmostEqual(f.corps.winfo_height(), haut, delta=f.px(8))  # la page garde sa hauteur
+        self.assertEqual((f.corps.winfo_y(), f.marque.winfo_ismapped()), (f.px(2), 1))
+        self.assertAlmostEqual(f.corps.winfo_height(), f.px(788), delta=f.px(8))
+        f._plier()
+        f.update()
+        self.assertEqual(f.marque.winfo_ismapped(), 0)
 
     def test_replier_le_menu(self):
         f = self.ouvrir()
