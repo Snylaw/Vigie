@@ -27,6 +27,7 @@ from wifi import Carte, demandeur, en_appel, localisation
 
 CIBLES_INTERNET = ("8.8.8.8", "9.9.9.9")
 DELAI_PING_MS = 900
+PAS_MS = 500  # Windows compte l'attente d'une réponse par pas de cette durée, et arrondit en dessous
 RELAIS = 11013  # statut Windows : « arrêté à ce relais », la réponse attendue avec un ttl
 BOX_LENTE_MS = 100  # réponse de la box au-delà : liaison locale en difficulté
 INTERNET_LENT_MS = 150  # temps ajouté après la box au-delà : ligne en difficulté
@@ -107,9 +108,11 @@ def _adresse(ip):
 
 
 def echo(ip, delai_ms=DELAI_PING_MS, ttl=None):
-    """(statut, adresse qui répond, ms), ou None. Avec `ttl`, le paquet s'arrête à ce relais."""
+    """(statut, adresse qui répond, ms), ou None après `delai_ms`. Avec `ttl`, le paquet s'arrête à ce relais."""
     if not ip:
         return None
+    # Un pas de plus : le premier est déjà entamé. Avec 900 ms, Windows n'attendait que de 0 à 500 ms selon l'instant de l'envoi.
+    attente = (-(-delai_ms // PAS_MS) + 1) * PAS_MS
     poignee = _ip.IcmpCreateFile()
     if poignee in (None, wintypes.HANDLE(-1).value):
         return None
@@ -118,9 +121,11 @@ def echo(ip, delai_ms=DELAI_PING_MS, ttl=None):
         taille = ctypes.sizeof(_Reponse) + len(donnees) + 64
         tampon = ctypes.create_string_buffer(taille)
         options = ctypes.byref(_Options(ttl=ttl)) if ttl else None
-        if not _ip.IcmpSendEcho(poignee, _adresse(ip), donnees, len(donnees), options, tampon, taille, delai_ms):
+        if not _ip.IcmpSendEcho(poignee, _adresse(ip), donnees, len(donnees), options, tampon, taille, attente):
             return None
         reponse = _Reponse.from_buffer(tampon)
+        if reponse.duree > delai_ms:
+            return None
         return reponse.statut, socket.inet_ntoa(struct.pack("<I", reponse.adresse)), reponse.duree
     finally:
         _ip.IcmpCloseHandle(poignee)
@@ -134,20 +139,22 @@ def ping(ip, ttl=None):
     return None
 
 
-def en_meme_temps(fonction, demandes):
-    """fonction(*demande) pour chaque demande, en parallèle."""
+def en_meme_temps(fonction, demandes, delai=None):
+    """fonction(*demande) pour chaque demande, en parallèle. Avec `delai` (s), None à la place de celles qui durent plus longtemps."""
     resultats = [None] * len(demandes)
 
     def un(i):
         resultats[i] = fonction(*demandes[i])
 
-    fils = [threading.Thread(target=un, args=(i,), daemon=True) for i in range(1, len(demandes))]
+    fils = [threading.Thread(target=un, args=(i,), daemon=True) for i in range(1 if delai is None else 0, len(demandes))]
+    limite = time.monotonic() + (delai or 0)
     for fil in fils:
         fil.start()
-    un(0)
+    if delai is None:
+        un(0)
     for fil in fils:
-        fil.join()
-    return resultats
+        fil.join(None if delai is None else max(0, limite - time.monotonic()))
+    return list(resultats)  # une copie : les retardataires finiront plus tard
 
 
 def tracer(cible):
@@ -965,7 +972,7 @@ class Surveillance:
             demandes += [(s.ip,) for s in services]
             etapes = [(i, ttl) for i, (_, relais, _) in enumerate(trajets) for ttl in relais] if ligne_en_panne else []
             demandes += [(trajets[i][0], ttl) for i, ttl in etapes]
-            box, *reponses = en_meme_temps(ping, demandes)
+            box, *reponses = en_meme_temps(ping, demandes, DELAI_PING_MS / 1000)
             internet, reponses = reponses[: len(CIBLES_INTERNET)], reponses[len(CIBLES_INTERNET) :]
             operateur = reponses.pop(0) if premier else False
             temps_services, reponses = reponses[: len(services)], reponses[len(services) :]
