@@ -91,7 +91,7 @@ class TestAnnonce(unittest.TestCase):
         for raison, accord, suite, titre in (("", "bientôt", surveille.OUVERT, "C'est réglé"), ("", surveille.ABSENT, surveille.OUVERT, "seulement pour aujourd'hui"), ("refusé", surveille.ABSENT, "refusé", None)):
             page, sorties = mock.Mock(), queue.Queue()
             f = types.SimpleNamespace(droits=mock.Mock(visible=surveille.OUVERT, accord=accord), acces_complet=True, accord_demande=False, ecrans={"performances": page}, surveillance=mock.Mock(sorties=sorties), _montrer_bulle=mock.Mock(), _suivre_droits=mock.Mock(), winfo_id=lambda: 0)
-            f.plateau, f.after, f.points = mock.Mock(survole=False), mock.Mock(), []
+            f.plateau, f.after, f.points = mock.Mock(), mock.Mock(), []
             for nom in ("debloquer", "_demander_accord", "_accord_repondu", "_retenir_accord", "_relever", "_traiter"):
                 setattr(f, nom, types.MethodType(getattr(F, nom), f))
             with mock.patch("corrections.corriger", return_value=([], raison)) as corriger, mock.patch("corrections.retenir") as retenir:
