@@ -4,6 +4,7 @@ import ctypes
 import queue
 import tempfile
 import threading
+import time
 import types
 import unittest
 import winreg
@@ -11,6 +12,7 @@ from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
 
+import moteur
 from moteur import ACCES, DNS, LIGNE, LOCAL, LOIN, OK, OPERATEUR, SERVICE, Detecteur, Journal, Mesure, Sorties, Surveillance, classer, debits, lire_netsh, localiser, wifi_sans_nom
 from performances import Etat
 
@@ -88,6 +90,64 @@ class Fichiers(unittest.TestCase):
             lignes = minutes.read_text("utf-8-sig").splitlines()
             self.assertEqual(len(lignes), 3)
             self.assertEqual(lignes[1].split(";")[1:8], ["2", "2", "0", "6", "6", "5", "60"])
+
+
+class Reponses(unittest.TestCase):
+    """Windows compte l'attente par pas de 500 ms, arrondit en dessous, et le premier pas est déjà entamé (mesuré le 28/12/2026)."""
+
+    def demander(self, arrivee, entame, **options):
+        """echo() vers une adresse qui répond après `arrivee` ms, envoyé `entame` ms après le début d'un pas."""
+
+        def envoyer(_poignee, _adresse, _donnees, _longueur, _options, tampon, _taille, attente):
+            if arrivee >= attente // 500 * 500 - entame:
+                return 0
+            reponse = moteur._Reponse.from_buffer(tampon)
+            reponse.statut, reponse.duree = 0, arrivee
+            return 1
+
+        with mock.patch.object(moteur, "_ip", mock.Mock(IcmpCreateFile=lambda: 5, IcmpSendEcho=envoyer)):
+            return moteur.echo("192.0.2.1", **options)
+
+    def test_attend_le_delai_quel_que_soit_l_instant(self):
+        for entame in range(0, 500, 20):
+            for arrivee in (10, 60, 499, 900):
+                with self.subTest(entame=entame, arrivee=arrivee):
+                    self.assertEqual(self.demander(arrivee, entame), (0, "0.0.0.0", arrivee))
+            self.assertIsNone(self.demander(901, entame))  # le délai demandé reste la limite, même si Windows attend plus longtemps
+            self.assertEqual(self.demander(299, entame, delai_ms=300)[2], 299)
+            self.assertIsNone(self.demander(301, entame, delai_ms=300))
+
+    def test_les_retardataires_ne_retiennent_pas_les_autres(self):
+        fin = threading.Event()
+        self.addCleanup(fin.set)
+        debut = time.monotonic()
+        lu = moteur.en_meme_temps(lambda x: x if x else fin.wait(10), [(1,), (0,), (2,)], 0.3)
+        self.assertEqual(lu, [1, None, 2])
+        self.assertLess(time.monotonic() - debut, 3)
+        fin.set()
+        time.sleep(0.1)
+        self.assertEqual(lu, [1, None, 2])  # arrivée trop tard, elle ne change plus rien
+
+    def test_sans_delai_attend_tout(self):
+        self.assertEqual(moteur.en_meme_temps(lambda x: time.sleep(x) or x, [(0,), (0.2,)]), [0, 0.2])
+
+    def test_une_adresse_muette_ne_ralentit_pas_les_mesures(self):
+        """Une panne se mesure chaque seconde, comme le reste."""
+
+        def ping(ip, ttl=None):
+            time.sleep(1.5)
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.multiple(
+            moteur, ping=ping, tracer=lambda _: None, Services=lambda _: mock.Mock(actuels={}, jeux=set()), test_dns=lambda *_: True, info_wifi=lambda *_: False, voisins_wifi=lambda: []
+        ):
+            s = moteur.Surveillance(d)
+            s.demarrer()
+            time.sleep(6.5)
+            s.arreter()
+        mesures = []
+        while not s.sorties.empty():
+            mesures.append(s.sorties.get())
+        self.assertGreaterEqual(len([x for x in mesures if x[0] == "mesure"]), 6)
 
 
 class Reglages(unittest.TestCase):
