@@ -22,7 +22,7 @@ import time
 
 import demarrage
 
-VERSION = "3.23.1"
+VERSION = "3.23.2"
 PAGE = "https://github.com/Snylaw/Vigie"
 ANNONCE, LISTE = "vigie.txt", "fichiers.xz"  # une ligne de signature puis la fiche de la version ; ses fichiers
 PIECES = "https://raw.githubusercontent.com/Snylaw/Vigie/pieces"  # la branche où la liste des pièces de l'écran Config est tenue à jour
