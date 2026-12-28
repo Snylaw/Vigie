@@ -37,7 +37,7 @@ PLAFOND = "Limite d'images"
 LIMITES = (30, 60, 120, 144, 165, 240)  # images par seconde auxquelles un jeu s'arrête souvent de lui-même
 VERDICTS = {
     LIBRE: ("Ton PC a de la marge", "Rien n'est à fond. Si ça saccade, cherche plutôt du côté du jeu, de son serveur ou de ta connexion."),
-    PLAFOND: ("Le jeu est à son maximum", "Il tient presque tout le temps la limite d'images réglée dans le jeu, le pilote ou l'écran : ton PC suit. Baisser la qualité n'y changerait rien."),
+    PLAFOND: ("Le jeu est à son maximum", "Ton PC suit : le jeu tourne presque tout le temps à la limite d'images réglée dans le jeu, le pilote ou l'écran. Baisser la qualité n'y changerait rien."),
     GPU: ("La carte graphique donne tout", "C'est normal en jeu. Pour gagner en fluidité, baisse la qualité graphique ou la résolution."),
     FIL: ("Le processeur freine sans doute le jeu", "Un de ses cœurs est à fond pendant que la carte graphique attend. Baisse les ombres et la distance d'affichage ; baisser la résolution ne changera presque rien."),
     PROCESSEUR: ("Le processeur est à fond", "Ferme ce qui tourne à côté : navigateur, enregistrement, mises à jour."),

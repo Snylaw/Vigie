@@ -1,7 +1,7 @@
 """Les pièces de ce PC, telles que Windows et le BIOS les décrivent, reconnues dans le petit catalogue (pieces.py).
 
 Tout est lu, rien n'est modifié, et rien ne demande les droits d'administrateur. L'alimentation, le boîtier et le ventirad ne se
-voient pas : c'est l'utilisateur qui les indique, dans l'écran Config.
+voient pas : c'est l'utilisateur qui les indique, dans l'écran Composants.
 """
 
 import ctypes
@@ -13,6 +13,7 @@ import espace
 import materiel
 import photo
 import pieces
+import sante
 from jeu import ecrans
 from performances import CarteGraphique
 
@@ -105,8 +106,7 @@ def _genre(numero):
         return None
     if branche == 17:
         return "SSD NVMe"
-    plateaux = espace._interroger(chemin, 0x2D1400, struct.pack("<II4x", 7, 0), 12)
-    return "Disque dur" if plateaux and plateaux[8] else "SSD"
+    return "Disque dur" if sante.a_plateaux(chemin) else "SSD"
 
 
 def _taille(numero):

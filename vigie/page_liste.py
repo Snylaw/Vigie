@@ -1,4 +1,4 @@
-"""Écran qui lance une vérification et en montre le résultat : Pilotes, Plantages, Logiciels, Démarrage. Disques et Optimiser en héritent."""
+"""Écran qui lance une vérification et en montre le résultat : Pilotes, Plantages, Logiciels, Démarrage. Disques et Optimisation en héritent."""
 
 import os
 import queue
@@ -7,12 +7,16 @@ import time
 import tkinter as tk
 from collections import deque
 
-from dessin import COULEURS, RONDS_PAR_RANGEE, TRAITS, Attente, Bandeau, Champ, anneau, chiffre, icone, lier, police
+import icones
+from dessin import COULEURS, RONDS_PAR_RANGEE, TRAITS, Bandeau, Champ, Panneau, Progression, anneau, avancement, chiffre, icone, lier, melange, police
 from lisse import Planche
+from mouvement import LENT, animer, fondre, occupe
 
 PRESQUE_PLEIN = 0.9
-FOND, DEPLIER, REPLIER = COULEURS["fond"], "\ue70d", "\ue70e"
+COTE = 24  # d'une icône de logiciel
+MARGE = 18  # entre le bord d'un panneau et ce qu'il contient
 EN_COURS = "Vérification en cours…"
+LOGICIEL = "\uecaa"  # à la place d'une icône que Windows n'a pas
 GUETTER_MS = 100  # entre deux coups d'œil à une action en cours
 
 
@@ -50,10 +54,12 @@ class Titre(tk.Frame):
 
     def __init__(self, page, parent, texte, montrer, gras=True, couleur="texte", devant=False, cle=None):
         px, c = page.app.px, COULEURS
-        super().__init__(parent, bg=FOND, cursor="hand2", takefocus=True, highlightthickness=px(1), highlightbackground=FOND, highlightcolor=c["ok"])
+        super().__init__(parent, bg=parent["bg"], cursor="hand2", takefocus=True, highlightthickness=px(1), highlightbackground=parent["bg"], highlightcolor=c["accent"])
         self.page, self.cle, self.montrer, self.ouvert = page, texte if cle is None else cle, montrer, False
+        self.part, self.photo = 0.0, None  # le chevron, de fermé à ouvert
         self.nom = page.app.texte(self, lier(texte), 10, gras, couleur)
-        self.chevron = tk.Label(self, text=DEPLIER, font=icone(8), fg=c["doux"], bg=FOND, bd=0, padx=0, pady=0)
+        self.chevron = tk.Label(self, bg=self["bg"], bd=0, padx=0, pady=0)
+        self.repeindre()
         if devant:
             self.chevron.pack(side="left", padx=(px(3), px(13)))
         self.nom.pack(side="left")
@@ -70,8 +76,15 @@ class Titre(tk.Frame):
 
     def afficher(self, ouvert):
         self.ouvert = ouvert
-        self.chevron.configure(text=REPLIER if ouvert else DEPLIER)
+        animer(self, "part", float(ouvert), self.repeindre)
         self.montrer(ouvert)
+
+    def repeindre(self):
+        cote = -(-self.page.app.px(12) // 4) * 4
+        plan, bout, pointe = Planche(cote, cote, self["bg"]), melange(0.36, 0.64, self.part) * cote, melange(0.64, 0.36, self.part) * cote
+        plan.courbe([(0.2 * cote, bout), (0.5 * cote, pointe), (0.8 * cote, bout)], COULEURS["doux"], self.page.app.px(3) / 2)
+        self.photo = plan.vers(self.photo)
+        self.chevron.configure(image=self.photo)
 
     def reprendre(self):
         """Comme l'utilisateur l'avait laissé avant la dernière vérification."""
@@ -86,24 +99,26 @@ class PageListe(tk.Frame):
     et au besoin le bouton (texte, lien) qui remplace celui qu'on vient d'utiliser. `pendant` : ce qui s'affiche s'il est long.
     Ce qui a été cliqué suit son action : `attendre(en_file)`, puis `finir(*réponse)` ; `dire(phrase)` si un lien ne s'ouvre pas.
     `manque` : (début de titre, texte) d'un bandeau à montrer si une ligne commence ainsi et que l'accès complet n'est pas ouvert.
-    `ronds`, `boutons` et `tuiles` : ce que montre la silhouette pendant la première vérification.
+    Une ligne qui a un champ `icone` montre celle de ce logiciel, et son état à côté de son nom.
+    `duree` : secondes que prend d'habitude une vérification, pour le cercle de progression.
     """
 
-    def __init__(self, parent, app, verifier, attente, refaire_s, agir=None, pendant="", manque=None, ronds=0, boutons=True, tuiles=0):
+    def __init__(self, parent, app, nom, verifier, refaire_s, agir=None, pendant="", manque=None, duree=10):
         super().__init__(parent, bg=app.c["fond"])
         self.app, px = app, app.px
-        self.verifier, self.attente, self.refaire_s = verifier, attente, refaire_s
+        self.verifier, self.refaire_s = verifier, refaire_s
         self.agir, self.pendant = agir, pendant
         self.file, self.faits = deque(), queue.Queue()  # (action, ce qui a été cliqué), une à la fois ; ce qu'elle a donné
         self.demandes = self.lues = 0  # actions demandées depuis le début ; avant la dernière vérification
         self.reponse = queue.Queue()
         self.verifie = None  # heure de la dernière vérification
         self.affiche = None
-        self.en_cours = self.a_relire = False
-        self.silhouette, self.attendus = None, (ronds, boutons, tuiles)
-        self.champ = Champ(self, px)
+        self.icones = {}  # {fichier: son icône en PNG}
+        self.en_cours = self.a_relire = self.ratee = False  # `ratee` : la dernière vérification a échoué
+        self.progres, self.duree = None, duree
+        self.champ = Champ(self, px, nom)
         self.champ.pack(fill="x")
-        self.bouton = self.champ.bouton("Vérifier maintenant", self.lancer)
+        self.bouton = self.champ.bouton("Vérifier maintenant", lambda: self.lancer(cacher=True))
         self.bouton.pack()
         self.barres = tk.Canvas(self.champ, height=0, bg=app.c["fond"], highlightthickness=0)
         self.barres.bind("<Configure>", lambda _: self._dessiner_barres())
@@ -111,12 +126,17 @@ class PageListe(tk.Frame):
         self.manque = manque
         self.bandeau = Bandeau(self, app, manque[1]) if manque else None
         self.zone = app.defilant(self)
-        self.zone.pack(fill="both", expand=True, padx=(px(28), px(18)), pady=(px(10), px(16)))
+        self.zone.pack(fill="both", expand=True, padx=px(28), pady=(px(10), px(16)))
 
     @property
     def occupee(self):
         """Une vérification ou une action tourne : Vigie ne doit pas se relancer pour une mise à jour."""
         return self.en_cours or bool(self.file)
+
+    @property
+    def analyse(self):
+        """Où en est la vérification, de 0 à 1 ; None : aucune ne tourne."""
+        return avancement(time.monotonic() - self.debut, self.duree) if self.en_cours else None
 
     def montrer(self):
         """Appelé à chaque ouverture de l'écran."""
@@ -141,48 +161,71 @@ class PageListe(tk.Frame):
         else:
             self.bandeau.pack_forget()
 
-    def lancer(self):
+    def lancer(self, cacher=False):
+        """`cacher` : le cercle prend la place du résultat d'avant, qui sinon reste lisible."""
         if self.occupee:
             return
         self.en_cours, self.lues = True, self.demandes
         self.bouton.activer(False)
         self.debut = time.monotonic()
-        self.champ.dire(EN_COURS, self.attente, "doux")
-        # Seulement quand il n'y a rien à lire : sinon le résultat d'avant reste affiché.
-        if not self.zone.contenu.winfo_children():
-            haut = self.app.px(10)
-            self.silhouette = Attente(self, self.app.px, *self.attendus)
-            self.silhouette.place(in_=self.zone, y=-haut, relwidth=1, relheight=1, height=haut)
+        if self.progres:  # relancée en cours de route
+            self.progres.repartir(self.debut)
+        elif cacher:
+            fondre(self, self._montrer_progres)
+        elif not self.zone.contenu.winfo_children():
+            self._montrer_progres()
+        else:
+            self.champ.dire(EN_COURS, "", "doux")
         threading.Thread(target=self._travailler, daemon=True).start()
         self.after(200, self._attendre)
 
+    def _montrer_progres(self):
+        """Le cercle dit tout : ni titre au-dessus, ni bouton à côté."""
+        haut = self.app.px(10)
+        self.progres = Progression(self, self.app.px, self.duree, EN_COURS, self.debut)
+        self.progres.place(in_=self.zone, y=-haut, relwidth=1, relheight=1, height=haut)
+        self.champ.dire("", "", "doux")
+        self.bouton.pack_forget()
+
     def _travailler(self):
         try:
-            self.reponse.put(self.verifier())
+            r = self.verifier()
+            self.fin = time.monotonic()
+            for x in r.lignes:
+                if (source := getattr(x, "icone", "")) and source not in self.icones:
+                    self.icones[source] = icones.lire(source, self.app.px(COTE))
+            self.reponse.put(r)
         except Exception as erreur:  # affichée : sans ça, l'écran attendrait pour toujours
             self.reponse.put(erreur)
 
     def _attendre(self):
-        try:
-            r = self.reponse.get_nowait()
-        except queue.Empty:
-            ecoule = int(time.monotonic() - self.debut)
-            if ecoule >= 3:
-                self.champ.dire(f"{EN_COURS} {ecoule} s", self.attente, "doux")
-            self.after(200, self._attendre)
+        if occupe(self) or self.reponse.empty():
+            self.after(50, self._attendre)
             return
-        self.en_cours = False
         if self.lues != self.demandes:  # un clic entre-temps : ce qui vient d'être lu date d'avant
+            self.reponse.get()
+            self.en_cours = False
             self.a_relire = bool(self.file)
             self.lancer()
             return
-        if self.silhouette:
-            self.silhouette.destroy()
-            self.silhouette = None
+        if self.progres and not self.progres.finir():
+            self.after(50, self._attendre)
+            return
+        r = self.reponse.get()
+        self.en_cours = False
+        fondre(self, lambda: self._recevoir(r), LENT)
+
+    def _recevoir(self, r):
+        if self.progres:
+            self.progres.destroy()
+            self.progres = None
+            self.bouton.pack()
         self.bouton.activer(True)
-        if isinstance(r, Exception):
+        self.ratee = isinstance(r, Exception)
+        if self.ratee:
             self.champ.dire("La vérification a échoué", f"{type(r).__name__} : {r}", "alerte")
             return
+        self.duree = max(1, self.fin - self.debut)  # la prochaine fois, le cercle ira à ce rythme
         if r.lignes:
             self.verifie = time.time()
         self.champ.dire(r.titre, r.note, self._etat(r.lignes))
@@ -195,6 +238,8 @@ class PageListe(tk.Frame):
 
     def _etat(self, lignes):
         pire = min((x.etat for x in lignes if x.etat is not None), default=2)
+        if pire == 3 and any(getattr(x, "bouton", "") for x in lignes):  # il reste à faire, sans urgence : ni alerte, ni « tout va bien »
+            return "doux"
         return "panne" if pire == 0 else "alerte" if pire == 1 else "ok"
 
     # ------------------------------------------------------------ disques, un rond chacun
@@ -209,14 +254,19 @@ class PageListe(tk.Frame):
         else:
             self.barres.pack_forget()
 
+    def repeindre(self):
+        if self.places:
+            self._dessiner_barres()
+
     def _dessiner_barres(self):
         px, c, toile = self.app.px, self.app.c, self.barres
         toile.delete("all")
         self.ronds = []  # tkinter efface une image que personne ne garde
         colonne = toile.winfo_width() // max(1, min(RONDS_PAR_RANGEE, len(self.places)))
+        toile.colonnes = min(RONDS_PAR_RANGEE, len(self.places)), colonne
         for i, (nom, part, libre, taille) in enumerate(self.places):
             x, y, cote = i % RONDS_PAR_RANGEE * colonne, i // RONDS_PAR_RANGEE * px(150), px(136)
-            plein = "alerte" if part > PRESQUE_PLEIN else "ok"
+            plein = "alerte" if part > PRESQUE_PLEIN else "accent"
             plan, milieu = Planche(cote, cote, c["fond"]), cote / 2
             anneau(plan, [c[plein if k < round(part * TRAITS) else "trait"] for k in range(TRAITS)], px(3))
             self.ronds.append(plan.vers())
@@ -279,33 +329,58 @@ class PageListe(tk.Frame):
         self.zone.vider()
         self._ajouter(lignes)
 
+    def _poser_icone(self, carte, png):
+        px, c = self.app.px, self.app.c
+        case = tk.Frame(carte, bg=c["carte"], width=px(COTE), height=px(COTE))  # même place, avec ou sans vraie icône
+        case.pack(side="left", padx=(0, px(16)))
+        x = tk.Label(case, bg=c["carte"], bd=0, padx=0, pady=0)
+        if png:
+            x.image = tk.PhotoImage(master=self, data=png)  # tkinter efface une image que personne ne garde
+            x.configure(image=x.image)
+        else:
+            x.configure(text=LOGICIEL, font=icone(16), fg=c["doux"])
+        x.place(relx=0.5, rely=0.5, anchor="center")
+
     def _ajouter(self, lignes):
         app, c, px = self.app, self.app.c, self.app.px
         styles = ((app.ERREUR, "panne"), (app.ATTENTION, "alerte"), (app.VALIDE, "ok"), (app.INFORMATION, "doux"))
-        trait = False  # un filet entre deux lignes, jamais sous un intertitre
+        panneau = None  # un par intertitre ; un filet entre deux lignes
         for x in lignes:
             if x.etat is None:  # simple intertitre
                 app.grand(self.zone.contenu, x.titre, 13).pack(fill="x", pady=(px(20), px(6)))
-                trait = False
+                panneau = None
                 continue
-            if trait:
-                tk.Frame(self.zone.contenu, bg=c["trait"], height=1).pack(fill="x")
-            trait = True
+            if panneau:
+                tk.Frame(panneau, bg=c["trait"], height=1).pack(fill="x", padx=px(MARGE))
+            else:
+                panneau = Panneau(self.zone.contenu, px)
+                panneau.pack(fill="x")
             symbole, couleur = styles[x.etat]
-            carte = tk.Frame(self.zone.contenu, bg=c["fond"])
-            carte.pack(fill="x")
-            marque = tk.Label(carte, text=symbole, font=icone(14), fg=c[couleur], bg=c["fond"], bd=0)
-            marque.pack(side="left", anchor="n", padx=(0, px(16)), pady=px(14))
-            reserve = 50
+            carte = tk.Frame(panneau, bg=c["carte"])
+            carte.pack(fill="x", padx=px(MARGE), pady=px(2))
+            source = getattr(x, "icone", None)  # None : ce n'est pas un logiciel
+            if source is None:
+                marque = tk.Label(carte, text=symbole, font=icone(14), fg=c[couleur], bg=c["carte"], bd=0)
+                marque.pack(side="left", anchor="n", padx=(0, px(16)), pady=px(14))
+            else:
+                self._poser_icone(carte, self.icones.get(source))
+            reserve = 56
             if x.bouton:
                 bouton = app.bouton(carte, x.bouton, None, principal=x.etat <= 1)
                 bouton.pack(side="right", padx=(px(16), 0))
                 reserve = 240
-            corps = tk.Frame(carte, bg=c["fond"])
+            corps = tk.Frame(carte, bg=c["carte"])
             corps.pack(fill="x", pady=px(11))
-            app.texte(corps, x.titre, 11, True).pack(fill="x")
+            if source is None:
+                app.texte(corps, x.titre, 11, True).pack(fill="x")
+            else:
+                tete = tk.Frame(corps, bg=c["carte"])
+                tete.pack(fill="x")
+                app.texte(tete, x.titre, 11, True).pack(side="left")
+                marque = tk.Label(tete, text=symbole if x.etat < 3 else "", font=icone(11), fg=c[couleur], bg=c["carte"], bd=0)
+                marque.pack(side="left", padx=(px(8), 0))
             detail = app.texte(corps, lier(x.detail), 10, couleur="doux")
             detail.pack(fill="x", pady=(px(1), 0))
-            self.zone.suivre(detail, px(reserve))
+            self.zone.suivre(detail, px(reserve + 2 * MARGE))
             if x.bouton:
                 bouton.configure(command=lambda lien=x.lien, piece=Carte(self, marque, detail, bouton): self.ouvrir(lien, piece))

@@ -163,7 +163,7 @@ RIEN = ("", "")
 _PILOTE_FAUTIF = "Un pilote a fait une erreur.", "Mets tes pilotes à jour, et retire le dernier appareil ou programme de protection ajouté si ça a commencé avec lui.", PILOTES
 _MEMOIRE = "Windows a trouvé des données abîmées en mémoire : une barrette défectueuse, un réglage trop poussé ou un pilote.", "Windows sait la tester : il redémarre, et ça prend une vingtaine de minutes. Si tu as poussé le processeur ou la mémoire, remets d'abord les réglages d'origine.", ("Tester la mémoire", "mdsched.exe")
 _CARTE = "La carte graphique ou son pilote ne répondait plus.", "Mets à jour le pilote de la carte graphique et annule ses réglages poussés, s'il y en a.", PILOTES
-_PIECE = "Le processeur ou une autre pièce a signalé une erreur.", "Remets les réglages d'origine si tu as poussé le PC, et vérifie qu'il ne chauffe pas. Si ça revient, une pièce est sans doute en cause.", RIEN
+_PIECE = "Le processeur ou une autre pièce a signalé une erreur.", "Remets les réglages d'origine si tu as poussé le PC (overclocking), et vérifie qu'il ne chauffe pas. Si ça revient, une pièce est sans doute en cause.", RIEN
 _STOCKAGE = "Windows n'arrivait plus à lire ou à écrire sur le disque.", "Sauvegarde tes fichiers importants dès maintenant, puis laisse Windows vérifier ses disques : quelques minutes, sans rien effacer.", VERIFIER
 _BLEUS = (
     ("9f", "Un appareil n'a pas suivi quand le PC entrait en veille ou en sortait. C'est presque toujours un pilote : réseau, USB ou carte graphique.", "Mets tes pilotes à jour.", PILOTES),
@@ -186,7 +186,7 @@ _ERREUR_INTERNE = ("c0000409", "c0000602")
 _MEMOIRE_ABIMEE = ("c0000005", "c0000374", "c000001d")
 
 
-_REPARABLE = "S'il recommence, fais réparer Windows, plus bas."
+_REPARABLE = "Fais réparer Windows, plus bas."
 
 
 def expliquer_appli(exe, code, module, windows=False):
@@ -273,7 +273,7 @@ def _grave(groupe):
 def analyser(lignes, maintenant=None, pilotes=None):
     """Resultat à afficher ; `None` : Windows n'a pas répondu."""
     if lignes is None:
-        return Resultat("La lecture a échoué", [], "Windows n'a pas ouvert ses journaux. Réessaie dans un instant.")
+        return Resultat("La lecture a échoué", [], "Windows n'a pas donné sa liste d'erreurs. Réessaie dans un instant.")
     maintenant = maintenant or datetime.now()
     plantages = [t for t in lire(lignes, pilotes) if maintenant - t.quand < timedelta(days=GARDER_J)]
     limite = maintenant - timedelta(days=RECENT_J)
@@ -301,7 +301,7 @@ def analyser(lignes, maintenant=None, pilotes=None):
     else:
         titre = "Aucun plantage"
     debuts = [datetime.fromisoformat(x[1]) for x in lignes if x[0] == "depuis"]
-    note = "D'après les journaux de Windows" + (f", qui remontent au {max(debuts):%d/%m/%Y}." if debuts else ".")
+    note = "D'après ce que Windows a noté" + (f" depuis le {max(debuts):%d/%m/%Y}." if debuts else ".")
     if not plantages:
         note += " Rien à faire."
     return Resultat(titre, sortie, note)

@@ -96,7 +96,7 @@ def intitule(problemes, conseils):
     """Le titre de l'écran, selon ce qui reste à corriger et le nombre de réglages conseillés encore coupés."""
     if problemes:
         return f"{problemes} chose{'s' * (problemes > 1)} à corriger"
-    return f"{conseils} réglage{'s' * (conseils > 1)} conseillé{'s' * (conseils > 1)} à activer" if conseils else "Ton PC est au maximum"
+    return f"{conseils} réglage{'s' * (conseils > 1)} conseillé{'s' * (conseils > 1)} à activer" if conseils else "Ton PC est bien réglé"
 
 
 def en_un_clic(ligne):
@@ -151,7 +151,7 @@ def _corriges(cles, attente=()):
 
 def _ecran_accelere(ecran, hz):
     # Couper relit tout : l'écran redevient alors une chose à corriger, avec son essai de quelques secondes.
-    return _deux_positions(f"ecran {ecran}", "Écran accéléré", True, f"Il était réglé sur {hz} images par seconde. Coupe-le pour revenir comme avant.", f"faire:ecran\t{ecran} avant", "")
+    return _deux_positions(f"ecran {ecran}", "Écran plus fluide", True, f"Il était réglé sur {hz} images par seconde. Coupe-le pour revenir comme avant.", f"faire:ecran\t{ecran} avant", "")
 
 
 def _jeu_adapte(nom, quoi):
@@ -198,7 +198,7 @@ def _tout_corriger(demandees, surveillance):
             refus.append(f"{'Sans ton accord, Windows a laissé tel quel' if raison == droits.REFUSE else 'Windows a refusé'} : {', '.join(ratees)}.")
     reponses = [agir(x, surveillance) for x in autres]
     refus += [phrase for reussi, phrase, *_ in reponses if not reussi]
-    return not refus, " ".join(refus) or "C'est fait. Je revérifie…", RELIRE
+    return not refus, " ".join(refus) or "C'est fait. Vigie revérifie…", RELIRE
 
 
 def _regler_ecran(ecran, voulu, surveillance):
@@ -223,7 +223,7 @@ def _aller_dans_le_bios(quoi):
         reussi, raison = corrections.redemarrer_dans_le_bios()
         if reussi:
             return True, "Ton PC redémarre…"
-        return False, SANS_ACCORD if raison == droits.REFUSE else "Ton PC ne sait pas y aller tout seul. Redémarre-le, et appuie plusieurs fois sur Suppr (ou F2) dès qu'il se rallume."
+        return False, SANS_ACCORD if raison == droits.REFUSE else "Ton PC ne sait pas ouvrir le BIOS tout seul. Redémarre-le, et appuie plusieurs fois sur Suppr (ou F2) dès qu'il se rallume."
     etapes = materiel.etapes(quoi, materiel.carte_mere().marque)
     detail = f"Prends ces lignes en photo avec ton téléphone. {etapes[0].upper()}{etapes[1:]} F10 enregistre et redémarre. Un nom peut varier un peu ; ne touche à rien d'autre. Avant de cliquer, enregistre ton travail."
     return None, detail, ("Redémarrer dans le BIOS", "faire:bios\toui")
@@ -249,10 +249,10 @@ ETEINT, PAR_VIGIE, DEJA = range(3)  # à activer, activé par Vigie (donc annula
 CLICS = {
     "priorite": ("Priorité au jeu", "Fait passer ton navigateur, les lanceurs et les synchronisations après ton jeu. Rien n'est fermé, et Discord n'est jamais ralenti.", ""),
     "energie": ("Pleine puissance", "", "alimentation au maximum"),
-    "fenetre": ("Jeux en fenêtre plus réactifs", "Réduit le retard des jeux en fenêtre ou en plein écran fenêtré, dès leur prochain lancement.", "jeux en fenêtre optimisés"),
+    "fenetre": ("Jeux en fenêtre plus réactifs", "Fait réagir plus vite les jeux en fenêtre ou en plein écran fenêtré, dès leur prochain lancement.", "jeux en fenêtre optimisés"),
     "modejeu": ("Mode Jeu de Windows", "Empêche Windows d'installer ou de travailler en arrière-plan pendant une partie.", "Mode Jeu activé"),
-    "enregistrement": ("Bloquer la vidéo permanente", "Empêche Windows de filmer tes parties en continu. Tu n'auras plus la capture des dernières minutes.", "pas d'enregistrement permanent"),
-    "touches": ("Maj sans fenêtre surprise", "Empêche Windows d'ouvrir une fenêtre sur ta partie quand tu appuies 5 fois sur Maj, ou que tu la gardes 8 secondes.", "pas de fenêtre en appuyant sur Maj"),
+    "enregistrement": ("Bloquer l'enregistrement vidéo", "Empêche Windows de filmer tes parties en continu. Tu n'auras plus la capture des dernières minutes.", "pas d'enregistrement permanent"),
+    "touches": ("Touche Maj sans interruption", "Empêche Windows d'ouvrir une fenêtre sur ta partie quand tu appuies 5 fois sur Maj, ou que tu la gardes 8 secondes.", "pas de fenêtre en appuyant sur Maj"),
     "son": ("Son du jeu intact en appel", "Empêche Windows de baisser le son du jeu pendant un appel. Discord a son propre réglage, à part.", "son du jeu jamais baissé en appel"),
     "transparence": ("Menus de Windows allégés", "Enlève la transparence des menus et de la barre des tâches : un tout petit gain.", "transparence coupée"),
 }
@@ -347,7 +347,7 @@ def _bande(bande, wifi, vues, duel=None, voulu=False):
         if not vues.connues:
             return Point(GROS, Ligne(A_VOIR, "Wi-Fi lent : tu es en 2,4 GHz", f"{constat} Connecte-toi une fois à ce réseau, avec le mot de passe de ta box : Vigie pourra ensuite t'y garder.", "Voir les réseaux", "ms-availablenetworks:"))
         if duel and duel.beaucoup:
-            constat += f" Et aux mêmes heures, {dire(duel)}." if duel.net else " Contre les bugs, tes mesures ne montrent pas de vraie différence."
+            constat += f" Et aux mêmes heures, {dire(duel)}." if duel.net else " Pour la stabilité, tes mesures ne montrent pas de vraie différence."
         detail = f"{constat} Vigie peut t'y mettre et t'y garder, même après un démarrage."
         return Point(GROS, Ligne(A_VOIR, "Wi-Fi lent : tu es en 2,4 GHz", detail, "Passer en 5 GHz", "faire:bande\t1", note="Ta connexion se coupe une seconde ou deux."), tout=not voulu)
     return _rester_en_5_ghz(bande.active, aide)
@@ -381,7 +381,7 @@ def _regler_bande(oui, surveillance):
 def _cable(liaison, vitesse):
     """Un câble réseau trop lent pour une fibre ; None si tout va bien."""
     if liaison == "Câble" and vitesse and vitesse <= 100:
-        return Point(GROS, Ligne(A_VOIR, f"Câble réseau bridé à {vitesse} Mbit/s", "Il devrait passer 1000. Un fil abîmé ou un vieux câble suffit : prends-en un marqué « Cat 5e » ou « Cat 6 », et essaie une autre prise de la box."))
+        return Point(GROS, Ligne(A_VOIR, f"Câble réseau bridé à {vitesse} Mbit/s", "Il devrait monter à 1000. C'est souvent un fil abîmé ou un vieux câble : prends-en un marqué « Cat 5e » ou « Cat 6 », et essaie une autre prise de la box."))
 
 
 def _position(liaison, active, demandeurs, maintenant, par_vigie=False, version=None):
@@ -415,7 +415,7 @@ def _wifi(liaison, carte, maintenant):
     return _deux_positions("wifi", "Wi-Fi plus stable", carte.stable and carte.accepte is not False, aide, "faire:wifi\t0", "faire:wifi\t1")
 
 
-ACTIF = "Windows n'en cherche plus de lui-même tant que Vigie tourne. La comparaison avant/après est dans Connexion, onglet Diagnostic."
+ACTIF = "Windows n'en cherche plus de lui-même tant que Vigie tourne. La comparaison avant/après est dans Connexion, carte Conseils."
 
 
 def _compte(carte, maintenant):

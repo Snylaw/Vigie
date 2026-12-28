@@ -94,7 +94,7 @@ class TestPrendreEtRendre(Dossier):
             self.assertFalse(apo._d_origine(contenu), contenu)
 
     def test_un_ancien_n_est_jamais_ecrase(self):
-        """L'utilisateur a remis les siens par-dessus ceux de Vigie, sans passer par « Couper »."""
+        """L'utilisateur a remis les siens par-dessus ceux de Vigie, sans passer par « Désactiver »."""
         for i, contenu in enumerate(("Preamp: -1 dB", "Preamp: -2 dB", "Preamp: -3 dB\n#")):
             (self.ou / apo.PRINCIPAL).write_text(contenu + "\nFilter: ON PK Fc 50 Hz Gain 1 dB Q 1")
             apo.prendre(self.ou)

@@ -9,11 +9,14 @@ import ctypes
 import os
 import re
 import struct
+import subprocess
 import time
 import winreg
 from collections import namedtuple
 from ctypes import wintypes
 
+import demarrage
+from icones import PAQUET
 from pilotes import DEBUT, Resultat, executer
 from programmes import chemin_de, nom_lisible
 
@@ -25,12 +28,13 @@ MARQUES = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved"
 PAQUETS = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData"
 ARRETE, ACTIF = 1, 2  # état d'une tâche de paquet
 
+SOI = "Vigie"  # rubrique de Vigie, quand elle n'a pas encore son raccourci
 PC = "PC "  # devant les rubriques qui valent pour tous les comptes : il faut l'accord de Windows
 
 # `cle` : pour reconnaître le programme. `reglage` : (rubrique, nom) de ce qui l'arrête. Rubriques : Run, Run32 et StartupFolder
 # (la marque de Windows), Paquet (programme du Microsoft Store et ses tâches), Tache (tâche planifiée, avec son chemin).
 Lancement = namedtuple("Lancement", "nom cle chemin actif reglage")
-Ligne = namedtuple("Ligne", "etat titre detail bouton lien", defaults=["", "", ""])  # `etat` None : intertitre
+Ligne = namedtuple("Ligne", "etat titre detail bouton lien icone", defaults=["", "", "", ""])  # `etat` None : intertitre ; `icone` : voir icones.lire
 
 _SCRIPT = DEBUT + """
 $sh=New-Object -ComObject WScript.Shell
@@ -47,7 +51,14 @@ Dire 'fin'
 
 def verifier():
     lancements, complet = lire()
-    return analyser(lancements, memoires(), complet)
+    return _avec_vigie(analyser(lancements, memoires(), complet), demarrage.actif())
+
+
+def _avec_vigie(r, lancee):
+    """Vigie elle-même, quand rien ne la lance encore avec Windows : elle ne serait pas dans la liste."""
+    if not lancee and not any(x.titre == "Vigie" for x in r.lignes):
+        r.lignes.insert(0, Ligne(NEUTRE, "Vigie", "Elle ne se lance pas avec Windows : tant que tu ne l'ouvres pas, elle ne surveille rien.", "Lancer avec Windows", f"faire:activer\t{SOI}\t", str(demarrage.ICONE)))
+    return r
 
 
 # ---------------------------------------------------------------- lecture
@@ -166,7 +177,7 @@ _LANCEUR = "Tes jeux se lancent très bien sans lui : il s'ouvrira avec eux."
 TOUJOURS = 2  # à garder, et sans bouton : inutile d'y pousser
 # (mots à trouver dans `cle`, nom à afficher ou "", à garder, avis). Le premier qui convient l'emporte.
 CONNUS = (
-    ("vigie.lnk", "Vigie", TOUJOURS, "Il surveille ta connexion. Réglable en bas de l'écran Connexion."),
+    ("vigie.lnk", "Vigie", True, "Elle surveille ta connexion dès l'allumage."),
     ("securityhealth", "Icône de Sécurité Windows", TOUJOURS, "Elle montre l'état de l'antivirus, qui marche même sans elle."),
     ("vanguard vgtray", "Riot Vanguard", TOUJOURS, "L'anti-triche de Riot. Laisse-le : VALORANT et League of Legends peuvent refuser de démarrer sans lui."),
     ("rtkaud realtek ravcpl", "Realtek (son)", TOUJOURS, "Il gère le son et la détection du casque."),
@@ -200,7 +211,7 @@ CONNUS = (
     ("btweb bittorrent utorrent qbittorrent", "", False, "Il peut envoyer et recevoir en arrière-plan, et donc ralentir ta connexion. " + _PLUS_TARD),
     ("spotify notion curseforge overwolf blitz voicemod docker protonvpn skype opera brave firefox adobe ccleaner cortana copilot slack zoom telegram medal modrinth", "", False, _PLUS_TARD),
 )
-_INCONNU = "Je ne le connais pas : arrête-le seulement si tu sais à quoi il sert."
+_INCONNU = "Vigie ne le connaît pas : arrête-le seulement si tu sais à quoi il sert."
 
 
 def avis(x):
@@ -218,7 +229,13 @@ def _mo(mo):
 
 def _ligne(etat, nom, detail, x, actif):
     accord = " Windows te demandera ton accord." if x.reglage[0].startswith(PC) else ""
-    return Ligne(etat, nom, detail + accord, "Ne plus lancer" if actif else "Réactiver", "faire:" + "\t".join(("arreter" if actif else "activer", *x.reglage)))
+    return Ligne(etat, nom, detail + accord, "Ne plus lancer" if actif else "Réactiver", "faire:" + "\t".join(("arreter" if actif else "activer", *x.reglage)), _icone(x))
+
+
+def _icone(x):
+    if x.reglage[0] == "Paquet":
+        return PAQUET + x.reglage[1].split("\\")[0]
+    return x.chemin if ":\\" in x.chemin else ""
 
 
 def analyser(lancements, ouverts, complet=True, existe=os.path.exists):
@@ -235,7 +252,7 @@ def analyser(lancements, ouverts, complet=True, existe=os.path.exists):
             phrase, garder, connu = "Son programme n'existe plus sur le PC : c'est un reste, tu peux l'arrêter.", False, True
         detail = f"Utilise {_mo(mo)} en ce moment. {phrase}" if mo >= 1 else phrase
         if garder:
-            gardes.append((-mo, Ligne(BIEN, nom, detail) if garder == TOUJOURS else _ligne(BIEN, nom, detail, x, True)))
+            gardes.append((-mo, Ligne(BIEN, nom, detail, icone=_icone(x)) if garder == TOUJOURS else _ligne(BIEN, nom, detail, x, True)))
         else:
             total += mo
             arretables.append((-mo, _ligne(A_VOIR if connu and mo >= LOURD_MO else NEUTRE, nom, detail, x, True)))
@@ -298,7 +315,9 @@ def regler(demande):
     action, rubrique, nom = demande.split("\t")
     arreter = action == "arreter"
     try:
-        if rubrique.startswith(PC):
+        if rubrique == SOI:
+            demarrage.desactiver() if arreter else demarrage.activer()
+        elif rubrique.startswith(PC):
             refus = _pour_tous(rubrique, nom, arreter)
             if refus:
                 return False, refus
@@ -306,8 +325,8 @@ def regler(demande):
             _marquer_paquet(nom, arreter)
         else:
             marquer(rubrique, nom, arreter)
-    except OSError as erreur:
-        return False, f"Windows a refusé : {erreur.strerror}. Passe par le Gestionnaire des tâches, onglet Démarrage."
+    except (OSError, subprocess.SubprocessError) as erreur:
+        return False, f"Windows a refusé : {getattr(erreur, 'strerror', None) or erreur}. Passe par le Gestionnaire des tâches, onglet Démarrage."
     inverse = "faire:" + "\t".join(("activer" if arreter else "arreter", rubrique, nom))
     if arreter:
         return True, "Il ne se lancera plus avec Windows. S'il est ouvert, il le reste jusqu'à ce que tu le fermes.", ("Réactiver", inverse)

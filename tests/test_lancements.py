@@ -42,12 +42,16 @@ class Lecture(unittest.TestCase):
 
 
 class Avis(unittest.TestCase):
+    def test_icones(self):
+        r = bilan(lancement("Steam", STEAM), lancement("Script", "wscript.exe"), lancement("App_1a2b\\Tache", rubrique="Paquet"), lancement("RtkAudUService", r"C:\R\r.exe"))
+        self.assertEqual({x.titre: x.icone for x in r.lignes if x.etat is not None}, {"Steam": STEAM, "Script": "", "App_1a2b\\Tache": "paquet:App_1a2b", "Realtek (son)": r"C:\R\r.exe"})
+
     def test_tri(self):
         r = bilan(lancement("Steam", STEAM), lancement("Mystere", r"C:\M\m.exe"), lancement("RtkAudUService"), lancement("Discord", r"C:\D\Discord.exe", actif=False))
         self.assertEqual([x.titre for x in r.lignes], ["Tu peux les arrêter", "Steam", "Mystere", "À garder", "Realtek (son)", "Déjà arrêtés", "Discord"])
         self.assertEqual([x.etat for x in r.lignes], [None, A_VOIR, NEUTRE, None, BIEN, None, NEUTRE])
         self.assertIn("Utilise 800 Mo", r.lignes[1].detail)
-        self.assertIn("Je ne le connais pas", r.lignes[2].detail)
+        self.assertIn("Vigie ne le connaît pas", r.lignes[2].detail)
         self.assertEqual((r.lignes[1].bouton, r.lignes[-1].bouton), ("Ne plus lancer", "Réactiver"))
         self.assertEqual(r.titre, "3 programmes se lancent avec Windows")
         self.assertIn("800 Mo de mémoire", r.note)
@@ -57,9 +61,20 @@ class Avis(unittest.TestCase):
         for rubrique, demande in (("Run", False), ("Paquet", False), ("PC Run32", True), ("PC Tache", True)):
             (_, x) = bilan(lancement("Steam", STEAM, rubrique=rubrique)).lignes
             self.assertEqual((x.bouton, x.lien, "ton accord" in x.detail), ("Ne plus lancer", f"faire:arreter\t{rubrique}\tSteam", demande))
-        for nom, titre, bouton in (("Vigie.lnk", "Vigie", ""), ("Riot Vanguard", "Riot Vanguard", ""), ("OneDrive", "OneDrive", "Ne plus lancer")):
+        for nom, titre, bouton in (("Vigie.lnk", "Vigie", "Ne plus lancer"), ("Riot Vanguard", "Riot Vanguard", ""), ("OneDrive", "OneDrive", "Ne plus lancer")):
             (_, x) = bilan(lancement(nom)).lignes
             self.assertEqual((x.etat, x.titre, x.bouton), (BIEN, titre, bouton))
+
+    def test_vigie_se_regle_ici(self):
+        """Sans raccourci, elle n'est pas dans la liste de Windows : elle s'y propose elle-même."""
+        lancee, absente = lancements._avec_vigie(bilan(lancement("Vigie.lnk")), True), lancements._avec_vigie(bilan(), False)
+        self.assertEqual([x.titre for x in lancee.lignes], ["À garder", "Vigie"])
+        self.assertEqual([(x.titre, x.bouton) for x in absente.lignes], [("Vigie", "Lancer avec Windows")])
+        with mock.patch.object(lancements.demarrage, "activer") as oui, mock.patch.object(lancements.demarrage, "desactiver") as non:
+            reussi, _, (_, inverse) = lancements.regler(absente.lignes[0].lien.removeprefix("faire:"))
+            self.assertEqual((reussi, oui.call_count, non.call_count), (True, 1, 0))
+            lancements.regler(inverse.removeprefix("faire:"))
+            self.assertEqual((oui.call_count, non.call_count), (1, 1))
 
     def test_reste_et_vide(self):
         self.assertIn("n'existe plus", bilan(lancement("RtkAudUService", r"C:\absent\r.exe")).lignes[1].detail)

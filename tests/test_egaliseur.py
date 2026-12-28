@@ -163,6 +163,8 @@ class TestChoix(unittest.TestCase):
         x = {"jeu": e.coder(CASQUE, Reglage("Basses", e.PLAT))}
         (self.dossier / e.FICHIER).write_text(json.dumps(x), "utf-8")
         self.assertEqual(Choix(self.dossier).jeu, e.preset(CASQUE, "Basses"))
+        (self.dossier / e.FICHIER).write_text(json.dumps({"jeu": e.coder(CASQUE, Reglage("Pas à fond", e.PLAT))}), "utf-8")
+        self.assertEqual(Choix(self.dossier).jeu, e.preset(CASQUE, "Bruits de pas"))  # renommé depuis
 
     def test_en_jeu(self):
         self.assertEqual([self.c.du_casque(x).nom for x in (True, False)], ["Pas et tirs", "Musique"])

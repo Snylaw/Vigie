@@ -1,4 +1,4 @@
-"""Le petit catalogue de l'écran Config : ce que valent les processeurs et les cartes graphiques, ce qui entre dans chaque boîtier, et le prix du neuf.
+"""Le petit catalogue de l'écran Composants : ce que valent les processeurs et les cartes graphiques, ce qui entre dans chaque boîtier, et le prix du neuf.
 
 Il est livré avec Vigie (pieces.xz), et une copie plus fraîche est prise sur internet quand l'écran s'ouvre (maj.py).
 Une ligne de texte par pièce, des noms et des nombres, tous vérifiés à la lecture : rien de ce fichier n'est exécuté.

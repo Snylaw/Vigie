@@ -110,7 +110,7 @@ class Bilan(unittest.TestCase):
         self.assertEqual(propose(self.bilan(appli("2026-10-20T10:00:00", "explorer.exe", dossier="C:\\Windows\\"))), [])  # trop vieux
         r = self.bilan(*(appli(f"2026-12-20T1{i}:00:00", "explorer.exe", dossier="C:\\WINDOWS\\") for i in range(2)))
         self.assertEqual(propose(r), ["faire:windows\t"])
-        self.assertIn("fait partie de Windows. S'il recommence, fais réparer Windows, plus bas.", r.lignes[0].detail)
+        self.assertIn("fait partie de Windows. Fais réparer Windows, plus bas.", r.lignes[0].detail)
         # Un pilote rangé chez Windows n'est pas à lui.
         self.assertEqual(propose(self.bilan(appli("2026-12-20T10:00:00", "NVDisplay.exe", dossier="C:\\Windows\\System32\\DriverStore\\nv\\"))), [])
 

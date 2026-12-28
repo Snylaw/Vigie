@@ -1,4 +1,4 @@
-"""La page Optimiser : tuiles, rangées, jeux, et ce qui les relie. Rien ici ne touche au PC : les actions sont fausses."""
+"""La page Optimisation : tuiles, rangées, jeux, et ce qui les relie. Rien ici ne touche au PC : les actions sont fausses."""
 
 import gc
 import threading
@@ -109,7 +109,7 @@ class TestTuiles(Base):
         self.clic(x)  # impatient
         self.libre.set()
         self.fini()
-        self.assertEqual((self.demandes, self.dit(x), x.itemcget("mot", "fill"), self.p.nombre["text"], self.titre), (["priorite\t1"], "Activé", VERT, "2 activés", "Ton PC est au maximum"))
+        self.assertEqual((self.demandes, self.dit(x), x.itemcget("mot", "fill"), self.p.nombre["text"], self.titre), (["priorite\t1"], "Activé", dessin.COULEURS["accent"], "2 activés", "Ton PC est bien réglé"))
         self.clic(x)
         self.fini()
         self.assertEqual((self.demandes[1:], self.dit(x), self.p.nombre["text"]), (["priorite\t0"], "Coupé", "1 activé, 1 coupé"))
@@ -147,7 +147,7 @@ class TestTuiles(Base):
     def test_page_de_windows(self):
         """La localisation coupée par quelqu'un d'autre : Vigie ouvre la page, et la tuile ne prétend rien."""
         ailleurs = _deux_positions("position", "Bloquer la localisation", True, "Allumé.", "ms-settings:x", "faire:corriger\tposition")
-        self.ouvrir(reglages=[ailleurs, _deux_positions("ecran", "Écran accéléré", False, "", "faire:ecran avant", "")])
+        self.ouvrir(reglages=[ailleurs, _deux_positions("ecran", "Écran plus fluide", False, "", "faire:ecran avant", "")])
         self.clic(self.la_tuile("position"))
         self.assertEqual((self.windows.call_args.args, self.dit(self.la_tuile("position"))), (("ms-settings:x",), "Activé"))
         self.windows.side_effect = OSError(2, "Introuvable")
@@ -241,7 +241,7 @@ class TestRangees(Base):
         self.reponses["corriger\tdeux"] = True, "C'est fait."
         self.rangee("deux").bouton.invoke()
         self.fini()
-        self.assertEqual((self.titre, self.p.champ.etat), ("Ton PC est au maximum", "ok"))
+        self.assertEqual((self.titre, self.p.champ.etat), ("Ton PC est bien réglé", "ok"))
 
     def test_refusee(self):
         self.ouvrir(problemes=[point("un", note="Windows te demandera ton accord.")])
@@ -321,9 +321,9 @@ class TestRangees(Base):
 
     def test_sous_la_souris_rien_ne_bouge(self):
         """Une tuile de plus ajoute une ligne de tuiles : la rangée qu'on vient de cliquer reste où elle était."""
-        self.racine.geometry("900x420")
+        self.racine.geometry("860x420")
         self.ouvrir(reglages=[tuile(x) for x in ORDRE[:8]], problemes=[point(f"n° {i}") for i in range(9)])
-        self.assertEqual(len({x.winfo_y() for x in self.p.grille.tuiles}), 2)  # deux lignes pleines de quatre
+        self.assertEqual([len([x for x in self.p.grille.tuiles if x.winfo_y() == y]) for y in sorted({x.winfo_y() for x in self.p.grille.tuiles})], [4, 4])
         self.p.zone.defiler(150)
         self.racine.update()
         x = self.rangee("n° 3")
@@ -344,7 +344,7 @@ class TestRangees(Base):
         self.assertEqual(len([x for x in self.p.rangees if x.winfo_ismapped()]), 3)
         # Rien de pressé : les montrer directement, et sans couleur d'alerte.
         self.remplir(problemes=[point("à essayer", etat=NEUTRE)])
-        self.assertEqual((self.dedans(self.p.zone.contenu, Repli), self.p.rangees[0].winfo_ismapped(), self.p.champ.etat), ([], True, "ok"))
+        self.assertEqual((self.dedans(self.p.zone.contenu, Repli), self.p.rangees[0].winfo_ismapped(), self.p.champ.etat), ([], True, "doux"))
 
     def test_ce_que_vigie_ne_peut_pas_faire(self):
         """L'outil gris : à faire soi-même. Le triangle : un clic suffit."""
@@ -402,7 +402,7 @@ class TestEnsemble(Base):
 
     def test_activer_les_conseilles(self):
         self.ouvrir(reglages=[tuile("priorite"), tuile("fenetre", True), tuile("modejeu"), tuile("enregistrement"), tuile("transparence")])
-        self.assertEqual((self.p.conseilles["text"], self.p.conseilles.winfo_ismapped()), ("Activer les conseillés", 1))
+        self.assertEqual((self.p.conseilles["text"], self.p.conseilles.winfo_ismapped()), ("Activer les réglages conseillés", 1))
         self.p.conseilles.invoke()
         self.fini()
         self.racine.update()
@@ -410,7 +410,7 @@ class TestEnsemble(Base):
         self.clic(self.la_tuile("modejeu"))
         self.fini()
         self.racine.update()
-        self.assertEqual((self.p.conseilles["text"], self.p.conseilles.winfo_ismapped()), ("Activer le conseillé", 1))
+        self.assertEqual((self.p.conseilles["text"], self.p.conseilles.winfo_ismapped()), ("Activer le réglage conseillé", 1))
 
     def test_redemarrer(self):
         """Une seule proposition, en bas, même après plusieurs corrections."""
@@ -445,11 +445,11 @@ class TestJeux(Base):
         self.reponses["jeu\tPartie\timages"] = True, "C'est réglé."
         self.libre.clear()
         x.niveaux.event_generate("<Button-1>", x=x.niveaux.winfo_width() - 5, y=5)
-        self.assertEqual((x.choisi, x.fait["text"]), ("Max d'images", "En cours…"))
+        self.assertEqual((x.choisi, x.fait["text"]), ("Fluidité max", "En cours…"))
         x.niveaux.event_generate("<Button-1>", x=5, y=5)  # une chose à la fois
         self.libre.set()
         self.fini()
-        self.assertEqual((self.demandes, x.choisi, self.lu(x.fait)), (["jeu\tPartie\timages"], "Max d'images", "C'est réglé."))
+        self.assertEqual((self.demandes, x.choisi, self.lu(x.fait)), (["jeu\tPartie\timages"], "Fluidité max", "C'est réglé."))
         x.niveaux.event_generate("<Button-1>", x=x.niveaux.winfo_width() - 5, y=5)  # déjà choisi
         self.assertEqual(len(self.demandes), 1)
 
@@ -473,7 +473,7 @@ class TestJeux(Base):
         self.fini()
         self.racine.update()
         self.assertEqual(self.demandes, [f"jeu\t{x}\tequilibre" for x in "ABC"])
-        self.assertEqual([x.choisi for x in self.p.jeux], ["Équilibré", "Mes réglages", "Max d'images", "Mes réglages", "Équilibré"])
+        self.assertEqual([x.choisi for x in self.p.jeux], ["Équilibré", "Mes réglages", "Fluidité max", "Mes réglages", "Équilibré"])
         self.assertFalse(self.p.equilibre.winfo_ismapped())  # il n'en reste qu'un
 
     def test_deux_niveaux_et_fleches(self):
@@ -501,16 +501,25 @@ class TestJeux(Base):
 
 
 class TestPage(Base):
+    def test_verifier_maintenant(self):
+        """Le bouton relance la vérification, sous le cercle."""
+        p = self.ouvrir()
+        with mock.patch.object(page_optimiser.PageListe, "_montrer_progres") as cercle:
+            p.bouton.invoke()
+        self.assertEqual((p.en_cours, cercle.call_count), (True, 1))
+        self.attendre(lambda: not p.en_cours)
+        self.assertEqual(len(self.relues), 1)
+
     def test_verification_complete(self):
         """Du fil à part jusqu'à l'écran, puis plus rien ne bouge si rien n'a changé."""
         p = self.ouvrir()
         self.vue = SAIN._replace(problemes=[point("à essayer", etat=NEUTRE)])
         for _ in range(2):  # redessinée, puis laissée telle quelle : même couleur
             self.verifier()
-            self.assertEqual((self.titre, p.champ.etat), ("1 chose à corriger", "ok"))
+            self.assertEqual((self.titre, p.champ.etat), ("1 chose à corriger", "doux"))
         self.vue = SAIN._replace(problemes=[point("un")], reglages=[tuile("priorite")])
         self.verifier()
-        self.assertEqual((self.titre, self.lu(p.champ.detail), p.silhouette), ("1 chose à corriger", "Relu.", None))
+        self.assertEqual((self.titre, self.lu(p.champ.detail), p.progres), ("1 chose à corriger", "Relu.", None))
         meme = self.rangee("un")
         self.verifier()
         self.assertIs(self.rangee("un"), meme)
@@ -535,7 +544,7 @@ class TestPage(Base):
         self.assertEqual(round(p.zone.toile.canvasy(0)), 200)
         self.assertEqual([x.ligne.titre for x in p.rangees if x.detail.winfo_manager()], ["n° 2"])
         repli = self.dedans(p.zone.contenu, Repli)[-1]
-        self.assertEqual((self.lu(repli.titre.nom), repli.titre.ouvert), ("2 points déjà au mieux", True))
+        self.assertEqual((self.lu(repli.titre.nom), repli.titre.ouvert), ("2 points déjà bons", True))
         self.assertIn("32 Go de mémoire, SSD.", [self.lu(x) for x in self.dedans(repli, tk.Label)])
         self.clic(self.rangee("n° 2").titre)
         self.remplir()
@@ -561,7 +570,7 @@ class TestPage(Base):
         """Ni colonne vide, ni titre pour ne rien dire."""
         self.ouvrir(reglages=[tuile("priorite", True)], bons={"Matériel": ["SSD"]})
         textes = [self.lu(x) for x in self.dedans(self.p.zone.contenu, tk.Label) if x.winfo_ismapped()]
-        self.assertEqual((self.titre, "À corriger" in textes, "Rien à corriger" in textes, "Tes jeux" in textes), ("Ton PC est au maximum", False, False, False))
+        self.assertEqual((self.titre, "À corriger" in textes, "Rien à corriger" in textes, "Tes jeux" in textes), ("Ton PC est bien réglé", False, False, False))
         self.assertEqual(self.visibles(), [])
         # Avec des jeux, la colonne de gauche dit pourquoi elle est vide.
         self.remplir(jeux=Jeux([partie("Partie")], [], [], []))

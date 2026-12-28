@@ -7,7 +7,6 @@ Ce que Vigie sait corriger elle-même est dans corrections.py, navigateurs.py et
 import ctypes
 import os
 import re
-import struct
 from collections import namedtuple
 from datetime import datetime
 from urllib.parse import quote
@@ -20,6 +19,7 @@ import navigateurs
 import optimiser_jeux
 import oublis
 import reglages_jeux
+import sante
 from jeu import A_VOIR, NEUTRE, Ligne, ecrans, en_go, programmes_lourds, programmes_ouverts, reglages, reglages_du_pc
 from moteur import en_meme_temps, etat_memoire
 from photo import carte, nvidia, registre
@@ -70,12 +70,6 @@ def sorties():
     return principale, toutes
 
 
-def _mecanique(lettre):
-    """Disque à plateaux, bien plus lent qu'un SSD."""
-    r = espace._interroger(f"\\\\.\\{lettre}:", 0x2D1400, struct.pack("<II4x", 7, 0), 12)
-    return bool(r and r[8])
-
-
 def alimentation():
     """Réglages du mode de gestion en cours, sur secteur : {"plafond" en %, "turbo", "wifi" : économie de 0 à 3} ; None si illisible."""
     c = corrections
@@ -101,7 +95,7 @@ def systeme():
     batterie, demarrage = ctypes.create_string_buffer(12), ctypes.c_uint()
     noyau.GetSystemPowerStatus(batterie)
     noyau.GetFirmwareType(ctypes.byref(demarrage))
-    lecteurs = {x for x in espace.lettres() if _mecanique(x)}
+    lecteurs = {x for x in espace.lettres() if sante.a_plateaux(rf"\\.\{x}:")}
     return {
         "portable": batterie.raw[1] not in (128, 255),
         "uefi": demarrage.value == 2,
@@ -212,13 +206,13 @@ def conclure(f):
         detail += ", mais ton portable chauffera davantage." if f["portable"] else "."
         juger(a["plafond"] < 100 or sans_turbo, "processeur sans bride", GROS, A_VOIR, titre, detail, cles=("processeur",), tout=not f["portable"])
     if a.get("wifi") is not None:
-        juger(a["wifi"] > 0, "Wi-Fi sans économie d'énergie", MOYEN, NEUTRE, "Wi-Fi en économie d'énergie", "Ta carte Wi-Fi s'endort entre deux paquets : du ping en plus et des à-coups.", cles=("wifi_eco",), tout=True)
+        juger(a["wifi"] > 0, "Wi-Fi sans économie d'énergie", MOYEN, NEUTRE, "Wi-Fi en économie d'énergie", "Ta carte Wi-Fi s'endort entre deux envois : ça ajoute du délai et des à-coups.", cles=("wifi_eco",), tout=True)
 
     barrettes = [x for x in dit if x[0] == "barrette" and len(x) >= 5 and x[4] not in SOUDEES]
     canaux = {c for x in barrettes if (c := _canal(x[3]))}
     seule = len(barrettes) == 1
     juger(
-        *(seule or len(canaux) == 1 and len(barrettes) > 1, len(canaux) > 1 and "mémoire sur deux canaux", GROS if seule else MOYEN, A_VOIR),
+        *(seule or len(canaux) == 1 and len(barrettes) > 1, len(canaux) > 1 and "barrettes de mémoire bien placées", GROS if seule else MOYEN, A_VOIR),
         "Une seule barrette de mémoire" if seule else "Barrettes de mémoire mal placées",
         "Par deux, elles vont deux fois plus vite, et beaucoup de jeux gagnent 10 % ou plus. " + ("Ajoute la même barrette à côté." if seule else "Le manuel de la carte mère dit lesquels utiliser, souvent le 2e et le 4e."),
     )
@@ -255,7 +249,7 @@ def conclure(f):
         par_la_petite = not DEDIEE.search(principale)
         if f["portable"]:
             detail = "C'est courant sur un portable : la batterie tient mieux, mais tu perds souvent quelques images par seconde. Si le logiciel de la marque propose « MUX », « GPU dédié » ou « Ultimate », essaie-le quand tu joues sur secteur. Un écran branché en HDMI peut aussi l'éviter."
-            juger(par_la_petite, "écran relié à la bonne carte", MOYEN, NEUTRE, "Image sur la petite carte graphique", detail, *_rechercher(f"activer GPU dédié MUX {pc}"))
+            juger(par_la_petite, "écran relié à la bonne carte", MOYEN, NEUTRE, "L'image passe par la petite carte graphique", detail, *_rechercher(f"activer GPU dédié MUX {pc}"))
         else:
             juger(par_la_petite, "écran branché sur la bonne carte", GROS, A_VOIR, "Écran branché au mauvais endroit", f"Il est sur « {principale} », la puce graphique de base. Branche son câble sur la carte graphique, plus bas à l'arrière du PC.")
         petits = [os.path.basename(x).removesuffix(".exe") for x in f["petite_carte"]]
@@ -263,7 +257,7 @@ def conclure(f):
     possible, active = g["planification"]
     if possible:
         # Les cartes d'avant s'en passent bien, et certaines y perdent : à chacun d'essayer.
-        juger(not active, "planification GPU matérielle activée", PETIT, NEUTRE, "Planification GPU désactivée", "Un peu de fluidité en plus, et la génération d'images des RTX 40 et 50 en a besoin.", cles=("planification",), tout=(nv.get("generation") or 0) >= ADA)
+        juger(not active, "carte graphique qui gère ses tâches elle-même", PETIT, NEUTRE, "La carte graphique ne gère pas ses tâches", "Dans Windows, ça s'appelle « Planification de processeur graphique à accélération matérielle ». Un peu de fluidité en plus, et la génération d'images des RTX 40 et 50 en a besoin.", cles=("planification",), tout=(nv.get("generation") or 0) >= ADA)
     if g["pilote"] is not None:
         juger(g["pilote"] > PILOTE_VIEUX_J, "pilote graphique récent", MOYEN, A_VOIR, f"Pilote graphique vieux de {g['pilote'] // 30} mois", "Les nouveaux jeux comptent sur un pilote récent.", "Voir", "ecran:pilotes")
     _image(f, juger, ici)
@@ -287,10 +281,10 @@ def conclure(f):
     # Avec beaucoup de mémoire, les couper ne changerait rien : ne pas en parler.
     juger(go < 24 and mo_residents >= RESIDENTS_MO, "", PETIT, NEUTRE, f"{' et '.join(presents)} en arrière-plan", f"Des applis de Windows qui restent ouvertes, et prennent {en_go(mo_residents)} de mémoire. Si tu ne t'en sers pas, coupe-les dans la page qui s'ouvre ; les widgets se coupent dans les réglages de la barre des tâches.", "Ouvrir", "ms-settings:startupapps")
     partage = next((x[1] for x in dit if x[0] == "partage" and len(x) > 1), None)
-    juger(partage == "Internet", partage and "tes mises à jour ne partent pas chez des inconnus", MOYEN, A_VOIR, "Tes mises à jour partent chez des inconnus", "Windows les envoie à d'autres PC sur internet. Ça prend ta connexion en envoi, donc du ping en jeu. Vigie garde le partage entre les PC de chez toi seulement.", cles=("partage",), tout=True)
+    juger(partage == "Internet", partage and "tes mises à jour ne partent pas chez des inconnus", MOYEN, A_VOIR, "Tes mises à jour partent chez des inconnus", "Windows les envoie à d'autres PC sur internet. Ça prend ta connexion en envoi, donc tes jeux répondent moins vite. Vigie garde le partage entre les PC de chez toi seulement.", cles=("partage",), tout=True)
     if o.navigateurs is not None:
         coupes = "Les vidéos et les pages passent alors par le processeur, celui dont tes jeux ont besoin."
-        expres = "Si tu l'avais coupée exprès (écran noir, films partagés sur Discord), laisse."
+        expres = "Si tu l'avais coupée exprès (écran noir, films partagés sur Discord), laisse comme ça."
         siens = [x for x in o.navigateurs if x in navigateurs.PROGRAMMES]
         for nom in siens:
             juger(True, "", MOYEN, A_VOIR, f"{nom} sans carte graphique", f"{coupes} {expres}", "Corriger", f"faire:navigateur\t{nom}", tout=True, note=f"{nom} se ferme, puis se rouvre avec tes onglets.")
@@ -316,10 +310,10 @@ def conclure(f):
         integrite = len(protection) > 2 and "2" in protection[2].split(",")
         nom = "Intégrité de la mémoire" if integrite else "Virtualisation de Windows"
         laisser.append(Ligne(NEUTRE, f"{nom} : activée", f"Elle {'peut coûter quelques %' if integrite else 'coûte très peu'} en jeu, mais elle protège ton PC ou sert à d'autres logiciels, et certains anti-triche l'exigent. Vigie n'y touche pas."))
-    laisser.append(Ligne(NEUTRE, "Ce que Vigie ne te proposera pas", "Les nettoyeurs de mémoire ou de registre, les « boosters », les services Windows coupés, les réglages réseau ou d'horloge cachés dans le registre : aucun vrai gain, et des pannes difficiles à retrouver. Ni d'exclure tes jeux de l'antivirus, qui est là pour ça."))
+    laisser.append(Ligne(NEUTRE, "Ce que Vigie ne te proposera pas", "Les nettoyeurs de mémoire ou de registre, les « boosters », les services Windows coupés, les réglages réseau ou d'horloge cachés dans le registre : aucun vrai gain, et des pannes difficiles à retrouver. Elle ne te dira pas non plus de retirer tes jeux de la surveillance de l'antivirus : il est là pour ça."))
     note = f"{_liste(en_jeu)} : ouvert{'s' * (len(en_jeu) > 1)} en ce moment. " if en_jeu else ""
     if f["materiel"] is None:
-        note += "Je n'ai pas pu lire la mémoire du PC. "
+        note += "Vigie n'a pas pu lire la mémoire du PC. "
     if ouverts:
         combien = f"{len(ouverts)} programmes ouverts pèsent" if len(ouverts) > 1 else "1 programme ouvert pèse"
         occupent = [x.titre for x in ouverts if x.etat == A_VOIR]
@@ -378,7 +372,7 @@ def _windows_abime(f, juger):
     juger(cles, "aucun réglage de Windows abîmé", MOYEN, A_VOIR, "Windows a été bridé", f"{dits[:1].upper()}{dits[1:]} : souvent la trace d'un « booster » ou d'un tutoriel. Ça ralentit plus que ça n'aide.", cles=cles, tout=True)
     actifs = [x[1] for x in dit if x[0] == "antivirus" and len(x) > 2 and x[2].isdigit() and int(x[2]) & 0x1000]
     juger(len(actifs) > 1, "un seul antivirus" if actifs else "", MOYEN, A_VOIR, "Plusieurs antivirus à la fois", f"{_liste(actifs) if actifs else ''}. Chacun vérifie chaque fichier ouvert, et ils se gênent. Garde celui que tu préfères, et désinstalle l'autre.", "Voir", "ms-settings:appsfeatures")
-    juger(not m["correctifs"], "", MOYEN, A_VOIR, "Mises à jour de Windows coupées", "Quelqu'un ou un programme les a interdites. Sans elles, les failles restent ouvertes, et certains jeux finissent par refuser de se lancer. Si c'est voulu, laisse.", cles=("correctifs",))
+    juger(not m["correctifs"], "", MOYEN, A_VOIR, "Mises à jour de Windows coupées", "Quelqu'un ou un programme les a interdites. Sans elles, les failles restent ouvertes, et certains jeux finissent par refuser de se lancer. Si c'est voulu, laisse comme ça.", cles=("correctifs",))
 
 
 def _partager(quoi, jeux, f):
@@ -398,10 +392,10 @@ def _image(f, juger, bons):
     interdit, limite = o.communs[0] == 0, o.communs[1] or 0
     hz = f["ecrans"][0].hz if f["ecrans"] else 0
     if 0 < limite < 0.9 * hz:
-        juger(True, "", MOYEN, NEUTRE if f["portable"] else A_VOIR, f"NVIDIA limite tes jeux à {limite} images/s", f"Ton écran peut en montrer {hz}. Si tu l'as fait exprès pour moins chauffer, laisse.", cles=("limite",), tout=not f["portable"])
+        juger(True, "", MOYEN, NEUTRE if f["portable"] else A_VOIR, f"NVIDIA limite tes jeux à {limite} images/s", f"Ton écran peut en montrer {hz}. Si tu l'as fait exprès pour moins chauffer, laisse comme ça.", cles=("limite",), tout=not f["portable"])
     rivatuner = f["machine"]["rivatuner"]
     if 0 < rivatuner < 0.9 * hz and any(x.chemin.lower().endswith("\\rtss.exe") for x in f["ouverts"]):
-        juger(True, "", MOYEN, NEUTRE if f["portable"] else A_VOIR, f"RivaTuner limite tes jeux à {rivatuner} images/s", f"Ton écran peut en montrer {hz}. Il est livré avec MSI Afterburner : ouvre-le depuis son icône près de l'heure, et mets « Framerate limit » à 0. Si c'est voulu, laisse.")
+        juger(True, "", MOYEN, NEUTRE if f["portable"] else A_VOIR, f"RivaTuner limite tes jeux à {rivatuner} images/s", f"Ton écran peut en montrer {hz}. Il est livré avec MSI Afterburner : ouvre-le depuis son icône près de l'heure, et mets « Framerate limit » à 0. Si c'est voulu, laisse comme ça.")
     synchronises = [j for j in regles if j.vsync]
     attendent = [j.nom for j in synchronises]
     if o.rythme in (oublis.ACTIF, oublis.COUPE):
@@ -421,7 +415,7 @@ def _image(f, juger, bons):
             pire = siens[0]
             fois = f"{pire.largeur * pire.hauteur / (e.largeur * e.hauteur):.1f}".replace(".", ",").removesuffix(",0")
             detail = f"{pire.nom} est réglé en {pire.largeur} × {pire.hauteur}, et ton écran en {e.largeur} × {e.hauteur} : ta carte graphique calcule {fois} fois plus de points que tu n'en vois. "
-            detail += "Vigie met l'image à la taille de ton écran. Si c'était voulu, laisse." if sait else f"Dans les réglages vidéo du jeu, choisis {e.largeur} × {e.hauteur}, sauf si c'était voulu."
+            detail += "Vigie met l'image à la taille de ton écran. Si c'était voulu, laisse comme ça." if sait else f"Dans les réglages vidéo du jeu, choisis {e.largeur} × {e.hauteur}, sauf si c'était voulu."
             titre = f"{pire.nom} : image trop grande" if len(siens) == 1 else f"Image trop grande : {', '.join(j.nom for j in siens[:3])}"
             juger(True, "", GROS, A_VOIR, titre, detail, *(_accorder("Corriger", "taille", siens) if sait else ()), tout=sait)
         for siens, sait in _partager("limite", bloques[:3], f):
@@ -458,7 +452,7 @@ def _nouveau_windows(f, juger):
     if pieces:
         outil = "« Western Digital Dashboard » ou « SanDisk Dashboard »" if "Western Digital" in pieces[0] else "l'outil du fabricant"
         quoi, avant = ("Le disque", " : sauvegarde d'abord tes fichiers") if re.search(r"disk|nvme|ssd", pieces[0], re.I) else ("Le matériel", "")
-        detail += f"{quoi} attend une mise à jour de son logiciel interne (firmware), avec {outil}{avant}. "
+        detail += f"{quoi} attend une mise à jour de son logiciel interne, avec {outil}{avant}. "
     if programmes:
         detail += f"Mets {_liste(programmes)} à jour, ou désinstalle-le{'s' * (len(programmes) > 1)}. "
     detail += f"Rien à gagner en images par seconde, mais ton PC {'sera de nouveau' if vieux else 'restera'} protégé."

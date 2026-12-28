@@ -25,7 +25,7 @@ import demarrage
 VERSION = "3.23.1"
 PAGE = "https://github.com/Snylaw/Vigie"
 ANNONCE, LISTE = "vigie.txt", "fichiers.xz"  # une ligne de signature puis la fiche de la version ; ses fichiers
-PIECES = "https://raw.githubusercontent.com/Snylaw/Vigie/pieces"  # la branche où la liste des pièces de l'écran Config est tenue à jour
+PIECES = "https://raw.githubusercontent.com/Snylaw/Vigie/pieces"  # la branche où la liste des pièces de l'écran Composants est tenue à jour
 CLE = bytes.fromhex("454353312000000066624bb21c809d1f0dc2137424de429958967bf24b66eab1722be9bab85ad76b6b8d2f8b2a73f2fe959af0f30e21c16cca736806d5b2bf7f5b47ab173fb52850")
 MO = 1_000_000
 RACINE = demarrage.PROGRAMME.parent
@@ -96,7 +96,7 @@ def installer(suite=""):
 
 
 def rafraichir_pieces():
-    """Reprend sur internet la liste des pièces de l'écran Config ; True si elle est plus récente que celle d'ici."""
+    """Reprend sur internet la liste des pièces de l'écran Composants ; True si elle est plus récente que celle d'ici."""
     r = _a_part("pieces", 60)
     return bool(r and r.get("neuve"))
 

@@ -64,6 +64,13 @@ class Tri(unittest.TestCase):
         self.assertEqual((absent.titre, absent.lignes[0].etat), ("Impossible de vérifier", A_FAIRE))
         self.assertTrue(absent.lignes[0].lien.startswith("ms-windows-store:"))
 
+    def test_icones(self):
+        """Celle du logiciel installé, même quand winget a coupé son nom ; sinon, peut-être un programme du Store."""
+        tableau = "-----\nGit Git.Git 1.0 2.0\nUn nom très lo… Un.Autre 1.0 2.0\nTerminal Microsoft.WindowsTerminal 1.0 2.0"
+        lignes = analyser((0, tableau), {"git": "g.ico", "un nom très long": "u.ico"}).lignes
+        self.assertEqual({x.titre: x.icone for x in lignes if x.etat is not None}, {"Git": "g.ico", "Un nom très lo…": "u.ico", "Terminal": "paquet:Microsoft.WindowsTerminal"})
+        self.assertIsNone(analyser(None).lignes[0].icone)
+
     def test_identifiant_coupe(self):
         (x,) = analyser((0, "-----\nLong nom Un.Identifiant.Trop… 1.0 2.0")).lignes
         self.assertEqual(x.bouton, "")

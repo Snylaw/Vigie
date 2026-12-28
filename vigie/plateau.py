@@ -207,7 +207,7 @@ class Plateau:
     def _menu(self):
         menu = _u.CreatePopupMenu()
         _u.AppendMenuW(menu, 0, OUVRIR, "Ouvrir")
-        _u.AppendMenuW(menu, 0, LAG, "Ça bugue maintenant" + (f"\t{RACCOURCI}" if self.raccourci else ""))
+        _u.AppendMenuW(menu, 0, LAG, "Expliquer un lag" + (f"\t{RACCOURCI}" if self.raccourci else ""))
         if self.maj:
             _u.AppendMenuW(menu, 0, MAJ, f"Relancer pour installer la {self.maj}")
         _u.AppendMenuW(menu, 0, QUITTER, "Quitter complètement")

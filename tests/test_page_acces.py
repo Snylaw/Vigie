@@ -43,14 +43,14 @@ class TestAcces(Ecran):
             ({"refus": ECHEC}, "pas pu être gardé", ["Réessayer", JUSTE_UNE_FOIS]),
             ({"etat": OUVERT}, "jusqu'à ce que tu fermes", ["Autoriser Vigie"]),
             ({"etat": OUVERT, "en_cours": True}, "Windows te demande", ["En attente…"]),
-            ({"garde": True}, "gardé pour de bon", [RETIRER]),
+            ({"garde": True}, "Gardé pour de bon", [RETIRER]),
         ):
             dit = self.etat(p, **valeurs)
             self.assertEqual((titre in dit[0], dit[1]), (True, boutons), dit)
 
     def test_depuis_les_sources(self):
         self.ici = None
-        self.assertEqual(self.etat(self.page()), ("Accès limité", ["Débloquer", "Plus tard"]))
+        self.assertEqual(self.etat(self.page()), ("Pas encore débloqué", ["Débloquer", "Plus tard"]))
 
     def test_boutons(self):
         p = self.page()

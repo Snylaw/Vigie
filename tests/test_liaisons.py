@@ -117,12 +117,12 @@ class Journaux(unittest.TestCase):
 class EnMots(unittest.TestCase):
     def test_phrases(self):
         cas = [
-            (2.06, 5.59, "ça bugue 5,6 fois par heure en 5 GHz, contre 2,1 fois en 2,4 GHz"),
-            (0, 3, "ça bugue 3 fois par heure en 5 GHz, jamais en 2,4 GHz"),
-            (0.24, 12.4, "ça bugue 12 fois par heure en 5 GHz, contre une fois toutes les 4 heures en 2,4 GHz"),
-            (0.1, 0.45, "ça bugue une fois toutes les 2 heures en 5 GHz, contre une fois toutes les 10 heures en 2,4 GHz"),
-            (0.8, 1.04, "ça bugue 1 fois par heure en 5 GHz, contre 1 fois en 2,4 GHz"),
-            (0.7, 0.9, "ça bugue 1 fois par heure en 5 GHz, contre 1 fois par heure en 2,4 GHz"),
+            (2.06, 5.59, "ça rame 5,6 fois par heure en 5 GHz, contre 2,1 fois en 2,4 GHz"),
+            (0, 3, "ça rame 3 fois par heure en 5 GHz, jamais en 2,4 GHz"),
+            (0.24, 12.4, "ça rame 12 fois par heure en 5 GHz, contre une fois toutes les 4 heures en 2,4 GHz"),
+            (0.1, 0.45, "ça rame une fois toutes les 2 heures en 5 GHz, contre une fois toutes les 10 heures en 2,4 GHz"),
+            (0.8, 1.04, "ça rame 1 fois par heure en 5 GHz, contre 1 fois en 2,4 GHz"),
+            (0.7, 0.9, "ça rame 1 fois par heure en 5 GHz, contre 1 fois par heure en 2,4 GHz"),
         ]
         for peu, beaucoup, voulu in cas:
             self.assertEqual(dire(Duel(A, B, peu, beaucoup, True)), voulu)

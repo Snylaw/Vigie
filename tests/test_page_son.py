@@ -102,6 +102,54 @@ class Base(Ecran):
         return self.p.mot["text"].replace("\xa0", " ")
 
 
+class TestInterrupteur(Base):
+    def ouvrir(self, **options):
+        self.partage = mock.Mock()
+        self.app.menu, self.app.partage, self.app.ouvrir_partage = mock.Mock(), self.partage, lambda: self.partage
+        return super().ouvrir(**options)
+
+    def test_eteindre_puis_rallumer(self):
+        """Éteint, le moteur et les partages s'arrêtent pour de bon ; rallumé, ils reprennent."""
+        p = self.ouvrir(moteur=True)
+        p.agir_sur_le_moteur()
+        p.choix.partage = [True, 0.5, 0.8, None]
+        self.assertTrue(apo.en_marche(self.ou))
+        self.cliquer(p.interrupteur)
+        self.assertFalse(apo.en_marche(self.ou))
+        self.partage.couper.assert_called_once()
+        self.app.menu.eteindre.assert_called_with("son", True)
+        self.assertEqual((p.vide.winfo_ismapped(), p.zone.winfo_ismapped(), p.onglets.winfo_ismapped(), p.moteur.winfo_ismapped()), (True, False, False, False))
+        garde = e.Choix(self.app.dossier)
+        self.assertEqual((garde.actif, garde.suivait, garde.partage), (False, True, [True, 0.5, 0.8, None]))
+        self.cliquer(p.vide, "Activer")
+        self.assertTrue(apo.en_marche(self.ou))
+        self.partage.activer.assert_called_once_with(0.5, 0.8, None)
+        self.app.menu.eteindre.assert_called_with("son", False)
+        self.assertEqual((p.vide.winfo_ismapped(), p.zone.winfo_ismapped(), p.onglets.winfo_ismapped(), p.moteur.winfo_ismapped()), (False, True, True, True))
+        self.assertTrue(self.garde().actif)
+
+    def test_reste_eteint(self):
+        """D'une ouverture à l'autre, et un moteur qui ne servait pas ne se lance pas en rallumant."""
+        p = self.ouvrir(moteur=True)
+        self.cliquer(p.interrupteur)
+        p.destroy()
+        p = super().ouvrir()
+        self.assertTrue(p.vide.winfo_ismapped())
+        p.liberer()
+        p.montrer()
+        self.assertFalse(p.zone.winfo_ismapped())
+        self.cliquer(p.interrupteur)
+        self.assertFalse(apo.en_marche(self.ou))
+        self.partage.activer.assert_not_called()
+
+    def test_moteur_bloque(self):
+        """Le son n'a pas pu être rendu : l'interrupteur ne ment pas."""
+        p = self.ouvrir(moteur=True)
+        with mock.patch.object(apo, "rendre", side_effect=OSError):
+            self.cliquer(p.interrupteur)
+        self.assertEqual((p.choix.actif, p.interrupteur.allume, p.vide.winfo_ismapped(), p.erreur.winfo_ismapped()), (True, True, False, True))
+
+
 class TestReglages(Base):
     def test_premiere_ouverture(self):
         """Tout est déjà choisi, et rien n'est écrit tant qu'on n'a touché à rien."""
@@ -337,7 +385,7 @@ class TestCasque(Base):
     def test_un_autre_appareil(self):
         p = self.ouvrir(moteur=True)
         self.cliquer(p.moteur.bouton)
-        self.assertEqual(self.moteur()[1], ["Couper"])
+        self.assertEqual(self.moteur()[1], ["Désactiver"])
         self.cliquer(p.autre)
         self.assertEqual(self.rangee(p.appareils), ([CASQUE_UN.nom, CASQUE_DEUX.nom], [CASQUE_UN.nom]))
         self.cliquer(p.appareils, CASQUE_DEUX.nom)
@@ -364,7 +412,7 @@ class TestCasque(Base):
         p.liberer()
         self.presents[CASQUE] = [CASQUE_DEUX, CASQUE_UN]
         p.montrer()
-        self.assertEqual((p.champ.detail["text"].split(" ·")[0], self.moteur()[1]), (CASQUE_UN.nom, ["Couper"]))
+        self.assertEqual((p.champ.detail["text"].split(" ·")[0], self.moteur()[1]), (CASQUE_UN.nom, ["Désactiver"]))
 
 
 class TestEcouter(Base):
@@ -458,7 +506,7 @@ class TestMoteur(Base):
         self.assertEqual((self.moteur()[1], p.moteur.titre["text"].endswith("Equalizer APO")), (["L'installer", "Sans l'installer"], True))
         self.installer()
         self.assertEqual(self.appels, [page_son.TELECHARGE, 50, page_son.INSTALLE])
-        self.assertEqual((self.moteur()[1], apo.en_marche(self.ou)), (["Couper"], True))
+        self.assertEqual((self.moteur()[1], apo.en_marche(self.ou)), (["Désactiver"], True))
         self.assertEqual(p.choix.appareils, {CASQUE: UN, MICRO: TROIS})
         self.assertEqual((self.ou / apo.A_MOI).read_text("utf-8"), apo.texte(p.choix, False, p.correction))
         self.cliquer(p.moteur.lien)
@@ -467,10 +515,10 @@ class TestMoteur(Base):
     def test_casque_oublie_dans_sa_fenetre(self):
         p = self.ouvrir()
         self.installer(poses=())
-        self.assertEqual(self.moteur(), ("Equalizer APO n'est pas encore posé sur ce casque", ["Le poser"]))
+        self.assertEqual(self.moteur(), ("Equalizer APO n'est pas encore activé sur ce casque", ["L'activer"]))
         self.assertIn(f"« {CASQUE_UN.nom} » sous « Périphériques de lecture »", p.moteur.detail["text"].replace("\xa0", " "))
         self.installer()
-        self.assertEqual((self.appels, self.moteur()[1]), ([page_son.INSTALLE], ["Couper"]))
+        self.assertEqual((self.appels, self.moteur()[1]), ([page_son.INSTALLE], ["Désactiver"]))
 
     def test_rates(self):
         p = self.ouvrir()

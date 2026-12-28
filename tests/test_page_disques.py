@@ -33,7 +33,7 @@ class TestDisques(Ecran):
         self.pesees, self.vus = [], []
         self.addCleanup(self.pese.set)
         lecteurs = [Disque("C", "Windows", 60 * GO, 465 * GO), Disque("D", "", 300 * GO, 931 * GO), Disque("E", "Photos", 300 * GO, 931 * GO)]
-        for ou, nom, faux in ((sante, "lire", lambda: list(self.disques)), (espace, "verifier", self.peser), (espace, "disques", lambda: lecteurs), (espace, "lettres", lambda: list("CDE"))):
+        for ou, nom, faux in ((sante, "lire", lambda: list(self.disques)), (espace, "verifier", self.peser), (espace, "disques", lambda: lecteurs)):
             mock.patch.object(ou, nom, faux).start()
 
     def peser(self, etats):
@@ -83,10 +83,10 @@ class TestDisques(Ecran):
         self.disques = [SSD._replace(alerte=True), MUET]
         p.montrer()
         self.attendre(lambda: p.fiches[0][1].etat == GRAVE)
-        self.assertEqual((p.en_cours, len(self.vus)), (True, 2))
+        self.assertEqual((p.en_cours, len(self.vus)), (True, 0))  # le cercle est encore seul : rien n'a été vu
         self.pese.set()
         self.attendre(lambda: not p.en_cours)
-        self.assertEqual([x["C"] for x in self.pesees], [BIEN, GRAVE])
+        self.assertEqual(([x["C"] for x in self.pesees], len(self.vus)), ([BIEN, GRAVE], 1))
 
     def test_disque_qui_ne_repond_plus(self):
         """La lecture échoue : la suivante a lieu quand même."""
@@ -98,25 +98,21 @@ class TestDisques(Ecran):
         p.montrer()
         self.attendre(lambda: len(self.vus) == 2)
 
-    def test_la_sante_d_abord(self):
-        """Elle se lit en un instant : elle s'affiche sans attendre que les dossiers soient pesés."""
+    def test_le_cercle_puis_tout(self):
+        """La santé se lit en un instant, mais ne s'affiche qu'avec le reste : une page à moitié remplie paraît encore en train de charger."""
         p = self.page()
-        premiere = p.silhouette
-        self.assertEqual(len(premiere.find_withtag("rond")), 3)
+        cercle = p.progres
         self.attendre(lambda: p.fiches)
         self.racine.update()
         self.assertTrue(p.en_cours)
-        self.assertFalse(premiere.winfo_exists())
-        self.assertIn("Crucial P3", self.textes(p.zone.contenu))
-        self.assertEqual([[s.nom for s, _ in x] for x in self.vus], [["Crucial P3", "Elements"]])  # plus besoin de bulle
-        self.assertEqual(len(p.ronds), 3)
-        self.assertTrue(p.silhouette.winfo_ismapped())
-        self.assertFalse(p.silhouette.find_withtag("rond"))
-        self.assertGreater(p.silhouette.winfo_rooty(), p.bloc.winfo_rooty() + p.bloc.winfo_height())
+        self.assertIs(p.progres, cercle)
+        self.assertTrue(cercle.winfo_ismapped())
+        self.assertEqual((p.zone.contenu.winfo_children(), p.places, self.vus), ([], (), []))
         self.assertEqual(self.pesees, [{"C": BIEN, "D": NEUTRE}])
         self.pese.set()
         self.attendre(lambda: not p.en_cours)
-        self.assertIsNone(p.silhouette)
+        self.assertIsNone(p.progres)
+        self.assertEqual([[s.nom for s, _ in x] for x in self.vus], [["Crucial P3", "Elements"]])  # plus besoin de bulle
         self.assertEqual((p.champ.titre["text"], p.champ.etat), ("Tes disques vont bien", "ok"))
         textes = self.textes(p.zone.contenu)
         self.assertEqual(textes.count("Crucial P3"), 1)
@@ -141,10 +137,12 @@ class TestDisques(Ecran):
 
     def test_rouverte(self):
         """Seule la santé est relue, et ce qu'on lisait ne bouge pas."""
+        self.racine.geometry("900x600")  # assez basse pour défiler
         p = self.finie()
         p.zone.defiler(40)
         self.racine.update()
         place = p.zone.toile.yview()
+        self.assertGreater(place[0], 0)
         self.disques = [SSD._replace(temp=55), MUET]
         p.montrer()
         self.attendre(lambda: any("55" in x for x in self.grands(p)))
@@ -161,7 +159,7 @@ class TestDisques(Ecran):
         p = self.finie()
         self.pese.clear()
         self.disques = [SSD._replace(temp=48)]
-        p.lancer()
+        p.bouton.invoke()
         self.attendre(lambda: any("48" in x for x in self.grands(p)))
         self.assertTrue(p.en_cours)
         self.assertNotIn("Elements", self.textes(p.zone.contenu))
@@ -174,7 +172,7 @@ class TestDisques(Ecran):
         p = self.finie()
         self.assertEqual(p.champ.titre["text"], "La vérification a échoué")
         self.assertIn("Crucial P3", self.textes(p.zone.contenu))
-        self.assertIsNone(p.silhouette)
+        self.assertIsNone(p.progres)
 
     def test_aucun_disque_lisible(self):
         self.disques = []

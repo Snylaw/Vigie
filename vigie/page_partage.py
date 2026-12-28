@@ -9,7 +9,7 @@ from page_son import Glissiere
 
 RELIRE_MS, SUIVRE_MS, GARDER_MS = 1000, 80, 500  # les sorties et le volume de Windows ; ce qu'un fil prépare ; après le dernier geste
 ACTIVER, COUPER = "Activer", "Désactiver"
-PAR_DEFAUT = "S'il ne suit toujours pas, remets sa sortie audio sur « par défaut » dans ses options."
+PAR_DEFAUT = "Si ça ne suffit pas, remets sa sortie audio sur « par défaut » dans ses options."
 
 
 class PagePartage(tk.Frame):
@@ -49,7 +49,7 @@ class PagePartage(tk.Frame):
         self.passe.pack(fill="x", pady=(px(18), 0))
         self.par = app.texte(self.passe, "", 9, couleur="doux")
         self.par.pack(side="left")
-        self.autre = LeLien(self.passe, px, "En prendre une autre", self._montrer_les_sorties, "doux")
+        self.autre = LeLien(self.passe, px, "Choisir une autre sortie", self._montrer_les_sorties, "doux")
         self.sorties = Flot(z, px, self._prendre)
         self.savoir = app.texte(z, "", 9, couleur="doux")
         self.savoir.pack(fill="x", pady=(px(10), px(16)))
@@ -128,8 +128,8 @@ class PagePartage(tk.Frame):
             return {
                 "marche": (f"Tu partages : tu entends à {self.toi} %, tes potes à {self.autres} %.", "ok", ""),
                 "silence": ("Tu partages, mais rien ne joue de son pour l'instant.", "doux", ""),
-                "relance": (f"{partage.nom_lisible(p.appli)} n'a pas suivi.", "alerte", f"Si c'est ce que tu partages, ferme-le et relance-le une fois. {PAR_DEFAUT}"),
-                "sans_casque": ("Je ne trouve plus ton casque.", "alerte", "Ça reprendra dès qu'il sera rebranché."),
+                "relance": (f"Le son de {partage.nom_lisible(p.appli)} n'est pas passé dans le partage.", "alerte", f"Si c'est ce que tu partages, ferme-le et relance-le une fois. {PAR_DEFAUT}"),
+                "sans_casque": ("Vigie ne trouve plus ton casque.", "alerte", "Ça reprendra dès qu'il sera rebranché."),
             }.get(p.etat, ("Un instant…", "doux", ""))
         if p.actif and p.etat == partage.PANNE:
             return "Ça n'a pas marché : le son est remis comme avant.", "panne", "Un autre logiciel réserve peut-être ton casque pour lui seul. Vigie réessaiera à ton prochain partage."

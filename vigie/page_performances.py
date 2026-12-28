@@ -6,7 +6,7 @@ from tkinter import ttk
 
 import comparaison
 import diagnostic
-from dessin import COULEURS, FOND, Bandeau, Champ, Rond, chiffre, melange
+from dessin import COULEURS, Bandeau, Champ, Panneau, Rond, chiffre, melange
 from droits import ABSENT, BIENTOT, DONNE, SANS_EFFET
 from lisse import Planche
 from moteur import nombre
@@ -37,37 +37,43 @@ def expliquer(partie):
     return f"{jeu} : {titre[:1].lower() + titre[1:]}. {conseil}"
 
 
-class Jauge(tk.Frame):
+class Jauge(Panneau):
     """Un chiffre en grand, sa courbe des 2 dernières minutes et une précision."""
 
     def __init__(self, parent, app, titre):
         c, px = app.c, app.px
-        super().__init__(parent, bg=c["fond"])
-        self.px, self.photo = px, None
-        app.texte(self, titre, 10, couleur="doux").pack(fill="x")
+        super().__init__(parent, px)
+        self.photo = self.dernier = None
+        app.texte(self, titre, 10, couleur="doux").pack(fill="x", padx=px(16), pady=(px(9), 0))
         self.valeur = app.texte(self, "–")
-        self.valeur.configure(font=chiffre(24))
-        self.valeur.pack(fill="x")
-        self.toile = tk.Canvas(self, height=px(36), bg=c["fond"], highlightthickness=0)
-        self.toile.pack(fill="x", pady=(px(2), px(6)))
+        self.valeur.configure(font=chiffre(20))
+        self.valeur.pack(fill="x", padx=px(16))
+        self.toile = tk.Canvas(self, height=px(24), bg=c["carte"], highlightthickness=0)
+        self.toile.pack(fill="x", padx=px(16), pady=(0, px(4)))
         self.toile.create_image(0, 0, anchor="nw", tags="courbe")
+        self.toile.bind("<Configure>", lambda _: self.repeindre())
         self.detail = app.texte(self, "", 9, couleur="doux")
-        self.detail.pack(fill="x")
+        self.detail.pack(fill="x", padx=px(16), pady=(0, px(9)))
         self.detail.bind("<Configure>", lambda e: self.detail.configure(wraplength=e.width))
+
+    def repeindre(self):
+        if self.dernier:
+            self.montrer(*self.dernier)
 
     def montrer(self, valeur, detail, serie):
         """`serie` : pourcentages, du plus ancien au plus récent ; None pour un trou."""
+        self.dernier = valeur, detail, serie
         self.valeur.configure(text=valeur)
         self.detail.configure(text=detail)
         largeur, hauteur = self.toile.winfo_width() // 4 * 4, self.toile.winfo_height()
         if largeur < 40:
             return
-        plan, pas, marge = Planche(largeur, hauteur, FOND), largeur / (COURBE - 1), self.px(2)
+        plan, pas, marge = Planche(largeur, hauteur, self["bg"]), largeur / (COURBE - 1), self.px(2)
         points = [(largeur - i * pas, hauteur - marge - min(v, 100) / 100 * (hauteur - 2 * marge)) for i, v in enumerate(reversed(serie)) if v is not None]
         plan.courbe([(0, hauteur - marge), (largeur, hauteur - marge)], COULEURS["trait"], 1)
         if len(points) > 1:
-            plan.courbe(points[::-1], COULEURS["ok"], self.px(2) * 0.8, melange(FOND, COULEURS["ok"], 0.14))
-        self.photo = plan.vers(self.photo if self.photo and (self.photo.width(), self.photo.height()) == (largeur, hauteur) else None)
+            plan.courbe(points[::-1], COULEURS["accent"], self.px(2) * 0.8, melange(self["bg"], COULEURS["accent"], 0.14))
+        self.photo = plan.vers(self.photo)
         self.toile.itemconfigure("courbe", image=self.photo)
 
 
@@ -93,7 +99,7 @@ class Images(Rond):
         self.traits = {}
         for i, (p, v) in enumerate(zip(reversed(points), reversed(serie))):
             if v is not None and i < self.TOUR - self.VIDE:
-                self.traits[self.derniere - i] = (min(1, v / plafond), "alerte" if v < seuil else "ok", (v, p.t))
+                self.traits[self.derniere - i] = (min(1, v / plafond), "alerte" if v < seuil else "accent", (v, p.t))
         actuel = next((v for v in reversed(serie[-5:]) if v is not None), None)
         self.dit = ("–" if actuel is None else actuel, unite, titre)
         self.dessiner()
@@ -148,38 +154,43 @@ class PagePerformances(tk.Frame):
         self.app, px = app, app.px
         self.processeur = nom_du_processeur()
         self.fiches = {}
-        self.champ = champ = Champ(self, px)
+        self.champ = champ = Champ(self, px, "Performances")
         champ.pack(fill="x")
         champ.dire("Mesure en cours…", "Quelques secondes suffisent.", "doux")
         self.bandeau = Bandeau(self, app, action=self._autoriser)
 
         milieu = tk.Frame(self, bg=app.c["fond"])
-        milieu.pack(fill="x", padx=px(28), pady=(px(6), 0))
-        self.cadran = Images(milieu, px)
-        self.cadran.pack(side="left")
+        milieu.pack(fill="x", padx=px(28), pady=(px(12), 0))
+        carte = Panneau(milieu, px, rayon=24)
+        carte.pack(side="left", fill="y")
+        self.cadran = Images(carte, px)
+        self.cadran.pack(expand=True, padx=px(12), pady=px(8))
         # Le cadran grandit avec la fenêtre, sans écraser la liste des parties.
-        self.bind("<Configure>", lambda e: self.cadran.configure(width=(cote := max(px(264), min(px(460), round(e.height * 0.38)))), height=cote))
+        self.bind("<Configure>", lambda e: self.cadran.configure(width=(cote := max(px(230), min(px(460), round(e.height * 0.35)))), height=cote))
         grille = tk.Frame(milieu, bg=app.c["fond"])
-        grille.pack(side="left", fill="x", expand=True, padx=(px(40), 0))
+        grille.pack(side="left", fill="both", expand=True, padx=(px(12), 0))
         self.jauges = {}
         for i, (cle, titre) in enumerate((("gpu", "Carte graphique"), ("processeur", "Processeur"), ("vram", "Mémoire graphique"), ("memoire", "Mémoire du PC"))):
             j = self.jauges[cle] = Jauge(grille, app, titre)
-            j.grid(row=i // 2, column=i % 2, sticky="new", padx=(0, px(28)) if i % 2 == 0 else 0, pady=(0, px(14)) if i < 2 else 0)
+            j.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, px(10)) if i % 2 == 0 else 0, pady=(0, px(10)) if i < 2 else 0)
+            grille.rowconfigure(i // 2, weight=1)
             grille.columnconfigure(i % 2, weight=1, uniform="jauge")
 
-        app.grand(self, "Tes parties", 13).pack(fill="x", padx=px(28), pady=(px(12), px(6)))
-        colonnes = (("debut", "Début", 110), ("jeu", "Jeu", 170), ("duree", "Durée", 95), ("images", "Images/s", 130), ("gpu", "Carte graphique", 125), ("limite", "Ce qui limitait", 180))
-        self.explication = app.texte(self, "", 10, fond="carte", height=2)
-        self.explication.configure(anchor="nw", padx=px(14), pady=px(8))
-        self.explication.pack(side="bottom", fill="x", padx=px(28), pady=(px(6), px(16)))
-        self.explication.bind("<Configure>", lambda e: self.explication.configure(wraplength=e.width - px(32)))
+        app.grand(self, "Tes parties", 13).pack(fill="x", padx=px(28), pady=(px(10), px(4)))
+        colonnes = (("debut", "Début", 110), ("jeu", "Jeu", 170), ("duree", "Durée", 95), ("images", "Images/s", 130), ("gpu", "Carte graphique", 125), ("limite", "Ce qui freinait", 180))
+        self.explication = app.texte(self, "", 10, height=2)
+        self.explication.configure(anchor="nw")
+        self.explication.pack(side="bottom", fill="x", padx=px(28), pady=(px(4), px(12)))
+        self.explication.bind("<Configure>", lambda e: self.explication.configure(wraplength=e.width))
         self.comparaison = AvantApres(self, app)
-        self.comparaison.pack(side="bottom", fill="x", padx=px(28), pady=(px(12), px(8)))
-        self.liste = ttk.Treeview(self, columns=[x[0] for x in colonnes], show="headings", height=3)
+        self.comparaison.pack(side="bottom", fill="x", padx=px(28), pady=(px(10), px(4)))
+        carte = Panneau(self, px)
+        carte.pack(fill="both", expand=True, padx=px(28))
+        self.liste = ttk.Treeview(carte, columns=[x[0] for x in colonnes], show="headings", height=3)
         for cle, nom, largeur in colonnes:
             self.liste.heading(cle, text=nom, anchor="w")
             self.liste.column(cle, width=px(largeur), anchor="w")
-        self.liste.pack(fill="both", expand=True, padx=px(28))
+        self.liste.pack(fill="both", expand=True, padx=px(16), pady=px(8))
         self.liste.bind("<<TreeviewSelect>>", self._expliquer)
         self.droits_changes(app.droits.visible)
 
@@ -198,7 +209,7 @@ class PagePerformances(tk.Frame):
         self.app.debloquer(toujours=self.accord == ABSENT)
 
     def montrer(self):
-        self.droits_changes(self.app.droits.visible)  # l'accord a pu être retiré dans Optimiser
+        self.droits_changes(self.app.droits.visible)  # l'accord a pu être retiré dans Optimisation
         self.remplir()
 
     def liberer(self):
@@ -226,7 +237,7 @@ class PagePerformances(tk.Frame):
         if self.fiches:
             self.liste.selection_set(self.liste.get_children()[0])
         else:
-            self.explication.configure(text="Joue au moins 2 minutes : Vigie suit la partie tout seul et te dit ici ce qui limitait le jeu.")
+            self.explication.configure(text="Joue au moins 2 minutes : Vigie suit la partie toute seule et te dit ici ce qui freinait le jeu.")
             self.comparaison.montrer(comparaison.comparer([], ""))
 
     def _expliquer(self, _):
@@ -264,7 +275,7 @@ class PagePerformances(tk.Frame):
 
         carte = self.app.surveillance.sonde.carte
         temp = f"{e.temp} °C (limite {e.temp_limite})" if e.temp else ""
-        video = f"écran partagé ou filmé : {e.video} %" if (e.video or 0) >= 5 else ""
+        video = f"partager ou filmer l'écran : {e.video} %" if (e.video or 0) >= 5 else ""
         nom = carte.nom.removeprefix("NVIDIA ").removeprefix("AMD ") if carte else ""
         montrer("gpu", "–" if e.gpu is None else f"{e.gpu} %", " · ".join(x for x in (temp, video) if x) or nom or "Pas de carte graphique reconnue", lambda x: x.gpu)
         montrer("processeur", f"{e.processeur} %", self.processeur, lambda x: x.processeur)

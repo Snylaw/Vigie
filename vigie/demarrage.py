@@ -16,7 +16,7 @@ INSTALLE = getattr(sys, "frozen", False)
 _SOURCES = Path(__file__).resolve().parent.parent  # le dossier du projet ; ne sert pas à la version installée
 RESSOURCES = Path(sys._MEIPASS) if INSTALLE else _SOURCES / "ressources"
 PROGRAMME = Path(sys.executable) if INSTALLE else _SOURCES / "surveille.pyw"
-ICONE = RESSOURCES / "icone.ico"
+ICONE, ICONE_PANNE = RESSOURCES / "icone.ico", RESSOURCES / "icone-panne.ico"
 # Sert aux essais : un autre profil a ses propres journaux, raccourcis et icône.
 PROFIL = os.environ.get("SURVEILLE_PROFIL", "")
 JOURNAUX = (Path(os.environ["LOCALAPPDATA"]) / f"Vigie{PROFIL}" if INSTALLE else _SOURCES) / "journaux"
@@ -127,6 +127,13 @@ def _identifier(raccourci):
             ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])(magasin)  # Release
     finally:
         ctypes.WinDLL("ole32").CoUninitialize()
+
+
+def rafraichir_icones(dossiers=(MENU, DOSSIER)):
+    """Dit à Windows de relire l'icône des raccourcis : après une mise à jour, il montrerait l'ancienne, gardée en mémoire."""
+    for x in dossiers:
+        if actif(x):
+            ctypes.windll.shell32.SHChangeNotify(0x2000, 0x5, ctypes.c_wchar_p(str(x / NOM)), None)  # SHCNE_UPDATEITEM, par son chemin
 
 
 def desactiver(dossier=DOSSIER):

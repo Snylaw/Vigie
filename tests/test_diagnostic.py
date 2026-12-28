@@ -82,15 +82,15 @@ class RechercheDeReseaux(unittest.TestCase):
 
     def test_conseille_le_reglage(self):
         c = self.conclure(4, 5)
-        self.assertIn("Optimiser", c.faire[0])
+        self.assertIn("Optimisation", c.faire[0])
         self.assertIn("4 fois", c.explication)
 
     def test_pas_pour_un_hasard(self):
         for cherchent, sur in ((0, 3), (1, 10)):
-            self.assertNotIn("Optimiser", " ".join(self.conclure(cherchent, sur).faire))
+            self.assertNotIn("Optimisation", " ".join(self.conclure(cherchent, sur).faire))
 
     def test_deja_coupee(self):
-        self.assertNotIn("Optimiser", " ".join(self.conclure(4, 5, localisation=False).faire))
+        self.assertNotIn("Optimisation", " ".join(self.conclure(4, 5, localisation=False).faire))
 
     def test_explication_de_l_incident(self):
         resume, texte, _ = expliquer(incident("2026-12-23 20:00:00", "Wi-Fi / box", **{"recherche Wi-Fi": "oui"}))
@@ -180,7 +180,7 @@ class Passe(unittest.TestCase):
     def test_heures_chargees(self):
         r = rythme.Rythme(rythme.PLAGE, (9,) * 24, (0,) * 24, 9, 200, 12, (20, 23), (7, 9), 6.2, rythme.LIGNE_INTERNET)
         (c,) = regles_historique(Historique([], [], rythme=r))
-        self.assertEqual(c.titre, "Ça bugue surtout entre 20 h et 23 h")
+        self.assertEqual(c.titre, "Ça rame surtout entre 20 h et 23 h")
         self.assertIn("4 dernières semaines : 7 jours sur 9, 6 fois plus qu'aux autres heures", c.explication)
         self.assertEqual(regles_historique(Historique([], [], rythme=r._replace(etat=rythme.APPREND))), [])
 
@@ -228,8 +228,8 @@ class Conclusion(unittest.TestCase):
     def test_changer_de_bande(self):
         """L'étape « sans câble » suit les mesures ; sans mesure, le 5 GHz est le meilleur pari."""
         cas = [
-            (WIFI, None, "passe sur le Wi-Fi 5 GHz de ta box."), (WIFI, MIEUX, "passe sur le Wi-Fi 5 GHz de ta box, il bugue moins chez toi."),
-            (WIFI, PIRE, "reste en 2,4 GHz, qui bugue moins chez toi, et rapproche"), (WIFI, PAREIL, "Sans câble : rapproche"),
+            (WIFI, None, "passe sur le Wi-Fi 5 GHz de ta box."), (WIFI, MIEUX, "passe sur le Wi-Fi 5 GHz de ta box, il rame moins chez toi."),
+            (WIFI, PIRE, "reste en 2,4 GHz, qui rame moins chez toi, et rapproche"), (WIFI, PAREIL, "Sans câble : rapproche"),
             (self.MODERNE, None, "Sans câble : rapproche"), (self.MODERNE, MIEUX, "reste en 5 GHz"), (self.MODERNE, PIRE, "passe sur le Wi-Fi 2,4 GHz"), (self.MODERNE, PAREIL, "Sans câble : rapproche"),
             (self.ANCIENNE, None, "change la carte"), (self.ANCIENNE, PIRE, "passe sur le Wi-Fi 2,4 GHz"), ({**WIFI, "radio": "802.11n"}, PAREIL, "Sans câble : rapproche"),
         ]  # fmt: skip

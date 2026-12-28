@@ -29,7 +29,7 @@ PRESETS = {  # rangés par usage
     CASQUE: {
         "Jeux": (
             Reglage("Pas et tirs", (-6, -5, -3, -1, 0, 1.5, 3, 4, 2, 0)),
-            Reglage("Pas à fond", (-12, -10, -7, -3, 0, 2, 5, 6, 3, -1)),
+            Reglage("Bruits de pas", (-12, -10, -7, -3, 0, 2, 5, 6, 3, -1)),
             Reglage("Voix des potes", (-4, -3, -2, 0, 1, 2.5, 3, 2, 0, -1)),
             Reglage("Grand spectacle", (5, 4.5, 2, -1, -2.5, -1, 1.5, 3.5, 4, 3.5)),
         ),
@@ -64,6 +64,9 @@ PRESETS = {  # rangés par usage
     },
 }
 LES_TIENS = "Les tiens"  # la rangée des siens, après celles de Vigie
+
+
+RENOMMES = {"Pas à fond": "Bruits de pas"}  # anciens noms, gardés dans les fichiers des versions d'avant
 
 
 def presets(ecran):
@@ -277,7 +280,7 @@ class Choix:
         x = x if isinstance(x, dict) else {}
         for place, (ecran, sinon) in PLACES.items():
             r = self._un(x.get(place), ecran)
-            setattr(self, place, preset(ecran, r.nom if r else sinon) or r)
+            setattr(self, place, preset(ecran, RENOMMES.get(r.nom, r.nom) if r else sinon) or r)
         miens = x.get("miens")
         self.miens = {e: [r for c in (miens if isinstance(miens, list) else ()) if (r := self._un(c, e))] for e in (CASQUE, MICRO)}
         self.auto = x.get("auto") is not False  # changer tout seul en jeu
@@ -286,6 +289,8 @@ class Choix:
         appareils = x.get("appareils")
         appareils = appareils if isinstance(appareils, dict) else {}
         self.appareils = {e: a for e in (CASQUE, MICRO) if isinstance(a := appareils.get(e), str) and _GUID.fullmatch(a)}  # ceux que Vigie règle
+        self.actif = x.get("actif") is not False  # l'interrupteur de l'écran Son
+        self.suivait = x.get("suivait") is True  # éteint : Equalizer APO suivait-il Vigie juste avant ?
         self.partage = self._partage(x.get("partage"))  # [actif, volume pour soi, volume pour les autres, sortie choisie ou None] des partages Discord, ou None
 
     @staticmethod
@@ -304,6 +309,7 @@ class Choix:
         x = {place: coder(ecran, getattr(self, place)) for place, (ecran, _) in PLACES.items()} | {
             "miens": [coder(e, r) for e in (CASQUE, MICRO) for r in self.miens[e]],
             "auto": self.auto, "modele": self.modele, "corriger": self.corriger, "appareils": self.appareils, "partage": self.partage,
+            "actif": self.actif, "suivait": self.suivait,
         }  # fmt: skip
         neuf = self.chemin.with_suffix(".tmp")
         neuf.write_text(json.dumps(x, ensure_ascii=False, indent=1), "utf-8")

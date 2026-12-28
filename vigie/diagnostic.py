@@ -51,10 +51,12 @@ class Historique:
         return sum(int(m["mesures"]) for m in self.minutes) / 3600
 
 
+JEU_GO = 50  # pour dire un débit autrement qu'en Mbit/s
 _ENTIER, _ENTIER_OU_RIEN = re.compile(r"[0-9]+"), re.compile(r"[0-9]*")
 # Les colonnes que Vigie calcule. « fin » est vide pendant un essai.
 FORMES = {
     "minute": DATE, "début": DATE, "heure": DATE, "fin": re.compile(f"({DATE.pattern})?"), "mesures": _ENTIER, "durée (s)": _ENTIER,
+    "date": DATE, "descente (Mbit/s)": _ENTIER_OU_RIEN, "montée (Mbit/s)": _ENTIER_OU_RIEN,
     "box max (ms)": _ENTIER_OU_RIEN, "internet max (ms)": _ENTIER_OU_RIEN, "pire temps (ms)": _ENTIER_OU_RIEN, "images/s": _ENTIER_OU_RIEN, "images/s au pire": _ENTIER_OU_RIEN,
 }
 
@@ -107,6 +109,12 @@ def charger(dossier, maintenant=None, habitudes=True):
     incidents = [i for i in incidents if i["début"] >= depuis]
     lags = [x for x in _lire(dossier / "lags.csv") if x["heure"] >= depuis]
     return Historique(incidents, minutes, lags, essai, **cotes, rythme=heures, duels=duels, duel_essai=liaisons.comparer(temps_essai, pics_essai, "avant", "apres"))
+
+
+def dernier_test(dossier):
+    """(date, Mbit/s reçus, Mbit/s envoyés) du dernier test qui a donné les deux, ou None."""
+    lus = [x for x in _lire(Path(dossier) / "tests.csv") if x.get("descente (Mbit/s)") and x.get("montée (Mbit/s)")]
+    return (datetime.fromisoformat(lus[-1]["date"]), lus[-1]["descente (Mbit/s)"], lus[-1]["montée (Mbit/s)"]) if lus else None
 
 
 def lire_parties(dossier):
@@ -182,7 +190,7 @@ def regles_wifi(reseau, voisins, duel=None):
                 "Ton PC est sur la bande Wi-Fi la plus encombrée",
                 f"Il utilise le 2,4 GHz, partagé avec les voisins. Ta box propose aussi le 5 GHz, plus rapide, "
                 f"et ton PC le capte à {rapides[0]['signal']} %.",
-                f"Dans Optimiser, « Rester en 5 GHz » te met sur « {rapides[0]['ssid']} » et t'y garde, même après un démarrage.",
+                f"Dans Optimisation, « Rester en 5 GHz » te met sur « {rapides[0]['ssid']} » et t'y garde, même après un démarrage.",
             )
         )
     # En 2,4 GHz, deux canaux séparés de moins de 5 se marchent dessus.
@@ -214,7 +222,7 @@ def regles_reseau(reseau, voisins):
     conseil = ""
     autres = sorted({v["bande"].strip() for v in voisins if v["ssid"] == wifi["ssid"] and meme_box(v, wifi)} - {wifi["bande"], ""})
     if autres:
-        texte += f" Ta box émet aussi en {' et '.join(autres)} sous ce même nom : c'est ton PC qui choisit, et il peut changer tout seul."
+        texte += f" Ta box émet aussi en {' et '.join(autres)} sous ce même nom : c'est ton PC qui choisit, et il peut changer sans te prévenir."
         conseil = "Pour choisir toi-même, donne un nom différent à chaque bande dans les réglages de ta box."
     return [Constat(INFO, f"{RESEAU} : « {wifi['ssid']} », en {wifi['bande']}", texte, conseil)]
 
@@ -261,15 +269,30 @@ def regles_test(test, duel=None):
                 )
             )
     d, m = test.descente.debit, test.montee.debit
-    mesures = f"Descente {nombre(d) if d else '?'} Mbit/s, montée {nombre(m) if m else '?'} Mbit/s ({test.liaison}, {test.date[11:]})."
+    mesures = f"Téléchargement {nombre(d) if d else '?'} Mbit/s, envoi {nombre(m) if m else '?'} Mbit/s ({test.liaison}, {test.date[11:]})."
     if d and d < DESCENTE_FAIBLE:
         cause = "Le Wi-Fi 2,4 GHz plafonne souvent à ce niveau." if "2,4" in test.liaison else "C'est peu si tu as la fibre."
         constats.append(Constat(CONSEIL, f"Débit limité : {nombre(d)} Mbit/s", f"{mesures} {cause}", "Vérifie que rien d'autre ne télécharge, puis refais le test." if cable else f"Refais le test {mieux} pour comparer."))
     else:
         constats.append(Constat(INFO, "Débit mesuré", mesures))
     if not any(c.gravite == PROBLEME for c in constats):
-        constats.append(Constat(BIEN, "La connexion tient bien la charge", "Le temps de réponse reste correct pendant un gros téléchargement et un gros envoi."))
+        constats.append(Constat(BIEN, "Ta connexion tient bien, même très utilisée", "Le temps de réponse reste correct pendant un gros téléchargement et un gros envoi."))
     return constats
+
+
+def resumer_test(test):
+    """Le résultat en un coup d'œil : (nombre, unité, titre, détail, couleur)."""
+    d, m = test.descente.debit, test.montee.debit
+    premier = regles_test(test)[0]
+    if not d:
+        pourquoi = f"Le serveur de test limite les essais : réessaie dans {test.attendre} min." if test.attendre else "Le serveur de test n'a pas répondu. Réessaie dans quelques minutes."
+        return (nombre(m), "Mbit/s", "En envoi seulement", pourquoi, "alerte") if m else ("–", "", "Débit non mesuré", pourquoi, "alerte")
+    lignes = ["En téléchargement. " + (f"Envoi : {nombre(m)} Mbit/s" if m else "Envoi non mesuré")]
+    minutes = round(JEU_GO * 8000 / d / 60)
+    lignes.append(f"Un jeu de {JEU_GO} Go : {f'{minutes // 60} h {minutes % 60:02d}' if minutes >= 60 else f'{max(1, minutes)} min'}")
+    if premier.gravite == PROBLEME:
+        return nombre(d), "Mbit/s", premier.titre, lignes[0], "alerte"
+    return nombre(d), "Mbit/s", "Débit faible" if premier.gravite == CONSEIL else "Ta connexion tient bien", "\n".join(lignes), "alerte" if premier.gravite == CONSEIL else "ok"
 
 
 # ---------------------------------------------------------------- l'historique
@@ -301,7 +324,7 @@ def expliquer(i):
             texte = f"Pendant {d}, ta box a mis jusqu'à {i['pire temps (ms)']} ms à répondre, au lieu de moins de 20 ms normalement."
         if i.get("recherche Wi-Fi"):
             qui = i["recherche Wi-Fi"]
-            pourquoi = "" if qui == "oui" else f" : {qui} venait de demander où se trouve ton PC, et Windows le devine aux Wi-Fi alentour"
+            pourquoi = "" if qui == "oui" else f" : {qui} venait de demander où se trouve ton PC, et Windows le devine grâce aux Wi-Fi autour de toi"
             return "Recherche de réseaux", f"{texte} Ta carte Wi-Fi cherchait d'autres réseaux à ce moment-là{pourquoi}. Elle ne sait pas faire les deux à la fois.", coupable
         if coupable:
             suite = f"Au même moment, {programme or 'un programme'} utilisait beaucoup la connexion : c'est sans doute la cause."
@@ -346,12 +369,12 @@ def conclure(reseau, h):
     charges = [i for i in ici if i["PC chargé"] == "oui"]
     cable = liaison.startswith("Câble")
     entre = "La liaison avec la box" if cable else "Le Wi-Fi"
-    contexte = f"en {_temps(heures)} de surveillance ({liaison or 'toutes liaisons'})"
+    contexte = f"en {_temps(heures)} de surveillance ({liaison or 'Wi-Fi et câble'})"
     innocents = [nom for nom, n in (("ta ligne internet et ton opérateur", ligne), ("le DNS", dns), ("tes programmes", len(charges))) if not n]
 
     if not ici and not a_coups:
         if heures < 0.5:
-            return Constat(INFO, "Pas encore assez de mesures", f"Seulement {_temps(heures)} de surveillance ({liaison or 'toutes liaisons'}).", faire=("Laisse l'outil tourner une heure ou deux, surtout quand tu joues ou que tu regardes des vidéos.",))
+            return Constat(INFO, "Pas encore assez de mesures", f"Seulement {_temps(heures)} de surveillance ({liaison or 'Wi-Fi et câble'}).", faire=("Laisse Vigie tourner une heure ou deux, surtout quand tu joues ou que tu regardes des vidéos.",))
         if services:
             nom, fois = Counter(i.get("lieu") or "Un service" for i in services).most_common(1)[0]
             return Constat(INFO, f"{nom} a eu des ratés, pas ta connexion", f"{nom} ramait alors que le reste d'internet répondait bien : {_fois(fois)} {contexte}.", faire=(f"Rien à régler chez toi : attends, ou regarde si {nom} annonce une panne.",), innocents=("la liaison avec la box" if cable else "ton Wi-Fi", *innocents))
@@ -406,29 +429,29 @@ def conclure(reseau, h):
         jusqua = f", jusqu'à {max(pires)} ms de retard" if pires else ""
         preuves.append(f"Les échanges entre ce PC et la box ont traîné : {_fois(local)}{jusqua}, {contexte}.")
     if a_coups:
-        preuves.append(f"Il y a eu un à-coup pendant {pics} minutes sur {minutes}.")
+        preuves.append(f"Ta connexion a eu des à-coups pendant {pics} minutes sur {minutes}.")
     preuves.append("En jeu ou en appel, ça donne des saccades de quelques secondes.")
     wifi = reseau.get("wifi") or {}
     if cable:
         faire = ["Essaie un autre câble, puis une autre prise de la box.", "Redémarre la box."]
     else:
-        faire = ["Branche ce PC à la box avec un câble, même une seule soirée. Si ça ne bugue plus, c'est bien le Wi-Fi."]
+        faire = ["Branche ce PC à la box avec un câble, même une seule soirée. Si ça ne rame plus, c'est bien le Wi-Fi."]
         duel = _entre_bandes(h.duels)
         if duel and duel.net and duel.pire == liaisons.nommer(liaison):
-            faire.append(f"Sans câble : passe sur le Wi-Fi {duel.mieux} de ta box, il bugue moins chez toi.")
+            faire.append(f"Sans câble : passe sur le Wi-Fi {duel.mieux} de ta box, il rame moins chez toi.")
         elif not duel and wifi and est_lente(wifi):
             faire.append("Sans câble : passe sur le Wi-Fi 5 GHz de ta box.")
         elif wifi and not est_lente(wifi) and wifi.get("radio", "").endswith(("11n", "11a", "11g")):
             faire.append(f"Sans câble : change la carte Wi-Fi. La tienne ({wifi['carte'] or 'Wi-Fi 4'}) est d'une ancienne génération.")
         else:
-            reste = f"reste en {duel.mieux}, qui bugue moins chez toi, et " if duel and duel.net else ""
+            reste = f"reste en {duel.mieux}, qui rame moins chez toi, et " if duel and duel.net else ""
             faire.append(f"Sans câble : {reste}rapproche le PC et la box, sans meuble ni mur entre les deux si possible.")
         cherche = sum(bool(i.get("recherche Wi-Fi")) for i in ici)
         if cherche >= 2:
             preuves.append(f"{cherche} fois, ta carte cherchait d'autres réseaux à ce moment-là.")
             if reseau.get("localisation"):
-                faire.insert(0, "Coupe la localisation de Windows : l'écran Optimiser t'y emmène.")
-        faire.append("Quand ça bugue, regarde si ton téléphone rame aussi en Wi-Fi. Si oui, c'est la box ; sinon, c'est ce PC.")
+                faire.insert(0, "Coupe la localisation de Windows : l'écran Optimisation t'y emmène.")
+        faire.append("Quand ça rame, regarde si ton téléphone rame aussi en Wi-Fi. Si oui, c'est la box ; sinon, c'est ce PC.")
     return Constat(PROBLEME, f"{entre} a des ratés, ta ligne internet va bien" if not ligne else f"{entre} a des ratés", " ".join(preuves), faire=tuple(faire), innocents=innocents)
 
 
@@ -437,7 +460,7 @@ def regles_historique(h, liaison=""):
     return regles_lags(h) + _heures_chargees(h) + _comparer_liaisons(h, liaisons.nommer(liaison))
 
 
-# ---------------------------------------------------------------- « Ça bugue maintenant »
+# ---------------------------------------------------------------- « Expliquer un lag »
 
 
 def expliquer_lag(mesures, maintenant, recherche=False):
@@ -449,7 +472,7 @@ def expliquer_lag(mesures, maintenant, recherche=False):
         return {**fiche, "cause": cause, "explication": explication}
 
     if len(recentes) < 5:
-        return rendre(TROP_TOT, "L'outil vient de démarrer ou le PC sortait de veille : signale le prochain lag.")
+        return rendre(TROP_TOT, "Vigie vient de démarrer, ou le PC sortait de veille. Clique encore la prochaine fois que ça rame.")
 
     cable = "Câble" in fiche["liaison"]
     lien = "Le câble ou la box" if cable else "Le Wi-Fi"
@@ -472,7 +495,7 @@ def expliquer_lag(mesures, maintenant, recherche=False):
             lieu = Counter(m.lieu for m in touchees if m.lieu).most_common(1)
             texte = f"Ta box répondait bien, mais pas internet ({quand}){', ça coinçait ' + lieu[0][0] if lieu else ''}."
         elif cause == DNS:
-            texte = "Internet marche, mais l'adresse des sites n'est plus trouvée."
+            texte = "Internet marche, mais le service qui trouve l'adresse des sites (DNS) ne répondait plus."
         else:
             nom = touchees[-1].rame
             return rendre(nom, f"{nom} rame ({quand}) alors que le reste d'internet répond bien. Rien à régler chez toi.")
@@ -509,19 +532,19 @@ def regles_lags(h):
         return []
     cause, fois = Counter(x["cause"] for x in lags).most_common(1)[0]
     if fois * 2 <= len(lags):
-        return [Constat(INFO, "Tes lags n'ont pas tous la même cause", f"{len(lags)} lags signalés : {', '.join(f'{c} ({n})' for c, n in Counter(x['cause'] for x in lags).most_common())}.")]
+        return [Constat(INFO, "Tes ralentissements n'ont pas tous la même cause", f"{len(lags)} ralentissements signalés : {', '.join(f'{c} ({n})' for c, n in Counter(x['cause'] for x in lags).most_common())}.")]
     if cause == PAS_LA_CONNEXION:
-        return [Constat(CONSEIL, "La plupart de tes lags ne viennent pas d'internet", f"{fois} fois sur {len(lags)}, ta connexion répondait vite quand tu as signalé un lag.", "Baisse les graphismes du jeu, mets à jour le pilote de la carte graphique et regarde si d'autres joueurs se plaignent du serveur.")]
+        return [Constat(CONSEIL, "La plupart de tes ralentissements ne viennent pas d'internet", f"{fois} fois sur {len(lags)}, ta connexion répondait vite quand tu as signalé un ralentissement.", "Baisse les graphismes du jeu, mets à jour le pilote de la carte graphique et regarde si d'autres joueurs se plaignent du serveur.")]
     if cause == CE_PC:
-        return [Constat(CONSEIL, "La plupart de tes lags viennent de ce PC", f"{fois} fois sur {len(lags)}, le PC était saturé quand tu as signalé un lag.", "Ferme les programmes inutiles pendant que tu joues.")]
-    return [Constat(INFO, f"Tes lags signalés confirment la cause : {cause}", f"C'était le cas {fois} fois sur {len(lags)}.")]
+        return [Constat(CONSEIL, "La plupart de tes ralentissements viennent de ce PC", f"{fois} fois sur {len(lags)}, le PC était saturé quand tu as signalé un ralentissement.", "Ferme les programmes inutiles pendant que tu joues.")]
+    return [Constat(INFO, f"Tes ralentissements signalés confirment la cause : {cause}", f"C'était le cas {fois} fois sur {len(lags)}.")]
 
 
 # ---------------------------------------------------------------- essai avant/après
 
 
 CABLE, BANDE = "le câble", "une autre bande Wi-Fi"
-STABLE = "le Wi-Fi plus stable"  # commencé par l'écran Optimiser
+STABLE = "le Wi-Fi plus stable"  # commencé par l'écran Optimisation
 CHANGEMENTS = (CABLE, BANDE, "la box ou le PC déplacé", "une autre carte Wi-Fi", "un autre changement")
 
 
@@ -540,9 +563,9 @@ def regles_essai(h, reseau):
     nom = f"Essai avec {quoi}"
     if quoi in (CABLE, BANDE) and not n2 and not fini and _liaison(reseau) == h.essai["liaison avant"]:
         faire = "Branche le câble entre le PC et la box." if quoi == CABLE else "Choisis l'autre réseau de ta box dans la liste des Wi-Fi de Windows."
-        return [Constat(CONSEIL, f"{nom} : pas encore commencé", f"Ce PC utilise toujours la même liaison ({_liaison(reseau)}).", f"{faire} La comparaison démarrera toute seule.")]
+        return [Constat(CONSEIL, f"{nom} : pas encore commencé", f"Ce PC est toujours branché de la même façon ({_liaison(reseau)}).", f"{faire} La comparaison démarrera toute seule.")]
     if n1 < ESSAI_MIN:
-        return [Constat(INFO, f"{nom} : pas de point de comparaison", f"Il n'y a que {n1} min de mesures avant le changement, il en faut {ESSAI_MIN}.", "Reviens à l'ancienne installation, laisse tourner l'outil une heure, puis recommence l'essai.")]
+        return [Constat(INFO, f"{nom} : pas de point de comparaison", f"Il n'y a que {n1} min de mesures avant le changement, il en faut {ESSAI_MIN}.", "Reviens à l'ancienne installation, laisse tourner Vigie une heure, puis recommence l'essai.")]
     if n2 < ESSAI_MIN:
         suite = "L'essai a été arrêté trop tôt pour conclure." if fini else f"Encore {ESSAI_MIN - n2} min avant une première réponse."
         return [Constat(INFO, f"{nom} : {'trop court' if fini else 'en cours'}", f"{n2} min mesurées depuis le changement. {suite}", "" if fini else "Joue ou regarde des vidéos comme d'habitude, pour que la comparaison soit juste.")]
@@ -562,7 +585,7 @@ def regles_essai(h, reseau):
     if net:
         return [Constat(PROBLEME, f"{nom} : c'est pire", chiffres, "Reviens à l'ancienne installation.")]
     if n2 < ESSAI_LONG and not fini:
-        return [Constat(INFO, f"{nom} : pas encore de différence nette", chiffres, "Laisse tourner encore un peu, surtout aux heures où ça bugue d'habitude.")]
+        return [Constat(INFO, f"{nom} : pas encore de différence nette", chiffres, "Laisse tourner encore un peu, surtout aux heures où ça rame d'habitude.")]
     if avant < 0.05:
         return [Constat(INFO, f"{nom} : rien à améliorer", chiffres + " Il n'y avait presque pas d'à-coups avant.")]
     return [Constat(CONSEIL, f"{nom} : ça ne change rien", chiffres, "La cause est ailleurs : essaie un autre changement.")]
@@ -573,7 +596,7 @@ def _pourcent(part):
 
 
 def _heures_chargees(h):
-    """Rien tant qu'aucune plage ne ressort : l'onglet Incidents dit où on en est."""
+    """Rien tant qu'aucune plage ne ressort : le détail des 7 derniers jours dit où on en est."""
     if not h.rythme or h.rythme.etat != rythme.PLAGE:
         return []
     titre, explication, conseil = rythme.dire(h.rythme)
@@ -592,8 +615,8 @@ def _comparer_liaisons(h, ici):
         return [Constat(CONSEIL, f"Ta connexion marche mieux en {d.mieux}", texte, f"Reste en {d.mieux}.")]
     comment = {
         liaisons.CABLE: "Rebranche le câble entre ce PC et la box.",
-        liaisons.RAPIDE: "Dans Optimiser, « Rester en 5 GHz » t'y met et t'y garde.",
-    }.get(d.mieux, f"Choisis le réseau {d.mieux} de ta box dans la liste des Wi-Fi de Windows, et coupe « Rester en 5 GHz » dans Optimiser s'il est activé.")
+        liaisons.RAPIDE: "Dans Optimisation, « Rester en 5 GHz » t'y met et t'y garde.",
+    }.get(d.mieux, f"Choisis le réseau {d.mieux} de ta box dans la liste des Wi-Fi de Windows, et coupe « Rester en 5 GHz » dans Optimisation s'il est activé.")
     return [Constat(CONSEIL, f"Ta connexion marche mieux en {d.mieux}", texte, comment)]
 
 

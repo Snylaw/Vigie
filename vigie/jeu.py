@@ -1,4 +1,4 @@
-"""Ce qui compte pour jouer : écrans, vitesse de la mémoire, alimentation et programmes ouverts. Sert à l'écran Optimiser.
+"""Ce qui compte pour jouer : écrans, vitesse de la mémoire, alimentation et programmes ouverts. Sert à l'écran Optimisation.
 
 Pour fermer un programme, Vigie le lui demande comme un clic sur sa croix ; il ne le force jamais.
 """
@@ -291,7 +291,7 @@ def agir(demande):
         time.sleep(0.4)
         tourne, siennes = _ouvert(chemin)
     if siennes:
-        return False, "Il n'a pas fermé : il te demande peut-être d'enregistrer quelque chose.", ("Réessayer", fermer[1])
+        return False, "Il ne s'est pas fermé : il te demande peut-être d'enregistrer quelque chose.", ("Réessayer", fermer[1])
     # Une appli du Microsoft Store ne se relance pas par son fichier.
     suite = () if "\\windowsapps\\" in chemin.lower() else (ouvrir,)
     if tourne:

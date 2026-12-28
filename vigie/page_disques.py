@@ -9,10 +9,9 @@ import details
 import espace
 import menage
 import sante
-from dessin import FOND, Attente, LeLien, chiffre, icone, lier, police
-from page_liste import GUETTER_MS, PageListe, Titre
-
-ATTENTE = "Je mesure tes dossiers. Ça prend en général moins d'une minute, et tu peux continuer à utiliser le PC."
+from dessin import FOND, LeLien, Panneau, chiffre, icone, lier, police
+from mouvement import deplier, occupe
+from page_liste import GUETTER_MS, MARGE, PageListe, Titre
 
 
 class Chiffres(tk.Canvas):
@@ -25,7 +24,7 @@ class Chiffres(tk.Canvas):
     LARGEUR = 124, 200  # d'une colonne : au moins, au plus
 
     def __init__(self, parent, app, cases):
-        super().__init__(parent, bg=FOND, highlightthickness=0, height=app.px(self.HAUTEUR))
+        super().__init__(parent, bg=parent["bg"], highlightthickness=0, height=app.px(self.HAUTEUR))
         self.app, self.cases, self.largeur = app, cases, 0
         self.bind("<Configure>", lambda e: self._dessiner(e.width))
 
@@ -35,6 +34,7 @@ class Chiffres(tk.Canvas):
         self.largeur, px, c = largeur, self.app.px, self.app.c
         colonnes = max(1, min(self.COLONNES, largeur // px(self.LARGEUR[0])))
         pas = min(largeur // colonnes, px(self.LARGEUR[1]))
+        self.colonnes = colonnes, pas  # voir mouvement.plier()
         self.delete("all")
         for i, x in enumerate(self.cases):
             gauche, haut = i % colonnes * pas, i // colonnes * px(self.HAUTEUR)
@@ -48,20 +48,19 @@ class Chiffres(tk.Canvas):
 class Infos(tk.Canvas):
     """Tout ce qu'un disque dit de lui-même : qui il est, puis ses compteurs. Dessiné la première fois qu'on le déplie."""
 
+    glisse = "gauche"
+
     LARGEURS, NOMS = (470, 600), 150  # du tableau, au plus, sans puis avec les notes ; de la colonne des noms, au-dessus
     CACHE = "•" * 12
 
     def __init__(self, parent, app, dit):
-        super().__init__(parent, bg=FOND, highlightthickness=0, width=1, height=1)
+        super().__init__(parent, bg=parent["bg"], highlightthickness=0, width=1, height=1)
         self.app, self.dit, self.largeur, self.montre = app, dit, 0, False  # `montre` : le numéro de série est affiché
         self.lien = LeLien(self, app.px, "Afficher", self._devoiler)
         self.bind("<Configure>", lambda e: self._dessiner(e.width))
 
     def deplier(self, ouvert):
-        if ouvert:
-            self.pack(fill="x", pady=(self.app.px(10), 0))
-        else:
-            self.pack_forget()
+        deplier(self, ouvert, lambda: self.pack(fill="x", pady=(self.app.px(10), 0)), self.pack_forget)
 
     def _devoiler(self):
         self.montre, largeur, self.largeur = not self.montre, self.largeur, 0
@@ -116,15 +115,16 @@ def _infos(disque):
 
 
 class PageDisques(PageListe):
-    """La santé se lit tout de suite, et à chaque ouverture ; peser les dossiers est bien plus long, et refait une fois par jour."""
+    """La santé se lit en un instant, et à chaque ouverture ; peser les dossiers est bien plus long, et refait une fois par jour. La première fois, tout s'affiche ensemble, après le cercle."""
 
     def __init__(self, parent, app, vus):
         """`vus(fiches)` : appelé quand leur santé vient de s'afficher."""
         self.vus = vus
-        super().__init__(parent, app, self._tout_verifier, ATTENTE, 24 * 3600, menage.agir, ronds=len(espace.lettres()))
+        super().__init__(parent, app, "Disques", self._tout_verifier, 24 * 3600, menage.agir, duree=40)
         self.santes = queue.Queue()  # santés lues dans un autre fil, à montrer
         self.lecture = None  # le fil qui les lit
         self.fiches, self.bloc = [], None  # (disque, verdict) ; où elles s'affichent
+        self.lecteurs = []
         self.infos, self.ouverts = {}, set()  # {numéro du disque: ses Details} ; ceux qui sont dépliés
 
     def montrer(self):
@@ -158,7 +158,7 @@ class PageDisques(PageListe):
                 self.lancer()
 
     def _attendre(self):
-        if not self.santes.empty():
+        if not self.santes.empty() and not occupe(self):
             self._montrer_sante()
         super()._attendre()
 
@@ -171,17 +171,23 @@ class PageDisques(PageListe):
     # ------------------------------------------------------------ fiches
 
     def _montrer_sante(self):
-        lecteurs, self.fiches, self.infos = self.santes.get()
-        self.noms = {x.lettre: x.nom for x in lecteurs}
-        if self.silhouette:  # la première fois : le reste suit dans moins d'une minute
-            self.silhouette.destroy()
-            self._montrer_barres(espace.anneaux(lecteurs))
-            self._poser_fiches()
-            self.silhouette = Attente(self.zone.contenu, self.app.px, height=self.app.px(250))
-            self.silhouette.pack(fill="x", pady=(self.app.px(20), 0))
-        elif self.bloc:
+        self.lecteurs, self.fiches, self.infos = self.santes.get()
+        self.noms = {x.lettre: x.nom for x in self.lecteurs}
+        if self.bloc:
+            place = self.zone.toile.canvasy(0)
             self._garnir()
-        self.vus(self.fiches)
+            self.zone.defiler(place)  # vidée un instant, la liste était remontée
+        if not self.progres:  # sous le cercle, personne ne la voit encore
+            self.vus(self.fiches)
+
+    def _recevoir(self, r):
+        cachees = bool(self.progres)
+        super()._recevoir(r)
+        if not self.bloc:  # les dossiers n'ont pas pu être pesés : la santé se lit quand même
+            self._montrer_barres(espace.anneaux(self.lecteurs))
+            self._poser_fiches()
+        if cachees:
+            self.vus(self.fiches)
 
     def _remplir(self, lignes):
         debut = next((i for i, x in enumerate(lignes) if x.etat is None), len(lignes))
@@ -201,34 +207,36 @@ class PageDisques(PageListe):
             x.destroy()
         if self.fiches:
             app.grand(self.bloc, "Santé de tes disques" if len(self.fiches) > 1 else "Santé de ton disque", 13).pack(fill="x", pady=(px(20), px(6)))
+            panneau = Panneau(self.bloc, px)
+            panneau.pack(fill="x")
         for i, (disque, verdict) in enumerate(self.fiches):
             if i:
-                tk.Frame(self.bloc, bg=app.c["trait"], height=1).pack(fill="x")
-            self._fiche(disque, verdict)
+                tk.Frame(panneau, bg=app.c["trait"], height=1).pack(fill="x", padx=px(MARGE))
+            self._fiche(panneau, disque, verdict)
 
-    def _fiche(self, disque, verdict):
-        app, c, px = self.app, self.app.c, self.app.px
+    def _fiche(self, panneau, disque, verdict):
+        app, c, px, fond = self.app, self.app.c, self.app.px, panneau["bg"]
         symbole, couleur = ((app.ERREUR, "panne"), (app.ATTENTION, "alerte"), (app.VALIDE, "ok"), (app.INFORMATION, "doux"))[verdict.etat]
-        fiche = tk.Frame(self.bloc, bg=FOND)
-        fiche.pack(fill="x")
-        tk.Label(fiche, text=symbole, font=icone(14), fg=c[couleur], bg=FOND, bd=0).pack(side="left", anchor="n", padx=(0, px(16)), pady=px(14))
-        corps = tk.Frame(fiche, bg=FOND)
+        fiche = tk.Frame(panneau, bg=fond)
+        fiche.pack(fill="x", padx=px(MARGE), pady=px(2))
+        tk.Label(fiche, text=symbole, font=icone(14), fg=c[couleur], bg=fond, bd=0).pack(side="left", anchor="n", padx=(0, px(16)), pady=px(14))
+        corps = tk.Frame(fiche, bg=fond)
         corps.pack(fill="x", pady=(px(11), px(14)))
-        tete = tk.Frame(corps, bg=FOND)
+        tete = tk.Frame(corps, bg=fond)
         tete.pack(fill="x")
         app.texte(tete, disque.nom, 11, True).pack(side="left")
         app.texte(tete, f"{disque.genre} de {sante.capacite(disque.taille)}", 10, couleur="doux").pack(side="left", padx=(px(8), 0))
         app.texte(tete, "    ".join(f"{x}:  {self.noms.get(x, '')}".rstrip() for x in disque.lettres), 10, couleur="doux").pack(side="right")
         phrase = app.texte(corps, verdict.phrase, 10, couleur="doux")
         phrase.pack(fill="x", pady=(px(1), 0))
-        self.zone.suivre(phrase, px(50))
+        self.zone.suivre(phrase, px(50 + 2 * MARGE))
         maintenant = time.time()
         if cases := sante.chiffres(disque, maintenant):
             Chiffres(corps, app, cases).pack(fill="x", pady=(px(12), 0))
         if fin := sante.precisions(disque):
             petit = app.texte(corps, fin, 9, couleur="doux")
             petit.pack(fill="x", pady=(px(6), 0))
-            self.zone.suivre(petit, px(50))
+            self.zone.suivre(petit, px(50 + 2 * MARGE))
         if any(self.infos.get(disque.numero, ())):
             infos = Infos(corps, app, self.infos[disque.numero])
             titre = Titre(self, corps, "Toutes ses infos", infos.deplier, gras=False, couleur="doux", cle=disque.numero)

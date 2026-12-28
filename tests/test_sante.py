@@ -268,7 +268,7 @@ class Interroger(unittest.TestCase):
                 return bytes(24) + struct.pack("<Q", 10**12)
             if code == 0x2D1100:
                 return smart and bytes(4) + smart
-            return {0: fiche(marque, modele, branche), 7: bytes(8) + bytes([plateaux]) + bytes(3), 50: journal and struct.pack("<8x4I2I16x", 0, 0, 0, 0, 40, 512)[:24] + struct.pack("<I", 40) + bytes(20) + journal.ljust(512, b"\0")}[question[0]]
+            return {0: fiche(marque, modele, branche), 7: None if plateaux is None else bytes(8) + bytes([plateaux]) + bytes(3), 50: journal and struct.pack("<8x4I2I16x", 0, 0, 0, 0, 40, 512)[:24] + struct.pack("<I", 40) + bytes(20) + journal.ljust(512, b"\0")}[question[0]]
 
         for nom, faux in (("_interroger", repondre), ("lettres", lambda: list(lecteurs))):
             self.addCleanup(mock.patch.object(espace, nom, faux).start and mock.patch.stopall)
@@ -287,6 +287,22 @@ class Interroger(unittest.TestCase):
             (NVME, "Un NVMe derri\ufffd\ufffdre le RAID d'Intel", "I", 79, 12520, None),
         ])  # fmt: skip
         self.assertEqual({x.taille for x in lus}, {10**12})
+
+    def test_derriere_un_raid(self):
+        """Le contrôleur d'AMD ne dit pas si le disque a des plateaux : son nom le dit."""
+        for nom, genre in (
+            ("ST2000DM008-2FR1", DUR), ("ST9500325AS", DUR), ("WDC WD10EZEX-08WN4A0", DUR), ("TOSHIBA DT01ACA100", DUR), ("TOSHIBA MQ04ABF100", DUR), ("HGST HTS721010A9E630", DUR), ("SAMSUNG HD103SJ", DUR),
+            ("ST480FN0021", SSD), ("WDC WDS500G2B0A-00SM50", SSD), ("TOSHIBA THNSNJ256GCSU", SSD), ("Samsung SSD 860 EVO 1TB", SSD), ("HFS256G39TND", SSD), ("CT500MX500SSD1", SSD), ("Un inconnu", SSD),
+        ):  # fmt: skip
+            self.assertEqual(self.pc({"C": [0]}, {0: ("", nom, 8, None, None, None)})[0].genre, genre, nom)
+        self.assertEqual(self.pc({"C": [0]}, {0: ("", "ST2000DM008-2FR1", 11, 0, None, None)})[0].genre, SSD)  # quand Windows sait, c'est lui qui a raison
+
+    def test_muet_a_cause_du_raid(self):
+        """Quand le disque ne dit rien, la phrase nomme le vrai responsable."""
+        dit = lambda branche, journal=None: juger(self.pc({"C": [0]}, {0: ("", "ST2000DM008-2FR1", branche, None, journal, None)})[0], MAINTENANT).phrase
+        self.assertIn("contrôleur RAID", dit(8))
+        self.assertEqual(dit(11), "Il ne dit rien de sa santé.")
+        self.assertNotIn("RAID", dit(8, JOURNAL))  # il a répondu malgré tout
 
     def test_lecteur_sur_deux_disques(self):
         lus = self.pc({"C": [0], "D": [1, 2]}, {n: ("", f"Disque {n}", 17, 0, JOURNAL, None) for n in range(3)})

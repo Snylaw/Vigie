@@ -77,4 +77,4 @@ def _souvent(taux, unite=" par heure"):
 
 def dire(d):
     contre = f"contre {_souvent(d.peu, '' if d.beaucoup >= 1 else ' par heure')}" if d.peu else "jamais"
-    return f"ça bugue {_souvent(d.beaucoup)} en {d.pire}, {contre} en {d.mieux}"
+    return f"ça rame {_souvent(d.beaucoup)} en {d.pire}, {contre} en {d.mieux}"

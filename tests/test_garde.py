@@ -253,11 +253,9 @@ class TestBulle(Dossier):
     def test_menu(self):
         """L'icône de Disques prend la couleur d'alerte, même depuis un autre écran."""
         for alertes, panne, voulu in (([], False, []), ([alerte()], False, ["disques"]), ([alerte()], True, ["connexion", "disques"])):
-            entrees = {x: (None, mock.Mock(), mock.Mock()) for x in ("connexion", "disques", "pilotes")}
-            f = mock.Mock(menu=entrees, ecran="connexion", en_panne=panne, alertes=alertes, c=surveille.COULEURS, acces=(None, mock.Mock(), mock.Mock()))
-            with mock.patch.object(surveille, "police"):
-                F.colorer_menu(f)
-            self.assertEqual([x for x, (_, dessin, _) in entrees.items() if dessin.configure.call_args.kwargs["fg"] == surveille.COULEURS["alerte"]], voulu)
+            f = mock.Mock(ecran="connexion", en_panne=panne, alertes=alertes, c=surveille.COULEURS)
+            F.colorer_menu(f)
+            self.assertEqual([x.args[0] for x in f.menu.changer.call_args_list if x.kwargs["couleur"] == "alerte"], voulu)
 
 
 class TestVraieBulle(unittest.TestCase):
@@ -275,7 +273,7 @@ class TestVraieBulle(unittest.TestCase):
             with mock.patch.object(surveille.ctypes.windll.user32, "SystemParametersInfoW"):  # un écran de taille nulle : elle tombe à côté
                 F._montrer_bulle(racine, "Un titre", "Un texte.", lambda: ouvertures.append(racine.bulle), 30, couleur)
             racine.update()
-            titre, texte = racine.bulle.winfo_children()
+            _, titre, texte = racine.bulle.winfo_children()
             self.assertLess(racine.bulle.winfo_x() + racine.bulle.winfo_width(), 0)
             self.assertEqual((titre["fg"], texte["text"].split()), (surveille.COULEURS[couleur], ["Un", "texte."]))
             texte.event_generate("<Button-1>")
