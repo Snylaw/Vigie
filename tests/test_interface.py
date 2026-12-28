@@ -374,6 +374,17 @@ class TestFenetre(unittest.TestCase):
         erreur.assert_called_once()
         self.assertEqual((f.attributes("-alpha"), f.attributes("-topmost")), (1.0, 0))
 
+    def test_quittee_pendant_l_ouverture(self):
+        """Une mise à jour ou l'installateur peut la fermer avant même qu'elle se montre : elle s'arrête, sans message d'erreur."""
+        f = surveille.Fenetre(self.dossier)
+        f.geometry("+-9000+0")
+        o = types.SimpleNamespace(prete=threading.Event(), posee=threading.Event(), arrivee=threading.Event(), is_alive=lambda: True, partir=mock.Mock())
+        o.posee.set()  # sur un PC lent, le logo est dessiné avant que la fenêtre soit peinte
+        f.after(0, f.quitter)
+        f.entrer(o)
+        f.mainloop()  # rend la main tout de suite
+        self.assertEqual((f.fermee, o.partir.called), (True, False))
+
     def test_theme_qui_ne_s_enregistre_pas(self):
         f = self.ouvrir()
         autre = "clair" if f.theme == "sombre" else "sombre"

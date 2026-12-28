@@ -65,6 +65,13 @@ class TestOrbite(AvecFenetre):
     def centre(self, o):
         return [o.cadran.itemcget(x, "text") for x in ("nombre", "unite", "titre", "detail")]
 
+    def test_une_mesure_arrive_avant_le_premier_dessin(self):
+        """Au lancement, Windows n'a pas encore donné sa taille au cercle."""
+        o = orbite.Orbite(self.racine, px)
+        o.cadran.ajouter(m := mesure(1))
+        o.montrer(m, [m], "Câble", "Freebox", "ok", None)
+        self.assertEqual((self.valeurs(o)["net"], o.plein["text"]), ("12", "Trait plein : 200 ms"))
+
     def test_les_cartes_entourent_le_cercle(self):
         """Trois de chaque côté, sans le toucher ni se chevaucher, même dans la plus petite fenêtre."""
         o = self.orbite([mesure(1)])
