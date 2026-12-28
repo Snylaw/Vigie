@@ -162,7 +162,7 @@ class Fenetre(tk.Tk):
     def __init__(self, dossier=DOSSIER, transparente=False):
         """`transparente` : elle se prépare sans se voir ; entrer() la montrera."""
         super().__init__()
-        self.opacite = 0.0 if transparente else 1.0
+        self.opacite, self.fermee = 0.0 if transparente else 1.0, False
         if transparente:
             self.attributes("-alpha", 0.0)
         self.tk.createcommand("bgerror", lambda _: None)  # sinon Tk ouvre lui-même une boîte d'erreur, en anglais
@@ -1179,6 +1179,8 @@ class Fenetre(tk.Tk):
         if not ouverture.prete.is_set():
             self.update()  # se peint tant que rien ne bouge
             ouverture.prete.set()
+            if self.fermee:  # quittée pendant ce temps, par une mise à jour par exemple
+                return
         if not ouverture.posee.is_set():
             self.after(5, self.entrer, ouverture)
             return
@@ -1227,6 +1229,7 @@ class Fenetre(tk.Tk):
             self.partage.fermer()
         self.surveillance.arreter()
         self.droits.fermer()
+        self.fermee = True
         self.destroy()
 
     def ouvrir_partage(self):
