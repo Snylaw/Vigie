@@ -34,10 +34,26 @@ class TestMenu(unittest.TestCase):
         self.assertEqual(grises, ["Rechercher une mise à jour"])
 
     def test_survol(self):
-        """La souris passe : rien ne s'affiche, et Windows n'a aucun texte à montrer."""
+        """La souris passe : Windows montre le nom de Vigie, et la fenêtre n'en sait rien."""
         dit = []
         plateau.Plateau._recevoir(types.SimpleNamespace(_dire=dit.append), None, plateau.WM_ICONE, 0, 0x200)
-        self.assertEqual((dit, plateau.NIF_TOUT & 4), ([], 0))
+        self.assertEqual((dit, plateau.NIF_TOUT & 4), ([], 4))
+
+    def test_au_dessus(self):
+        """Du volet « ^ » si l'icône y est, sinon de la barre des tâches ; ailleurs, là où est la souris."""
+        def cadre(_, r):
+            r._obj.left, r._obj.top, r._obj.right, r._obj.bottom = 100, 900, 300, 960
+
+        def moniteur(_, m):
+            m._obj.sans_la_barre.bottom = 1000
+
+        with mock.patch.object(plateau, "_u") as u:
+            u.GetWindowRect.side_effect = lambda *x: cadre(*x) or 1
+            u.GetMonitorInfoW.side_effect = lambda *x: moniteur(*x) or 1
+            for x, y, voulu in ((200, 930, 900), (500, 1020, 1000), (500, 400, 400)):
+                self.assertEqual(plateau.au_dessus(plateau.wintypes.POINT(x, y)), voulu)
+            u.IsWindowVisible.return_value = 0  # le volet est replié
+            self.assertEqual(plateau.au_dessus(plateau.wintypes.POINT(200, 930)), 930)
 
     def test_theme_absent(self):
         """Un Windows sans ces fonctions garde ses menus."""
