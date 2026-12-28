@@ -20,7 +20,7 @@ WM_CLOSE, WM_ENDSESSION, WM_LBUTTONUP, WM_RBUTTONUP = 0x10, 0x16, 0x202, 0x205
 WM_HOTKEY = 0x312
 WM_ICONE, WM_MONTRER, WM_QUITTER = 0x8001, 0x8002, 0x8003  # messages privés
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
-NIF_TOUT = 1 | 2  # message, icône ; pas de bulle : rien ne s'affiche au survol
+NIF_TOUT = 1 | 2 | 4  # message, icône, bulle : le nom de Vigie, au survol
 
 _LRESULT = ctypes.c_ssize_t
 _PROCEDURE = ctypes.WINFUNCTYPE(_LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
@@ -61,6 +61,10 @@ class _Icone(ctypes.Structure):  # NOTIFYICONDATAW
     ]
 
 
+class _Moniteur(ctypes.Structure):  # MONITORINFO
+    _fields_ = [("taille", wintypes.DWORD), ("tout", wintypes.RECT), ("sans_la_barre", wintypes.RECT), ("genre", wintypes.DWORD)]
+
+
 # Instances privées : les types déclarés ici ne débordent pas sur le reste du programme.
 _u, _s, _k = ctypes.WinDLL("user32"), ctypes.WinDLL("shell32"), ctypes.WinDLL("kernel32")
 _H, _U = wintypes.HWND, wintypes.UINT
@@ -73,6 +77,10 @@ for _fonction, _retour, *_arguments in (
     (_u.PostMessageW, wintypes.BOOL, _H, _U, wintypes.WPARAM, wintypes.LPARAM),
     (_u.SetForegroundWindow, wintypes.BOOL, _H),
     (_u.GetWindowThreadProcessId, wintypes.DWORD, _H, ctypes.POINTER(wintypes.DWORD)),
+    (_u.IsWindowVisible, wintypes.BOOL, _H),
+    (_u.GetWindowRect, wintypes.BOOL, _H, ctypes.POINTER(wintypes.RECT)),
+    (_u.MonitorFromPoint, wintypes.HANDLE, wintypes.POINT, wintypes.DWORD),
+    (_u.GetMonitorInfoW, wintypes.BOOL, wintypes.HANDLE, ctypes.POINTER(_Moniteur)),
     (_u.LoadImageW, wintypes.HANDLE, wintypes.HINSTANCE, wintypes.LPCWSTR, _U, ctypes.c_int, ctypes.c_int, _U),
     (_u.DestroyIcon, wintypes.BOOL, wintypes.HANDLE),
     (_u.CreatePopupMenu, wintypes.HANDLE),
@@ -98,6 +106,19 @@ def teinter_les_menus(sombre):
         theme[136]()  # FlushMenuThemes
     except (OSError, AttributeError):
         pass  # le menu reste clair
+
+
+def au_dessus(point):
+    """Où poser le bas du menu : au-dessus du volet « ^ » si l'icône y est, sinon de la barre des tâches. Il ne cache ainsi aucune icône."""
+    r = wintypes.RECT()
+    for classe in ("TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"):  # Windows 11, puis 10
+        volet = _u.FindWindowW(classe, None)
+        if volet and _u.IsWindowVisible(volet) and _u.GetWindowRect(volet, ctypes.byref(r)) and r.left <= point.x < r.right and r.top <= point.y < r.bottom:
+            return r.top
+    moniteur = _Moniteur(ctypes.sizeof(_Moniteur))
+    if _u.GetMonitorInfoW(_u.MonitorFromPoint(point, 2), ctypes.byref(moniteur)):
+        return min(point.y, moniteur.sans_la_barre.bottom)
+    return point.y
 
 
 def reveiller():
@@ -139,7 +160,7 @@ class Plateau:
         self.sombre = True  # le menu suit le thème de Vigie
         self.cherche = False  # peut-elle chercher une mise à jour ?
         self.fenetre = None
-        self.donnees = _Icone(taille=ctypes.sizeof(_Icone), numero=1, champs=NIF_TOUT, message=WM_ICONE)
+        self.donnees = _Icone(taille=ctypes.sizeof(_Icone), numero=1, champs=NIF_TOUT, message=WM_ICONE, bulle=nom)
         cote = _u.GetSystemMetrics(49)  # taille des petites icônes
         self.icones = {etat: _u.LoadImageW(None, str(chemin), 1, cote, cote, 0x10) for etat, chemin in icones.items()}
         self.donnees.icone = self.icones["ok"]
@@ -153,7 +174,8 @@ class Plateau:
         instance = _k.GetModuleHandleW(None)
         _u.RegisterClassW(ctypes.byref(_Classe(procedure=self._procedure, instance=instance, nom=CLASSE)))
         self.relance = _u.RegisterWindowMessageW(ctypes.c_wchar_p("TaskbarCreated"))
-        self.fenetre = _u.CreateWindowExW(0, CLASSE, self.nom, 0, 0, 0, 0, 0, None, None, instance, None)
+        # Sans bord ni bouton dans la barre des tâches : au premier plan pour son menu, une fenêtre ordinaire ferait se replier le volet « ^ ».
+        self.fenetre = _u.CreateWindowExW(0x80, CLASSE, self.nom, 0x80000000, 0, 0, 0, 0, None, None, instance, None)
         self.donnees.fenetre = self.fenetre
         self._poser()
         # Ctrl + Alt, sans répétition ; refusé si un autre programme utilise déjà ce raccourci.
@@ -211,7 +233,7 @@ class Plateau:
             ("nouveautes", "Nouveautés", True),
             ("maj", f"Relancer pour installer la {self.maj}", True) if self.maj else ("chercher", "Rechercher une mise à jour", self.cherche),
             None,
-            ("quitter", "Quitter complètement", True),  # l'installateur la cite
+            ("quitter", "Quitter Vigie", True),
         ]
 
     def _menu(self):
@@ -222,7 +244,7 @@ class Plateau:
         point = wintypes.POINT()
         _u.GetCursorPos(ctypes.byref(point))
         _u.SetForegroundWindow(self.fenetre)  # sinon le menu reste ouvert quand on clique ailleurs
-        choix = _u.TrackPopupMenu(menu, 0x100 | 0x20 | 0x2, point.x, point.y, 0, self.fenetre, None)
+        choix = _u.TrackPopupMenu(menu, 0x100 | 0x20 | 0x2, point.x, au_dessus(point), 0, self.fenetre, None)
         _u.PostMessageW(self.fenetre, 0, 0, 0)
         _u.DestroyMenu(menu)
         if choix:

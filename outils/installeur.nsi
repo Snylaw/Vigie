@@ -122,7 +122,7 @@ Section
     Goto attendre
   bloque:
     Call Rouvrir
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Vigie est encore ouverte. Clic droit sur son icône près de l'heure, puis « Quitter complètement », et relance l'installation.$\r$\n$\r$\nSi ça ne suffit pas, redémarre le PC avant de réessayer. Rien n'a été modifié." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Vigie est encore ouverte. Clic droit sur son icône près de l'heure, puis « Quitter », et relance l'installation.$\r$\n$\r$\nSi ça ne suffit pas, redémarre le PC avant de réessayer. Rien n'a été modifié." /SD IDOK
     Abort "Vigie est encore ouverte : rien n'a été modifié."
   pret:
   CreateDirectory "$INSTDIR\_ancien"
