@@ -6,7 +6,7 @@ import tkinter as tk
 from dessin import COULEURS, FOND, VITE, Panneau, chiffre, icone, lier, melange
 from lisse import Planche
 from mouvement import animer, arreter, deplier
-from page_disques import Puce
+from page_disques import Puce, suivre_sa_largeur
 from page_liste import Carte, PageListe
 from pilote_maj import RETOUR
 from pilotes import MAJ, PANNE
@@ -273,8 +273,7 @@ class PageCartes(PageListe):
     def _texte(self, parent, texte, taille=9, gras=False, couleur="texte"):
         """Un texte qui passe à la ligne à la largeur de sa tuile."""
         x = self.app.texte(parent, lier(texte), taille, gras, couleur, "carte")
-        x.configure(wraplength=self.app.px(140))  # sans limite, un long texte élargirait sa colonne
-        x.bind("<Configure>", lambda e: e.widget.configure(wraplength=e.width))
+        suivre_sa_largeur(x)
         return x
 
     def _titre(self, texte):
@@ -318,8 +317,7 @@ class PageCartes(PageListe):
         bloc.pack(side="right", anchor="s")
         bouton = self.app.bouton(bloc, texte, None, principal=True)
         bouton.pack(anchor="e")
-        suivi = self._texte(bloc, "", 9, couleur="doux")
-        suivi.configure(bg=FOND)
+        suivi = self.app.texte(bloc, "", 9, couleur="doux")
         jauge = Jauge(bloc, px, "ok")
 
         def lancer():

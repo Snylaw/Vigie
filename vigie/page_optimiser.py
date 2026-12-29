@@ -487,7 +487,6 @@ class PageOptimiser(PageListe):
         super().lancer(cacher)
 
     def repeindre(self):
-        super().repeindre()
         self.images = {}
 
     def _etat(self, vue):
