@@ -102,6 +102,14 @@ class TestCartes(Ecran):
         self.boutons(p)["Voir chez NVIDIA"].invoke()
         self.windows.assert_called_with("https://x")
 
+    def test_un_texte_n_elargit_pas_sa_colonne(self):
+        """Sinon le texte et sa colonne se remesurent sans fin, et la fenêtre reste figée."""
+        lignes = [plantages.Ligne(1, nom, f"Le 04/10/2026 à 11:24. {nom}", "", "") for nom in ("A", "L'explorateur Windows : figé 1 fois " * 6)]
+        p = self.page(PagePlantages, lignes)
+        court, long = (x.corps for x in self.dedans(p.zone.contenu, dessin.Panneau) if hasattr(x, "corps"))
+        self.assertEqual(court.winfo_reqwidth(), long.winfo_reqwidth())
+        self.assertGreater(long.winfo_reqheight(), court.winfo_reqheight())  # il passe à la ligne
+
 
 if __name__ == "__main__":
     unittest.main()

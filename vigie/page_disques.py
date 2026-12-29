@@ -307,6 +307,13 @@ class Recuperer(Montant):
         self.create_text(0, px(52), anchor="nw", text=SANS_RISQUE, font=police(9), fill=c["doux"])
 
 
+def suivre_sa_largeur(texte):
+    """Le texte passe à la ligne à la largeur que sa tuile lui donne. Il ne demande lui-même aucune place (`width`) : sinon, d'un point
+    à l'autre, le texte et sa colonne se remesureraient sans fin, et la fenêtre resterait figée. À poser avec `fill="x"`."""
+    texte.configure(width=1)
+    texte.bind("<Configure>", lambda e: e.widget.configure(wraplength=e.width))
+
+
 class Dossier(Montant):
     """Un gros dossier : son nom, où il est, ce qu'il pèse, et une barre à la mesure du plus lourd."""
 
@@ -583,10 +590,6 @@ class PageDisques(PageListe):
                 grille.columnconfigure(i, weight=int(i < colonnes), uniform="idee" if i < colonnes else "")
             for i, x in enumerate(tuiles):
                 x.grid(row=i // colonnes, column=i % colonnes, sticky="nsew", padx=(0 if i % colonnes == 0 else px(5), 0 if i % colonnes == colonnes - 1 else px(5)), pady=(0, px(10)))
-
-        def suivre_sa_largeur(texte):
-            texte.configure(wraplength=px(140))  # sans limite, un long texte élargirait sa colonne
-            texte.bind("<Configure>", lambda e: e.widget.configure(wraplength=e.width))
 
         for x in idees:
             tuile = Panneau(grille, px)

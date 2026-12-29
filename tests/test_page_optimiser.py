@@ -99,6 +99,13 @@ class TestTuiles(Base):
     def dit(self, x):
         return x.itemcget("mot", "text")
 
+    def test_change_de_theme(self):
+        """Ses dessins seront refaits aux nouvelles couleurs."""
+        page = self.ouvrir()
+        page.images = {("ancien",): None}
+        page.repeindre()
+        self.assertEqual(page.images, {})
+
     def test_un_clic_change_la_position(self):
         self.ouvrir(reglages=[tuile("priorite"), tuile("souris", True)])
         x = self.la_tuile("priorite")
