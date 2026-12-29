@@ -9,11 +9,10 @@ from collections import deque
 
 import icones
 from attente import Attente
-from dessin import COULEURS, RONDS_PAR_RANGEE, TRAITS, Bandeau, Champ, Panneau, anneau, avancement, chiffre, icone, lier, melange, police
+from dessin import COULEURS, Bandeau, Champ, Panneau, avancement, icone, lier, melange
 from lisse import Planche
 from mouvement import LENT, animer, fondre, occupe
 
-PRESQUE_PLEIN = 0.9
 COTE = 24  # d'une icône de logiciel
 MARGE = 18  # entre le bord d'un panneau et ce qu'il contient
 EN_COURS = "Vérification en cours…"
@@ -104,6 +103,8 @@ class PageListe(tk.Frame):
     `duree` : secondes que prend d'habitude une vérification, pour le cercle de progression.
     """
 
+    MONTE = 0  # de combien de points le résultat monte en arrivant
+
     def __init__(self, parent, app, nom, verifier, refaire_s, agir=None, pendant="", manque=None, duree=10):
         super().__init__(parent, bg=app.c["fond"])
         self.app, px = app, app.px
@@ -121,9 +122,6 @@ class PageListe(tk.Frame):
         self.champ.pack(fill="x")
         self.bouton = self.champ.bouton("Vérifier maintenant", lambda: self.lancer(cacher=True))
         self.bouton.pack()
-        self.barres = tk.Canvas(self.champ, height=0, bg=app.c["fond"], highlightthickness=0)
-        self.barres.bind("<Configure>", lambda _: self._dessiner_barres())
-        self.places = ()
         self.manque = manque
         self.bandeau = Bandeau(self, app, manque[1]) if manque else None
         self.zone = app.defilant(self)
@@ -214,7 +212,7 @@ class PageListe(tk.Frame):
             return
         r = self.reponse.get()
         self.en_cours = False
-        fondre(self, lambda: self._recevoir(r), LENT)
+        fondre(self, lambda: self._recevoir(r), LENT, monte=self.MONTE)
 
     def _recevoir(self, r):
         if self.progres:
@@ -230,7 +228,6 @@ class PageListe(tk.Frame):
         if r.lignes:
             self.verifie = time.time()
         self.champ.dire(r.titre, r.note, self._etat(r.lignes))
-        self._montrer_barres(r.barres)
         if r.lignes != self.affiche:  # rien de neuf : ne pas ramener la liste en haut
             self.affiche = r.lignes
             self._remplir(r.lignes)
@@ -242,42 +239,6 @@ class PageListe(tk.Frame):
         if pire == 3 and any(getattr(x, "bouton", "") for x in lignes):  # il reste à faire, sans urgence : ni alerte, ni « tout va bien »
             return "doux"
         return "panne" if pire == 0 else "alerte" if pire == 1 else "ok"
-
-    # ------------------------------------------------------------ disques, un rond chacun
-
-    def _montrer_barres(self, places):
-        """`places` : (nom, part occupée de 0 à 1, place libre, taille)."""
-        self.places = places
-        if places:
-            self.barres.configure(height=self.app.px(150) * -(-len(places) // RONDS_PAR_RANGEE))
-            self.barres.pack(fill="x", padx=self.app.px(28))
-            self._dessiner_barres()
-        else:
-            self.barres.pack_forget()
-
-    def repeindre(self):
-        if self.places:
-            self._dessiner_barres()
-
-    def _dessiner_barres(self):
-        px, c, toile = self.app.px, self.app.c, self.barres
-        toile.delete("all")
-        self.ronds = []  # tkinter efface une image que personne ne garde
-        colonne = toile.winfo_width() // max(1, min(RONDS_PAR_RANGEE, len(self.places)))
-        toile.colonnes = min(RONDS_PAR_RANGEE, len(self.places)), colonne
-        for i, (nom, part, libre, taille) in enumerate(self.places):
-            x, y, cote = i % RONDS_PAR_RANGEE * colonne, i // RONDS_PAR_RANGEE * px(150), px(136)
-            plein = "alerte" if part > PRESQUE_PLEIN else "accent"
-            plan, milieu = Planche(cote, cote, c["fond"]), cote / 2
-            anneau(plan, [c[plein if k < round(part * TRAITS) else "trait"] for k in range(TRAITS)], px(3))
-            self.ronds.append(plan.vers())
-            toile.create_image(x, y, anchor="nw", image=self.ronds[-1])
-            nombre, unite = libre.split()
-            toile.create_text(x + milieu, y + milieu - px(7), text=nombre, font=chiffre(24), fill=c["texte"])
-            toile.create_text(x + milieu, y + milieu + px(20), text=f"{unite} libres", font=police(9), fill=c["doux"])
-            # Un nom trop long passe à la ligne vers le haut, sans recouvrir la suite.
-            for bas, ancre, texte, lettres, teinte in ((-7, "sw", nom, police(12, True), "texte"), (3, "w", f"{round(100 * part)} % plein", police(10), plein if part > PRESQUE_PLEIN else "doux"), (22, "w", f"sur {taille}", police(10), "doux")):
-                toile.create_text(x + cote + px(16), y + milieu + px(bas), text=texte, anchor=ancre, font=lettres, fill=c[teinte], width=max(px(60), colonne - cote - px(24)))
 
     # ------------------------------------------------------------ actions
 

@@ -5,6 +5,7 @@ que Windows Update sert souvent avec retard). Rien n'est téléchargé ni instal
 Le travail se fait dans PowerShell : aucune bibliothèque de plus dans la mémoire de l'outil.
 """
 
+import re
 import subprocess
 import winreg
 from collections import namedtuple
@@ -12,6 +13,7 @@ from datetime import date
 from urllib.parse import quote
 
 from moteur import en_meme_temps
+from pilote_maj import apport, suspects, telechargeable
 
 PANNE, MAJ, A_JOUR, RIEN = range(4)  # aussi l'ordre d'affichage
 ANCIEN_ANS = 5
@@ -21,7 +23,7 @@ WINDOWS_UPDATE = "ms-settings:windowsupdate-optionalupdates"
 Appareil = namedtuple("Appareil", "nom classe version date fournisseur materiel")
 
 
-class Ligne(namedtuple("Ligne", "etat genre nom version detail bouton lien", defaults=["", ""])):
+class Ligne(namedtuple("Ligne", "etat genre nom version detail bouton lien note alerte", defaults=["", "", "", ""])):
     __slots__ = ()
 
     @property
@@ -45,6 +47,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DriverVersion -and $_.
 Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0' | ForEach-Object { Dire 'panne' $_.Name $_.ConfigManagerErrorCode }
 $s=Get-CimInstance Win32_ComputerSystem; $c=Get-CimInstance Win32_BaseBoard
 Dire 'pc' $s.Manufacturer $s.Model $c.Manufacturer $c.Product
+try {  # quand le pilote graphique actuel a été installé ; la date du registre est celle de sa sortie
+  $g=Get-CimInstance Win32_VideoController | Where-Object Name -like 'NVIDIA*' | Select-Object -First 1
+  if ($g) { Dire 'installe' (Get-PnpDeviceProperty -InstanceId $g.PNPDeviceID -KeyName 'DEVPKEY_Device_InstallDate').Data.ToString('s') }
+} catch {}
 Dire 'fin'
 """
 _WINDOWS = DEBUT + """
@@ -56,6 +62,7 @@ _NVIDIA = DEBUT + """
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $carte=Get-CimInstance Win32_VideoController | Where-Object Name -like 'NVIDIA*' | Select-Object -First 1
 if ($carte) {
+  Dire 'carte' $carte.DriverVersion
   $nom=$carte.Name -replace '^NVIDIA ','' -replace ' \\d+ ?GB$',''
   $liste=[xml](Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 'https://www.nvidia.com/Download/API/lookupValueSearch.aspx?TypeID=3').Content
   $p=$liste.LookupValueSearch.LookupValues.LookupValue | Where-Object { $_.SelectSingleNode('Name').InnerText -replace '^NVIDIA ','' -eq $nom } | Select-Object -First 1
@@ -63,7 +70,7 @@ if ($carte) {
   $os=if ([Environment]::OSVersion.Version.Build -ge 22000) { 135 } else { 57 }
   $url="https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/AjaxDriverService.php?func=DriverManualLookup&psfid=$($p.ParentID)&pfid=$($p.Value)&osID=$os&languageCode=1036&beta=0&isWHQL=1&dltype=-1&dch=1&upCRD=0&qnf=0&sort1=0&numberOfResults=1"
   $i=((Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 $url).Content | ConvertFrom-Json).IDS[0].downloadInfo
-  Dire 'nvidia' $i.Version $i.DetailsURL
+  Dire 'nvidia' $i.Version $i.DetailsURL $i.DownloadURL $i.ReleaseNotes
 }
 Dire 'fin'
 """
@@ -107,7 +114,29 @@ def dates_des_pilotes():
 
 def verifier():
     """Interroge Windows et NVIDIA (une dizaine de secondes)."""
-    return analyser(*en_meme_temps(executer, [(_INVENTAIRE,), (_WINDOWS,), (_NVIDIA,)]), dates_des_pilotes())
+    from plantages import _JOURNAUX  # plantages s'appuie sur ce module
+
+    inventaire, windows, nvidia, journaux = en_meme_temps(executer, [(_INVENTAIRE,), (_WINDOWS,), (_NVIDIA,), (_JOURNAUX,)])
+    return analyser(inventaire, windows, nvidia, dates_des_pilotes(), journaux=journaux, jeux=jeux_installes())
+
+
+def jeux_installes():
+    from reglages_jeux import installes
+
+    try:
+        return [nom for nom, _ in installes()]
+    except (OSError, ValueError):
+        return []
+
+
+def nouveau_nvidia():
+    """(version, ce qu'elle apporte) si NVIDIA propose plus récent que le pilote installé, sinon None."""
+    lignes = executer(_NVIDIA) or []
+    carte = next((x[1] for x in lignes if x[0] == "carte" and len(x) > 1), "")
+    derniere = next((x for x in lignes if x[0] == "nvidia" and len(x) >= 3), None)
+    if not carte or not derniere or _nombres(derniere[1]) <= _nombres(version_nvidia(carte)):
+        return None
+    return derniere[1], apport(derniere[4] if len(derniere) > 4 else "", jeux_installes())
 
 
 # ---------------------------------------------------------------- tri
@@ -159,6 +188,15 @@ def _jour(texte):
     return f"{texte[8:10]}/{texte[5:7]}/{texte[:4]}" if len(texte) == 10 else ""
 
 
+def page_chipset(carte):
+    """(chipset, sa page chez AMD) d'après le nom de la carte mère, sinon ("", "")."""
+    m = re.search(r"\b(A320|B350|X370|B450|X470|A520|B550|X570|A620|B650E?|X670E?|B840|B850|X870E?)(?=M?\b|M?-|I\b)", carte.upper())
+    if not m:
+        return "", ""
+    socle = "am4" if m[1][1:] in ("320", "350", "370", "450", "470", "520", "550", "570") else "am5"
+    return m[1], f"https://www.amd.com/fr/support/downloads/drivers.html/chipsets/{socle}/{m[1].lower()}.html"
+
+
 def page_du_pc(pc):
     """(nom du PC ou de sa carte mère, recherche de sa page de pilotes)."""
     fabricant, modele, carte_fab, carte = (pc + [""] * 4)[:4]
@@ -168,7 +206,7 @@ def page_du_pc(pc):
     return nom, f"https://www.google.com/search?q={quote(nom + ' support pilotes site officiel')}" if nom else ""
 
 
-def analyser(inventaire, windows, nvidia, dates, aujourdhui=None):
+def analyser(inventaire, windows, nvidia, dates, aujourdhui=None, journaux=None, jeux=()):
     """Resultat à afficher ; `None` à la place d'une source : elle n'a pas répondu."""
     if inventaire is None:
         return Resultat("La vérification a échoué", [], "Windows n'a pas donné la liste des pilotes. Réessaie dans un instant.")
@@ -202,7 +240,8 @@ def analyser(inventaire, windows, nvidia, dates, aujourdhui=None):
         groupes.pop(("Son", "NVIDIA"), None)  # installé avec le pilote de la carte graphique
 
     proposees = [x[1:5] for x in windows or [] if x[0] == "maj" and len(x) >= 5]
-    derniere = next((x[1:3] for x in nvidia or [] if x[0] == "nvidia" and len(x) >= 3), None)
+    derniere = next((x[1:5] for x in nvidia or [] if x[0] == "nvidia" and len(x) >= 3), None)
+    installe = next((x[1] for x in inventaire if x[0] == "installe" and len(x) > 1), "")
     for (g, m), membres in groupes.items():
         principal = max(membres, key=lambda a: a.date)
         version = version_nvidia(principal.version) if (g, m) == ("Carte graphique", "NVIDIA") else principal.version
@@ -212,12 +251,14 @@ def analyser(inventaire, windows, nvidia, dates, aujourdhui=None):
         du = f" du {_jour(principal.date)}" if principal.date else ""
         depuis = f"Installé : {version}{',' if du else ''}{du}" if len(noms) == 1 else f"{len(membres)} pilotes{', le plus récent' if du else ''}{du}"
         if (g, m) == ("Carte graphique", "NVIDIA") and derniere:
-            nouvelle, lien = derniere
+            nouvelle, lien, fichier, notes = (list(derniere) + ["", ""])[:4]
+            alerte = suspects(journaux, installe)
             if _nombres(nouvelle) > _nombres(version):
                 lien = lien if lien.startswith("https://www.nvidia.com/") else SITES["NVIDIA"]
-                lignes.append(Ligne(MAJ, g, nom, version, f"{depuis}. NVIDIA propose la {nouvelle}.", "Voir chez NVIDIA", lien))
+                bouton, lien = ("Mettre à jour", f"faire:{fichier}") if telechargeable(fichier) else ("Voir chez NVIDIA", lien)
+                lignes.append(Ligne(MAJ, g, nom, version, f"{depuis}. NVIDIA propose la {nouvelle}.", bouton, lien, apport(notes, jeux), alerte))
             else:
-                lignes.append(Ligne(A_JOUR, g, nom, version, f"{depuis}. C'est la dernière version de NVIDIA."))
+                lignes.append(Ligne(A_JOUR, g, nom, version, f"{depuis}. C'est la dernière version de NVIDIA.", alerte=alerte))
             continue
         if mienne:
             proposees.remove(mienne)
@@ -228,6 +269,10 @@ def analyser(inventaire, windows, nvidia, dates, aujourdhui=None):
         bouton, lien = "", ""
         if m == "Logitech":
             detail += " Logitech G HUB s'en occupe."
+        elif m == "AMD" and g == "Carte mère" and page_chipset((pc + [""] * 4)[3])[0]:
+            chipset, lien = page_chipset(pc[3])
+            detail += f" Ta carte : {pc[3]}. Sur la page, prends « AMD Chipset Drivers »."
+            bouton = f"Page de ton {chipset}"
         elif m in SITES and g in ("Carte graphique", "Carte mère"):
             detail += f" {m} peut en avoir un plus récent."
             bouton, lien = f"Voir chez {m}", SITES[m]

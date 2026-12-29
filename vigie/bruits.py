@@ -5,6 +5,9 @@ Fabriqués par outils/bruits.py. L'écran Paramètres coupe les deux premiers un
 
 import ctypes
 import functools
+import io
+import random
+import wave
 from array import array
 
 import mouvement
@@ -33,6 +36,35 @@ def _charger(nom, volume):
 def _jouer(nom, options=0):
     if not mouvement.COUPE:  # pendant les tests
         _jouer_de_windows(_charger(nom, VOLUME), None, _SANS_ATTENDRE | options)
+
+
+# Les sons du jeu caché, calculés sur place : (durée en secondes, hauteur au début, à la fin, force, part de souffle). Aucun fichier à livrer.
+_JEU = {"tir": (0.05, 900, 420, 0.05, 0), "touche": (0.11, 320, 90, 0.16, 0.8), "perdu": (0.35, 330, 80, 0.18, 0), "envol": (0.7, 180, 880, 0.12, 0)}
+
+
+@functools.lru_cache(maxsize=None)  # même raison que _charger
+def _composer(nom, volume):
+    duree, debut, fin, force, souffle = _JEU[nom]
+    cadence, hasard, phase, points = 22050, random.Random(1), 0.0, array("h")
+    force *= min(4.0, 2 ** ((volume - VOLUME_DU_FICHIER) / 2.5))
+    n = int(duree * cadence)
+    for i in range(n):
+        phase += (debut + (fin - debut) * i / n) / cadence
+        onde = (1 if phase % 1 < 0.5 else -1) * (1 - souffle) + hasard.uniform(-1, 1) * souffle
+        points.append(round(32767 * min(1.0, force) * onde * min(1.0, i / 60) * (1 - i / n)))  # ni claquement au début, ni à la fin
+    sortie = io.BytesIO()
+    with wave.open(sortie, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(cadence)
+        f.writeframes(points.tobytes())
+    return sortie.getvalue()
+
+
+def jeu(nom):
+    """« tir », « touche », « perdu » ou « envol ». Le tir, fréquent, ne coupe aucun autre son. Muet si tous les sons de Vigie le sont."""
+    if (FINI or CRAN) and not mouvement.COUPE:
+        _jouer_de_windows(_composer(nom, VOLUME), None, _SANS_ATTENDRE | (_SANS_COUPER if nom == "tir" else 0))
 
 
 def fini():

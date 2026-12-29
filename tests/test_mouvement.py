@@ -270,6 +270,54 @@ class TestAnimer(unittest.TestCase):
         mouvement.sauter_les_dessous(self.x, [pile])
         self.assertEqual([bool(int(self.x.tk.call("::tk::FocusOK", x))) for x in champs], [False, True])
 
+    def test_photo_sans_ce_qui_depasse(self):
+        """Ce qui sort de la fenêtre n'est pas photographié : la photo y serait noire, et posée hors d'elle."""
+        long = tk.Frame(self.x, width=100, height=900)
+        long.place(x=0, y=50)
+        self.x.update()
+        bas = self.x.winfo_rooty() + self.x.winfo_height()
+        self.assertEqual(mouvement.en_vue(long)[3], bas)
+        with mock.patch.object(mouvement, "permis", lambda _: True), mock.patch.object(mouvement, "devant", lambda _: True):
+            scene = mouvement._scene(long)
+        self.addCleanup(scene.fermer)
+        self.assertEqual(scene.h, self.x.winfo_height() - 50)
+
+    def test_remplacer(self):
+        """Le contenu refait arrive en douceur, plus haut ou plus court, avec plus ou moins de blocs."""
+        cadre = tk.Frame(self.x)
+        cadre.pack(fill="x")
+
+        def garnir(*hauteurs):
+            for x in cadre.winfo_children():
+                x.destroy()
+            for h in hauteurs:
+                tk.Frame(cadre, width=200, height=h).pack(fill="x", pady=2)
+
+        garnir(40, 80)
+        self.x.update()
+        with mock.patch.object(mouvement, "permis", lambda _: True), mock.patch.object(mouvement, "devant", lambda _: True):
+            for hauteurs in ((60, 30, 20), (50,)):
+                mouvement.remplacer(self.x, cadre, lambda: garnir(*hauteurs), -1)
+                self.assertEqual([x.winfo_reqheight() for x in cadre.winfo_children()], list(hauteurs))
+                for _ in range(mouvement.REPRISES + 1):
+                    self.battre(0)
+                self.assertTrue(mouvement.occupe(self.x))
+                self.battre(1)
+                self.assertFalse(mouvement.occupe(self.x))
+
+    def test_deplier_plus_haut_que_la_fenetre(self):
+        """Le mouvement ne porte que sur ce qui se voit : sinon tout serait découvert en un clin d'œil."""
+        colonne = tk.Frame(self.x)
+        colonne.pack(fill="x")
+        cadre = tk.Frame(colonne, width=200, height=3000)
+        self.x.update()
+        with mock.patch.object(mouvement, "permis", lambda _: True), mock.patch.object(mouvement, "devant", lambda _: True), mock.patch.object(mouvement, "jouer") as jouer:
+            mouvement.deplier(cadre, True, lambda: cadre.pack(fill="x"), cadre.pack_forget)
+        _, scene, composer = jouer.call_args.args[:3]
+        self.addCleanup(scene.fermer)
+        long = composer.__closure__[composer.__code__.co_freevars.index("long")].cell_contents
+        self.assertLessEqual(long, scene.h)
+
     def test_scene(self):
         """La photo passe par-dessus la fenêtre, puis s'en va avec ses images. Une erreur dans le changement ne la laisse pas là."""
         changer, suivi = mock.Mock(), []

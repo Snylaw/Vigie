@@ -386,12 +386,21 @@ def _boite(x):
     return x.winfo_rootx(), x.winfo_rooty(), x.winfo_rootx() + x.winfo_width(), x.winfo_rooty() + x.winfo_height()
 
 
+def en_vue(x, boite=None):
+    """La boîte de `x`, sans ce que ses parents en coupent : (gauche, haut, droite, bas) sur l'écran."""
+    boite, dernier = boite or _boite(x), x.winfo_toplevel()
+    while x is not dernier:
+        x = x.master
+        boite = _croiser(boite, _boite(x))
+    return boite
+
+
 def _scene(x, boite=None):
     """Une Scene de `x`, ou de cette partie ; None : jamais par-dessus la fenêtre d'un autre programme, ni dans une autre Scene."""
     if not permis(x) or _horloge(x).photographie or not devant(x):
         return None
     finir(x)
-    boite = boite or _boite(x)
+    boite = en_vue(x, boite)  # au-delà, la photo serait noire et déborderait de la fenêtre
     return Scene(x.winfo_toplevel(), boite) if min(boite[2] - boite[0], boite[3] - boite[1]) >= 20 else None
 
 
@@ -527,6 +536,7 @@ def deplier(cadre, ouvert, poser, ranger):
     long, large = deplie[2] - replie[2], deplie[3] - replie[3]
     x, l = colonne.winfo_rootx() - vue.winfo_rootx(), colonne.winfo_width()
     glisse = 0 <= haut < scene.h and deplie[4] == replie[4]  # sinon la page a défilé toute seule : un simple fondu
+    long, large = min(long, scene.h - haut), min(large, scene.h - haut)  # sous la fenêtre, rien ne se voit : le mouvement durerait un clin d'œil
 
     def composer(part):
         if not glisse:
@@ -548,6 +558,63 @@ def deplier(cadre, ouvert, poser, ranger):
             image.fermer()
 
     jouer(parent, scene, composer, LENT if long > 200 else NORMAL, fin)
+
+
+def _bloc(toile, image, haut, long, ou, h, l, dx=0, force=1.0):
+    """Pose à `ou`, sur `h` de haut, le morceau de `long` points qui commence à `haut` : ses deux bouts restent intacts, sa dernière ligne avant le bas le prolonge."""
+    bas = min(16, h // 2, long // 2)
+    corps = min(h - bas, long - bas)
+    toile.poser(image, dx, ou, l, corps, 0, haut, l, corps, force)
+    toile.poser(image, dx, ou + corps, l, h - bas - corps, 0, haut + corps - 1, l, 1, force)
+    toile.poser(image, dx, ou + h - bas, l, bas, 0, haut + long - bas, l, bas, force)
+
+
+def remplacer(vue, cadre, changer, sens=1):
+    """Fait `changer()`, qui refait le contenu de `cadre` : chaque bloc va de la place de l'ancien à la sienne en prenant sa hauteur,
+    et le nouveau contenu arrive de la droite (`sens` 1) ou de la gauche (-1). Ce qui est au-dessus, dans `vue`, se fond."""
+    scene = _scene(vue)
+    if not scene:
+        changer()
+        return
+
+    def blocs():
+        haut = vue.winfo_rooty()
+        return [(x.winfo_rooty() - haut, x.winfo_height()) for x in cadre.winfo_children() if x.winfo_ismapped()]
+
+    anciens, depart = blocs(), cadre.winfo_rooty() - vue.winfo_rooty()
+    _mettre_en_page(vue, scene, changer)
+    fond = [v >> 8 for v in cadre.winfo_rgb(cadre["bg"])]
+    fond = fond[2] << 16 | fond[1] << 8 | fond[0]
+    images, nouveaux = [scene.toile], []
+
+    def composer(part):
+        if len(images) == 1:
+            images.append(scene.photographier())
+            scene.toile = Image(scene.l, scene.h)
+            nouveaux.extend(blocs())
+        avant, apres = images
+        coupe = max(0, min(scene.h, depart, cadre.winfo_rooty() - vue.winfo_rooty()))
+        toile = scene.toile
+        toile.remplir(0, 0, scene.l, scene.h, fond)
+        toile.poser(avant, 0, 0, scene.l, coupe, 0, 0, scene.l, coupe)
+        toile.poser(apres, 0, 0, scene.l, coupe, 0, 0, scene.l, coupe, part)
+        dx = round(sens * scene.l * 0.03 * (1 - part))
+        for i in range(max(len(anciens), len(nouveaux))):
+            vieux = anciens[i] if i < len(anciens) else None
+            neuf = nouveaux[i] if i < len(nouveaux) else None
+            (y0, h0), (y1, h1) = vieux or neuf, neuf or vieux
+            ou, h = round(y0 + (y1 - y0) * part), round(h0 + (h1 - h0) * part)
+            if vieux:
+                _bloc(toile, avant, y0, h0, ou, h, scene.l, force=1 - 2.5 * part)  # l'ancien s'efface avant que le neuf arrive : pas deux textes l'un sur l'autre
+            if neuf:
+                _bloc(toile, apres, y1, h1, ou, h, scene.l, dx, (part - 0.3) / 0.7)
+        scene.montrer()
+
+    def fin():
+        for image in images:
+            image.fermer()
+
+    jouer(vue, scene, composer, LENT, fin)
 
 
 def _releve(racine):

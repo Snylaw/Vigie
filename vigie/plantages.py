@@ -304,4 +304,4 @@ def analyser(lignes, maintenant=None, pilotes=None):
     note = "D'après ce que Windows a noté" + (f" depuis le {max(debuts):%d/%m/%Y}." if debuts else ".")
     if not plantages:
         note += " Rien à faire."
-    return Resultat(titre, sortie, note)
+    return Resultat(titre, sortie, note, tuple((maintenant.date() - x.quand.date()).days for x in plantages))
