@@ -2,7 +2,7 @@
 
 # Vigie
 
-Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
+Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il désinstalle aussi un logiciel et nettoie ses restes (dossiers, registre, raccourcis), après ton accord. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
 
 ## Installer
 
@@ -48,7 +48,7 @@ Dans `vigie/`, on s'y retrouve ainsi :
 - **La connexion :** `moteur`, `debit`, `diagnostic`, `bande`, `wifi`, `liaisons`, `rythme`, `services`, `programmes`.
 - **Les jeux et les performances :** `performances`, `comparaison`, `photo`, `jeu`, `reglages_jeux`, `optimiser_jeux`, `priorites`.
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
-- **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`.
+- **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`, `desinstaller`.
 - **L'onglet Composants :** `atelier`, `composants`, `configurateur`, `pieces`.
 - **L'onglet Son :** `egaliseur` (réglages et codes), `apo` (le moteur), `son` (la démo et l'essai du micro). Pour le partage à deux volumes : `direct` (voit quand Discord partage), `partage`, `renvoi` (le programme à part qui rejoue le son), `detours` (la sortie de chaque appli), `wasapi`.
 - **Le reste :** `demarrage` (emplacements et raccourcis), `droits` et `acces` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).

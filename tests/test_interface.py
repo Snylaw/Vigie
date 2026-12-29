@@ -145,7 +145,7 @@ class TestFenetre(unittest.TestCase):
     def test_chaque_page_porte_son_nom(self):
         """Le même que dans le menu, puis ce qui s'y passe, en dessous."""
         f = self.ouvrir()
-        for cle, nom in (("performances", "Performances"), ("optimiser", "Optimisation"), ("config", "Composants"), ("son", "Son"), ("plantages", "Plantages"), ("demarrage", "Démarrage"), ("disques", "Disques"), ("logiciels", "Logiciels"), ("pilotes", "Pilotes")):
+        for cle, nom in (("performances", "Performances"), ("optimiser", "Optimisation"), ("config", "Composants"), ("son", "Son"), ("plantages", "Plantages"), ("demarrage", "Démarrage"), ("disques", "Disques"), ("logiciels", "Logiciels"), ("desinstaller", "Désinstaller"), ("pilotes", "Pilotes")):
             champ = f.ecrans[cle]().champ
             self.assertEqual(champ.nom["text"], nom)
             for etat in ("ok", "alerte", "panne"):

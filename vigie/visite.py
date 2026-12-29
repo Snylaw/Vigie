@@ -109,7 +109,7 @@ ETAPES = (
     Etape((("Ça rame ? Clique ici,\nje te dis d'où ça vient.", "clin"),), "connexion", lambda app: _autour(app, app.bouton_lag)),
     Etape((("Après chaque partie, je te dis\nce qui a freiné ton PC.", "joie"),), "performances", lambda app: _ligne(app, app.menu, "performances")),
     Etape((("Ton PC peut aller plus vite.\nUn clic suffit, et ça s'annule.", "clin"),), "optimiser", lambda app: _groupe(app, 1)),
-    Etape((("Plantage, disque usé, vieux logiciel :\nje repère ce qui cloche.", ""),), "plantages", lambda app: _groupe(app, 2)),
+    Etape((("Plantage, disque usé, vieux logiciel :\nje repère ce qui cloche.", ""), ("Un logiciel en trop ? Je l'enlève,\nrestes compris.", "clin")), "plantages", lambda app: _groupe(app, 2)),
     Etape((("Tu fermes ? Je veille encore,\nprès de l'horloge.", "veiller"),), "connexion", _croix),
     Etape((("Couleurs, sons, démarrage :\ntout se règle ici.", "clin"),), "parametres", lambda app: _ligne(app, app.pied, "parametres")),
     Etape((("Et voilà, tu sais tout !", "joie"), ("Je garde un œil sur ton PC.", "clin")), "connexion", suite="Terminer"),

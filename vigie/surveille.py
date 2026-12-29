@@ -39,7 +39,7 @@ from programmes import INCONNU
 DOSSIER = demarrage.JOURNAUX
 NOM = "Vigie"
 # Icônes de la police « Segoe MDL2 Assets », fournie avec Windows 10 et 11.
-WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6"
+WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON, DESINSTALLER = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6", "\ue74d"
 PREPARER_MS, PAUSE_MS = 700, 120  # sans toucher au PC avant de construire les écrans d'avance ; entre deux
 DEPLIE, REDUIT = 224, 64  # largeur du menu
 PARAMETRES = "\ue713"
@@ -330,7 +330,7 @@ class Fenetre(tk.Tk):
         self.coins = arrondir(self, self.corps, px(18), c["fond"], c["menu"])
         connexion = tk.Frame(self, bg=c["fond"])
         # Un écran par fonction. Une fonction : pour ne la charger qu'à sa première ouverture.
-        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "pilotes": self._creer_pilotes, "acces": self._creer_acces, "parametres": self._creer_parametres}
+        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "desinstaller": self._creer_desinstaller, "pilotes": self._creer_pilotes, "acces": self._creer_acces, "parametres": self._creer_parametres}
         self._construire_tete(connexion)
         self.zone_onglets = tk.Frame(connexion, bg=c["fond"])
         self.zone_onglets.pack(fill="both", expand=True)
@@ -367,7 +367,7 @@ class Fenetre(tk.Tk):
         groupes = (
             ("Surveiller", (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"))),
             ("Améliorer", (("optimiser", OPTIMISER, "Optimisation"), ("config", CONFIG, "Composants"), ("son", SON, "Son"))),
-            ("Entretenir", (("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("pilotes", PILOTES, "Pilotes"))),
+            ("Entretenir", (("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("desinstaller", DESINSTALLER, "Désinstaller"), ("pilotes", PILOTES, "Pilotes"))),
         )
         self.menu = Menu(menu, px, groupes, self.aller)
         self.menu.pack(fill="x", padx=px(12))
@@ -444,6 +444,12 @@ class Fenetre(tk.Tk):
         from page_cartes import PageLogiciels
 
         return PageLogiciels(self, self, "Logiciels", verifier, 24 * 3600, mettre_a_jour, "Téléchargement et installation. Ça peut prendre quelques minutes.", duree=3)
+
+    def _creer_desinstaller(self):
+        from desinstaller import agir, verifier
+        from page_liste import PageListe
+
+        return PageListe(self, self, "Désinstaller", verifier, 300, agir, "Termine la désinstallation dans la fenêtre qui s'est ouverte.", duree=3)
 
     def _creer_demarrage(self):
         from lancements import regler, verifier
@@ -1662,6 +1668,10 @@ def main():
         from corrections import servir
 
         sys.exit(servir(sys.argv[sys.argv.index("--corriger") + 1 :]))
+    if "--effacer-restes" in sys.argv:  # lancé par desinstaller.agir(), avec l'accord de Windows
+        from desinstaller import servir
+
+        sys.exit(servir(sys.argv[sys.argv.index("--effacer-restes") + 1]))
     if "--autoriser" in sys.argv:  # lancé par acces.autoriser(), avec l'accord de Windows
         sys.exit(acces.main(sys.argv[-2:]))
     if "--demander-acces" in sys.argv:  # lancé par l'installateur, quand tout est en place
