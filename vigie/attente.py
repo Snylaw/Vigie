@@ -10,6 +10,7 @@ from lisse import _F, _P, Planche, _argb, _g
 from mascotte import Visage, _Vivant, ressort
 from mouvement import NORMAL, animer
 from ouverture import MARGE
+from petit_jeu import Jeu
 
 
 class Passant(Visage, _Vivant, tk.Canvas):
@@ -19,8 +20,10 @@ class Passant(Visage, _Vivant, tk.Canvas):
     OMBREE = False
     LOGO, POINTE, AUTOUR, BOND = 72, 10, (18, 13), 8  # taille du logo ; ce qui relie la bulle à lui ; autour du texte ; le petit saut du « Hé ! »
 
-    def __init__(self, parent, px):
-        super().__init__(parent, bg=parent["bg"], highlightthickness=0)
+    def __init__(self, parent, px, clic=None):
+        super().__init__(parent, bg=parent["bg"], highlightthickness=0, cursor="hand2" if clic else "")
+        if clic:  # rien ne l'annonce : c'est une surprise
+            self.bind("<Button-1>", lambda _: clic())
         self.px, self.outil, self.photo, self.planche, self.fond = px, None, None, None, None
         self.cote = round(px(self.LOGO) * (1 + 2 * MARGE)) // 4 * 4
         self.monte = self.bulle = 0.0  # de caché, sous le bord, à là
@@ -106,7 +109,7 @@ class Attente(Progression):
     APRES_S, LONG_S = 1, 4  # il laisse d'abord voir le cercle ; en dessous de ce qu'il reste à attendre, il n'aurait pas le temps de finir sa phrase
 
     def __init__(self, *arguments, **options):
-        self.passant, self.libre = None, (0, 0)
+        self.passant, self.jeu, self.libre = None, None, (0, 0)
         super().__init__(*arguments, **options)
 
     def _placer(self, e):
@@ -115,11 +118,22 @@ class Attente(Progression):
         self._loger()
 
     def _loger(self):
-        if self.passant:
+        if self.passant and not self.jeu:
             if self.passant.large <= self.libre[0] and self.passant.haut <= self.libre[1]:
                 self.passant.place(relx=0.5, rely=1, anchor="s")
             else:
                 self.passant.place_forget()
+
+    def jouer(self):
+        """Le jeu prend sa place, au même endroit."""
+        if self.jeu or self.fini:
+            return
+        large, haut = min(self.libre[0], self.px(440)), min(self.libre[1], self.px(200))  # sans mordre sur le texte du cercle
+        p = self.passant  # son logo est à gauche de sa bulle : l'avion en part
+        logo = (large - p.large) // 2 + p.cote // 2, haut - p.cote // 2, self.px(p.LOGO) // 2
+        p.place_forget()
+        self.jeu = Jeu(self, self.px, large, haut, logo)
+        self.jeu.place(relx=0.5, rely=1, anchor="s")
 
     def repartir(self, debut):
         if self.passant and self.fini:  # il était parti
@@ -128,6 +142,9 @@ class Attente(Progression):
         super().repartir(debut)
 
     def finir(self):
+        if self.jeu:  # le résultat est là : le jeu s'arrête tout de suite
+            self.jeu.destroy()
+            self.jeu = None
         if self.passant and not self.fini:
             self.passant.partir()
         return super().finir()
@@ -136,7 +153,7 @@ class Attente(Progression):
         super()._avancer()
         ecoule = time.monotonic() - self.debut
         if not self.passant and not self.fini and ecoule > self.APRES_S and abs(self.duree - ecoule) > self.LONG_S and mouvement.visible(self):  # il reste longtemps, ou c'est déjà bien plus long que prévu
-            self.passant = Passant(self, self.px)
+            self.passant = Passant(self, self.px, self.jouer)
             self._loger()
             self.update_idletasks()  # à sa place avant de bouger, sinon il arriverait d'un coup
             self.passant.arriver()

@@ -40,7 +40,7 @@ class TestParametres(Ecran):
         self.choix, self.allume, self.app.choix_theme = {"images": "60", "son_cran": "non", "croix": "quitter"}, True, "clair"
         p = self.page()
         self.assertEqual((self.choisie(p.themes), self.choisie(p.images)), (["clair"], ["60"]))
-        self.assertEqual({cle: x[1].allume for cle, x in p.lignes.items() if hasattr(x[1], "allume")}, {"son_fini": True, "son_cran": False, "demarrage": True, "croix": False, "messages": True})
+        self.assertEqual({cle: x[1].allume for cle, x in p.lignes.items() if hasattr(x[1], "allume")}, {"son_fini": True, "son_cran": False, "demarrage": True, "croix": False, "messages": True, "pilote_alerte": True})
         self.assertIn("arrête Vigie", p.lignes["croix"][2]["text"])
 
     def test_theme(self):

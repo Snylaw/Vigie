@@ -1,17 +1,19 @@
 import threading
 import time
 import tkinter as tk
+import tkinter.font
 import unittest
 from unittest import mock
 
 import dessin
 import details
 import espace
+import mouvement
+import page_disques
 import sante
 from details import Compteur, Details, Info
 from espace import A_VOIR, BIEN, GO, GRAVE, NEUTRE, Disque, Ligne
-from page_disques import Chiffres, Infos, PageDisques
-from page_liste import Titre
+from page_disques import CarteDisque, Chiffres, Dossier, Infos, PageDisques, Recuperer
 from pilotes import Resultat
 from sante import DUR, NVME, USB, Case, Sante
 from test_page_liste import Ecran
@@ -65,6 +67,25 @@ class TestDisques(Ecran):
         self.racine.update()
         return p
 
+    def cartes(self, p):
+        return self.dedans(p.bloc, CarteDisque)
+
+    def choisir(self, p, rang):
+        """Comme un clic sur la carte de ce disque."""
+        self.touche(self.cartes(p)[rang], "<Return>")
+        self.racine.update()
+
+    def boutons(self, p):
+        """Ceux qui montrent les détails du disque choisi."""
+        return [x for x in self.dedans(p.bloc, tk.Button) if "les détails" in x["text"]]
+
+    def detailler(self, p):
+        self.boutons(p)[0].invoke()
+        self.racine.update()
+
+    def noms(self, p):
+        return [x.disque.nom for x in self.cartes(p)]
+
     def test_une_lecture_a_la_fois(self):
         """La bulle d'alerte ouvre la fenêtre et cet écran : deux demandes d'un coup, une seule lecture. Les ouvertures suivantes relisent."""
         p = self.finie()
@@ -107,38 +128,148 @@ class TestDisques(Ecran):
         self.assertTrue(p.en_cours)
         self.assertIs(p.progres, cercle)
         self.assertTrue(cercle.winfo_ismapped())
-        self.assertEqual((p.zone.contenu.winfo_children(), p.places, self.vus), ([], (), []))
+        self.assertEqual((p.zone.contenu.winfo_children(), self.vus), ([], []))
         self.assertEqual(self.pesees, [{"C": BIEN, "D": NEUTRE}])
         self.pese.set()
         self.attendre(lambda: not p.en_cours)
         self.assertIsNone(p.progres)
         self.assertEqual([[s.nom for s, _ in x] for x in self.vus], [["Crucial P3", "Elements"]])  # plus besoin de bulle
         self.assertEqual((p.champ.titre["text"], p.champ.etat), ("Tes disques vont bien", "ok"))
+        self.assertEqual(self.noms(p), ["Crucial P3", "Elements"])
         textes = self.textes(p.zone.contenu)
-        self.assertEqual(textes.count("Crucial P3"), 1)
-        self.assertLess(textes.index("Santé de tes disques"), textes.index("Idées pour libérer de la place"))
+        self.assertIn("Corbeille", textes)  # tout est sur la même page
+        self.assertIn("2,0 Go", textes)
 
     def test_une_fiche(self):
-        textes = self.textes(self.finie().bloc)
-        self.assertEqual(textes[:6], ["Santé de tes disques", "v", "Crucial P3", "SSD NVMe de 500 Go", "C:  Windows", "En bonne santé. À 10 h par jour, il en a encore pour environ 9 ans."])
-        self.assertEqual(textes[7:], ["i", "Elements", "Disque USB de 1 To", "D:", "Branché en USB, il ne transmet rien de sa santé."])
+        p = self.finie()
+        ssd, usb = self.cartes(p)
+        self.assertEqual([x for x in ssd.ecrits() if x in ("Crucial P3", "En bonne santé", "C:  Windows")], ["Crucial P3", "En bonne santé", "C:  Windows"])
+        self.assertIn("Santé inconnue", usb.ecrits())
+        self.assertEqual((ssd.choisie, usb.choisie), (True, False))  # celui de Windows
+        # Ses chiffres se voient sans un clic ; le reste attend dans les détails.
+        self.assertTrue(self.dedans(p.bloc, Chiffres)[0].winfo_ismapped())
+        infos = self.dedans(p.bloc, Infos)
+        self.assertFalse(any(x.winfo_ismapped() for x in infos))
+        self.detailler(p)
+        self.assertTrue(all(x.winfo_ismapped() for x in infos))
+        self.detailler(p)
+        self.assertFalse(any(x.winfo_ismapped() for x in infos))
+        self.choisir(p, 1)
+        self.assertEqual((ssd.choisie, usb.choisie), (False, True))
+        self.assertIn("Branché en USB, il ne transmet rien de sa santé.", self.textes(p.bloc))
+        self.assertEqual(self.dedans(p.bloc, Chiffres), [])
+
+    def test_bouton_d_une_idee_survolee(self):
+        """Ses coins prennent le fond de la tuile qui s'éclaire."""
+        p = self.finie()
+        [tuile] = self.dedans(p.recuperer, dessin.Panneau)
+        [bouton] = self.dedans(tuile, tk.Button)
+        photo = lambda: bouton.photo.get(0, 0)
+        avant = photo()
+        tuile.teindre(dessin.COULEURS["survol"])
+        self.assertNotEqual(photo(), avant)
+
+    def test_remplissages(self):
+        """Rien ne se remplit hors de vue ; au retour sur l'écran, tout recommence."""
+        self.racine.geometry("900x300")
+        with mock.patch.object(page_disques, "animations", lambda: True):
+            p = self.finie()
+            [carte, _] = self.cartes(p)
+            self.racine.update()
+            self.assertFalse(carte.venue)  # sous la ligne de flottaison
+            p.zone.defiler(carte.winfo_rooty() - p.zone.contenu.winfo_rooty())
+            self.attendre(lambda: carte.venue)
+            p.partir()
+            self.assertEqual((carte.venue, carte.monte), (False, 0.0))
+            self.attendre(lambda: carte.venue)
+
+    def test_le_menu_peut_se_plier(self):
+        """Chaque dessin de la page sait dire comment suivre le menu."""
+        p = self.finie()
+        places = mouvement._releve(p)
+        dessins = [x for x in places if isinstance(x, page_disques.Montant)]
+        self.assertTrue(dessins)
+        for x in dessins:
+            mouvement._Piece(x, None, [places[x], places[x]], (0, 0, 2000, 2000))
+
+    def test_quatre_disques(self):
+        """En carré, et les deux colonnes prennent toute la largeur."""
+        self.disques = [SSD._replace(numero=i, nom=f"Disque {i}") for i in range(4)]
+        self.racine.geometry("900x700")
+        p = self.finie()
+        a, b, c, _ = self.cartes(p)
+        self.assertEqual((a.winfo_y(), c.winfo_x()), (b.winfo_y(), a.winfo_x()))
+        self.assertGreater(a.winfo_width() + b.winfo_width(), p.bloc.winfo_width() - self.app.px(20))
+
+    def test_recuperer(self):
+        """En tête, en grand ; les idées dessous, en cartes."""
+        idees = [Ligne(None, "Idées pour libérer de la place")] + [Ligne(NEUTRE, f"Idée {i} : {9 - i} Go", "Des fichiers.", "Vider", "faire:x") for i in range(6)]
+        self.resultat = Resultat("", idees, "Jusqu'à 39 Go à récupérer. Rien n'est effacé sans ta confirmation.")
+        p = self.finie()
+        [barre] = self.dedans(p.zone.contenu, Recuperer)
+        ecrits = [barre.itemcget(i, "text") for i in barre.find_all() if barre.type(i) == "text"]
+        self.assertEqual(ecrits[:2], ["39 Go", "à récupérer"])
+        # Le haut des chiffres n'est pas rogné : leurs 0,7 em tiennent au-dessus de la ligne d'écriture.
+        base = barre.coords(barre.find_all()[0])[1] - tkinter.font.Font(font=dessin.chiffre(32)).metrics("descent")
+        self.assertGreaterEqual(base, 0.7 * self.racine.winfo_fpixels("32p"))
+        self.assertEqual(sum(x.winfo_ismapped() for x in self.dedans(p.recuperer, tk.Label) if x["text"].startswith("Idée ")), 6)  # toutes, sans clic
+
+    def test_idees_de_front(self):
+        """Quatre sur une ligne ; deux quand la fenêtre est étroite."""
+        self.resultat = Resultat("", [Ligne(None, "Idées pour libérer de la place")] + [Ligne(NEUTRE, f"Idée {i} : {9 - i} Go", "Une explication assez longue pour passer à la ligne plusieurs fois.", "Vider", "faire:x") for i in range(4)], "")
+        for large, rangs in ((1000, 1), (560, 2)):
+            self.racine.geometry(f"{self.app.px(large)}x700")
+            p = self.finie()
+            tuiles = self.dedans(p.recuperer, dessin.Panneau)
+            self.assertEqual(len({x.winfo_y() for x in tuiles}), rangs, large)
+            self.assertLessEqual(max(x.winfo_x() + x.winfo_width() for x in tuiles), p.recuperer.winfo_width())
+            p.destroy()
+
+    def test_les_idees_comptees_d_abord(self):
+        """Ce qu'on trie soi-même n'est pas dans le grand chiffre : ça vient après."""
+        self.resultat = Resultat("", [Ligne(None, "Idées pour libérer de la place"), Ligne(NEUTRE, "Téléchargements : 500 Go", "À trier."), Ligne(NEUTRE, "Corbeille : 2,0 Go", "Jetés."), Ligne(NEUTRE, "Cache : 1,0 Go", "Ancien.")], "")
+        p = self.finie()
+        noms = [x for x in self.textes(p.recuperer) if x in ("Téléchargements", "Corbeille", "Cache")]
+        self.assertEqual(noms, ["Corbeille", "Cache", "Téléchargements"])
+
+    def test_beaucoup_de_lecteurs_ou_aucun(self):
+        lettres = "CDEGH"
+        self.disques = [SSD._replace(lettres=lettres), MUET._replace(lettres="")]
+        lecteurs = [Disque(x, "Jeux", 60 * GO, 465 * GO) for x in lettres]
+        with mock.patch.object(espace, "disques", lambda: lecteurs):
+            p = self.finie()
+        plein, vide = self.cartes(p)
+        self.assertEqual(sum("60 Go libres" == x for x in plein.ecrits()), 5)  # une barre chacun, pas cinq anneaux serrés
+        self.assertIn("Pas de lettre : Windows\nne l'ouvre pas.", vide.ecrits())
+        self.assertEqual(plein.winfo_height(), vide.winfo_height())
+        self.assertGreater(plein.winfo_height(), self.app.px(CarteDisque.HAUT))
+
+    def test_gros_dossiers_du_disque_choisi(self):
+        gros = [Ligne(None, "Ce qui prend le plus de place sur C:"), Ligne(NEUTRE, "Jeux : 90 Go", "Dans C:."), Ligne(NEUTRE, "Films : 45 Go", "Dans C:."), Ligne(None, "Ce qui prend le plus de place sur D:"), Ligne(NEUTRE, "Photos : 50 Go", "Dans D:.")]
+        self.resultat = Resultat("", [*IDEES, *gros], "")
+        p = self.finie()
+        vus = lambda: [(x.nom, x.part) for x in self.dedans(p.bloc, Dossier)]
+        self.assertEqual(vus(), [("Jeux", 1.0), ("Films", 0.5)])
+        self.choisir(p, 1)  # le disque USB porte D:
+        self.assertEqual(vus(), [("Photos", 1.0)])
 
     def test_ce_qui_ne_va_pas_avant_tout(self):
         self.disques = [SSD, VIEUX]
         self.resultat = Resultat("Un disque est à surveiller", [Ligne(A_VOIR, "Disque C: : 60 Go libres sur 465 Go", "La place commence à manquer."), *IDEES], "")
         p = self.finie()
         textes = self.textes(p.zone.contenu)
-        voulus = ["La place commence à manquer.", "Santé de tes disques", "WD10EZEX", "Corbeille : 2,0 Go"]
-        self.assertEqual([x for x in textes if x in voulus], voulus)
-        self.assertIn("D:    E:  Photos", textes)
+        self.assertLess(textes.index("La place commence à manquer."), textes.index("Corbeille"))
+        self.assertEqual([x.choisie for x in self.cartes(p)], [False, True])  # celui qui ne va pas est choisi d'emblée
+        self.assertIn("D:", "".join(self.cartes(p)[1].ecrits()))
         self.assertEqual(self.pesees, [{"C": BIEN, "D": A_VOIR, "E": A_VOIR}])
         self.resultat = Resultat("", IDEES, "")
         self.assertEqual(p._etat(IDEES), "alerte")  # même sans autre souci, le titre prend la couleur du pire disque
 
     def test_rouverte(self):
         """Seule la santé est relue, et ce qu'on lisait ne bouge pas."""
-        self.racine.geometry("900x600")  # assez basse pour défiler
+        self.racine.geometry("900x300")  # assez basse pour défiler
         p = self.finie()
+        self.detailler(p)
         p.zone.defiler(40)
         self.racine.update()
         place = p.zone.toile.yview()
@@ -148,7 +279,7 @@ class TestDisques(Ecran):
         self.attendre(lambda: any("55" in x for x in self.grands(p)))
         self.racine.update()
         self.assertEqual((len(self.pesees), p.en_cours, p.zone.toile.yview()), (1, False, place))
-        self.assertEqual(self.textes(p.zone.contenu).count("Santé de tes disques"), 1)
+        self.assertEqual(self.noms(p).count("Crucial P3"), 1)
         # Un disque ne va plus comme avant : le titre doit suivre.
         self.disques = [SSD._replace(temp=75), MUET]
         p.montrer()
@@ -157,13 +288,14 @@ class TestDisques(Ecran):
 
     def test_verifier_encore(self):
         p = self.finie()
+        self.detailler(p)
         self.pese.clear()
         self.disques = [SSD._replace(temp=48)]
         p.bouton.invoke()
         self.attendre(lambda: any("48" in x for x in self.grands(p)))
         self.assertTrue(p.en_cours)
-        self.assertNotIn("Elements", self.textes(p.zone.contenu))
-        self.assertIn("Corbeille : 2,0 Go", self.textes(p.zone.contenu))
+        self.assertEqual(self.noms(p), ["Crucial P3"])
+        self.assertIn("Corbeille", self.textes(p.zone.contenu))
         self.pese.set()
         self.attendre(lambda: not p.en_cours)
 
@@ -171,14 +303,14 @@ class TestDisques(Ecran):
         self.resultat = OSError("illisible")
         p = self.finie()
         self.assertEqual(p.champ.titre["text"], "La vérification a échoué")
-        self.assertIn("Crucial P3", self.textes(p.zone.contenu))
+        self.assertIn("Crucial P3", self.noms(p))
         self.assertIsNone(p.progres)
 
     def test_aucun_disque_lisible(self):
         self.disques = []
-        textes = self.textes(self.finie().zone.contenu)
-        self.assertFalse([x for x in textes if x.startswith("Santé")])
-        self.assertIn("Corbeille : 2,0 Go", textes)
+        p = self.finie()
+        self.assertEqual(self.cartes(p), [])
+        self.assertIn("Corbeille", self.textes(p.zone.contenu))
 
     def test_toutes_ses_infos(self):
         """Repliées au départ, et rien n'est dessiné. Une fois ouvertes, elles le restent quand la santé est relue ; le numéro de série, lui, se recache."""
@@ -186,14 +318,13 @@ class TestDisques(Ecran):
         lire = lambda s: Details(QUI, COMPTEURS, "Une explication.")
         with mock.patch.object(details, "lire", lire):
             p = self.finie()
-            titres, infos = self.dedans(p.bloc, Titre), self.dedans(p.bloc, Infos)
-            self.assertEqual(([x.cle for x in titres], [len(x.find_all()) for x in infos]), ([0, 1], [0, 0]))  # le disque USB sans numéro n'en a pas
-            titres[0].basculer()
-            self.racine.update()
+            infos = self.dedans(p.bloc, Infos)
+            self.assertEqual((len(self.boutons(p)), [len(x.find_all()) for x in infos]), (1, [0]))  # du disque choisi seulement
+            self.detailler(p)
+            self.assertEqual(p.ouverts, {0})
             ecrits = lambda x: [x.itemcget(i, "text") for i in x.find_all() if x.type(i) == "text"]
             self.assertCountEqual(ecrits(infos[0]), ["Modèle", "CT500P3SSD8", "Numéro de série", Infos.CACHE, "Fonctions", QUI[2].valeur, "N°", "Compteur", "Valeur", "Une explication."] + [y for x in COMPTEURS for y in (f"{x.numero:02X}", x.nom, x.valeur)])
             self.assertEqual([infos[0].itemcget(i, "fill") for i in infos[0].find_all() if infos[0].type(i) == "text" and infos[0].itemcget(i, "text") == "72 °C"], [dessin.COULEURS["alerte"]])
-            self.assertFalse(infos[1].winfo_ismapped())
             self.touche(infos[0].lien, "<Return>")
             self.assertEqual((infos[0].lien["text"], "SERIE123" in ecrits(infos[0]), Infos.CACHE in ecrits(infos[0])), ("Masquer", True, False))
             self.touche(infos[0].lien, "<Return>")
@@ -202,24 +333,24 @@ class TestDisques(Ecran):
             p.montrer()
             self.attendre(lambda: not p.lecture)
             self.racine.update()
-            infos = self.dedans(p.bloc, Infos)
-            self.assertEqual([x.winfo_ismapped() for x in infos], [1, 0])
-            self.dedans(p.bloc, Titre)[0].basculer()
-            self.racine.update()
-            self.assertEqual(([x.winfo_ismapped() for x in infos], p.ouverts), ([0, 0], set()))
-            self.assertIn(Infos.CACHE, ecrits(infos[0]))
-            self.assertNotIn("SERIE123", "".join(ecrits(infos[0])))
+            [infos] = self.dedans(p.bloc, Infos)
+            self.assertTrue(infos.winfo_ismapped())  # laissées ouvertes, elles le restent
+            self.detailler(p)
+            self.assertEqual((infos.winfo_ismapped(), p.ouverts), (0, set()))
+            self.assertIn(Infos.CACHE, ecrits(infos))
+            self.assertNotIn("SERIE123", "".join(ecrits(infos)))
 
     def test_infos_en_panne(self):
-        """Un disque qui répond de travers garde sa fiche. Celui qui n'a rien à dire n'a pas de titre à déplier."""
+        """Un disque qui répond de travers garde sa carte. Celui qui n'a rien à dire n'a rien à déplier."""
         self.disques = [SSD._replace(numero=0), MUET._replace(numero=1)]
         with mock.patch.object(details, "lire", lambda s: Details([], [], "") if s.nom == MUET.nom else 1 / 0):
             p = self.finie()
-            [titre], [infos] = self.dedans(p.bloc, Titre), self.dedans(p.bloc, Infos)
-            titre.basculer()
-            self.racine.update()
-        self.assertEqual([infos.itemcget(i, "text") for i in infos.find_all()], ["Erreur", "ZeroDivisionError : division by zero"])
-        self.assertLessEqual({SSD.nom, MUET.nom}, set(self.textes(p.bloc)))
+            [infos] = self.dedans(p.bloc, Infos)
+            self.detailler(p)
+            self.assertEqual([infos.itemcget(i, "text") for i in infos.find_all()], ["Erreur", "ZeroDivisionError : division by zero"])
+            self.choisir(p, 1)
+            self.assertEqual(self.boutons(p), [])
+        self.assertEqual(self.noms(p), [SSD.nom, MUET.nom])
 
     def test_infos_a_l_etroit(self):
         """Rien ne se recouvre ni ne dépasse, avec ou sans les notes, du plus large au plus étroit que permet la fenêtre."""

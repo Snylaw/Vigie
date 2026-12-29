@@ -36,6 +36,7 @@ DETAILS = {  # sous chaque réglage ; deux phrases : ce qui se passe activé, pu
     "demarrage": ("Elle surveille ta connexion dès le début, sans ouvrir sa fenêtre.", "Elle ne surveille rien tant que tu ne l'ouvres pas toi-même."),
     "croix": ("La croix ferme sa fenêtre, mais Vigie surveille encore. Tu la retrouves près de l'horloge.", "La croix arrête Vigie complètement. Elle ne surveille plus ta connexion."),
     "messages": ("Par exemple, quand Vigie vient de se mettre à jour.", "Vigie ne te prévient plus que pour l'important, comme un disque qui s'abîme."),
+    "pilote_alerte": ("Quand NVIDIA en sort un, une fois par version.", "Vigie ne le signale plus : il reste visible dans Pilotes."),
 }
 
 
@@ -394,6 +395,7 @@ class PageParametres(tk.Frame):
         self._ligne(windows, "demarrage", au_demarrage, "Lancer Vigie quand le PC s'allume", demarrage.actif(), self._changer_demarrage)
         self._ligne(windows, "croix", pres_de_l_horloge, "Continuer à surveiller, fenêtre fermée", "croix" not in choix, lambda oui: self._changer("croix", oui, "quitter"))
         self._ligne(windows, "messages", bulle, "Petits messages en bas de l'écran", "messages" not in choix, lambda oui: self._changer("messages", oui))
+        self._ligne(windows, "pilote_alerte", bulle, "Nouveau pilote graphique", "pilote_alerte" not in choix, lambda oui: self._changer("pilote_alerte", oui))
 
         self._titre("À propos")
         carte = self._panneau()

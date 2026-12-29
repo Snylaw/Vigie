@@ -34,7 +34,7 @@ PC = "PC "  # devant les rubriques qui valent pour tous les comptes : il faut l'
 # `cle` : pour reconnaître le programme. `reglage` : (rubrique, nom) de ce qui l'arrête. Rubriques : Run, Run32 et StartupFolder
 # (la marque de Windows), Paquet (programme du Microsoft Store et ses tâches), Tache (tâche planifiée, avec son chemin).
 Lancement = namedtuple("Lancement", "nom cle chemin actif reglage")
-Ligne = namedtuple("Ligne", "etat titre detail bouton lien icone", defaults=["", "", "", ""])  # `etat` None : intertitre ; `icone` : voir icones.lire
+Ligne = namedtuple("Ligne", "etat titre detail bouton lien icone mo", defaults=["", "", "", "", 0])  # `etat` None : intertitre ; `icone` : voir icones.lire
 
 _SCRIPT = DEBUT + """
 $sh=New-Object -ComObject WScript.Shell
@@ -227,9 +227,9 @@ def _mo(mo):
     return f"{mo / 1024:.1f} Go".replace(".", ",") if mo >= 1000 else f"{round(mo)} Mo"
 
 
-def _ligne(etat, nom, detail, x, actif):
+def _ligne(etat, nom, detail, x, actif, mo=0):
     accord = " Windows te demandera ton accord." if x.reglage[0].startswith(PC) else ""
-    return Ligne(etat, nom, detail + accord, "Ne plus lancer" if actif else "Réactiver", "faire:" + "\t".join(("arreter" if actif else "activer", *x.reglage)), _icone(x))
+    return Ligne(etat, nom, detail + accord, "Ne plus lancer" if actif else "Réactiver", "faire:" + "\t".join(("arreter" if actif else "activer", *x.reglage)), _icone(x), round(mo))
 
 
 def _icone(x):
@@ -252,10 +252,10 @@ def analyser(lancements, ouverts, complet=True, existe=os.path.exists):
             phrase, garder, connu = "Son programme n'existe plus sur le PC : c'est un reste, tu peux l'arrêter.", False, True
         detail = f"Utilise {_mo(mo)} en ce moment. {phrase}" if mo >= 1 else phrase
         if garder:
-            gardes.append((-mo, Ligne(BIEN, nom, detail, icone=_icone(x)) if garder == TOUJOURS else _ligne(BIEN, nom, detail, x, True)))
+            gardes.append((-mo, Ligne(BIEN, nom, detail, icone=_icone(x)) if garder == TOUJOURS else _ligne(BIEN, nom, detail, x, True, mo)))
         else:
             total += mo
-            arretables.append((-mo, _ligne(A_VOIR if connu and mo >= LOURD_MO else NEUTRE, nom, detail, x, True)))
+            arretables.append((-mo, _ligne(A_VOIR if connu and mo >= LOURD_MO else NEUTRE, nom, detail, x, True, mo)))
     lignes = []
     for titre, groupe in (("Tu peux les arrêter", arretables), ("À garder", gardes), ("Déjà arrêtés", arretes)):
         if groupe:

@@ -36,8 +36,6 @@ from mouvement import entre as melange  # une couleur entre deux autres
 from programmes import INCONNU
 
 RECENTES = 300  # mesures prises en compte dans les « max » et « perdues »
-RONDS_PAR_RANGEE = 3  # disques côte à côte
-TRAITS = 60  # par disque
 ROUGE = "#e5484d"  # ce qui barre une icône ; celui des thèmes, pâle en sombre, ne se verrait pas en si petit
 RAYON, PETIT = 10, 8  # coins de ce qui se clique ; des plus petits
 THEMES = {
@@ -226,7 +224,9 @@ class Bouton(tk.Button):
         if "command" in options:
             self.action = options.pop("command")
         reponse = super().configure(cnf, **options) if cnf or options else None
-        if "text" in options:
+        if "bg" in options:  # le cadre s'éclaire : sans ça, ses coins gardaient l'ancien fond
+            self.repeindre()
+        elif "text" in options:
             self._suivre()
             self._peindre()
         return reponse
@@ -973,15 +973,6 @@ def releves(m, points, liaison, box, etat, lieu):
     r["service"] = (service or "Jeu, Discord", f"et {len(m.services) - 1} autre{'s' if len(m.services) > 2 else ''}" if len(m.services) > 1 else "son serveur" if service else "rien d'ouvert", "–" if v is False else "Rien" if v is None else str(v), "ms" if v else "", etat == SERVICE)
     r["pertes"] = ("Pertes", "réponses, en 5 min", str(pertes), "", False)
     return r
-
-
-def anneau(plan, couleurs, epaisseur):
-    """Un tour de traits qui remplit la planche, un par couleur, en partant du haut."""
-    cote, milieu, traits = plan.hauteur, plan.hauteur / 2, []
-    for k, couleur in enumerate(couleurs):
-        angle = math.radians(k * 360 / len(couleurs) - 90)
-        traits.append((*(milieu + r * cote * f(angle) for r in (0.38, 0.47) for f in (math.cos, math.sin)), couleur, 1))
-    plan.traits(traits, epaisseur)
 
 
 def avancement(ecoule, duree):

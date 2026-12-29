@@ -51,6 +51,7 @@ PREMIERE_MAJ_S, REFAIRE_MAJ_S, PRETE_MAJ_S, EN_JEU_MAJ_S = 5, 120, 3600, 30
 RELANCE_S = 3  # délai entre deux essais
 THEME_S = 2  # entre deux coups d'œil au thème de Windows, quand Vigie le suit
 IMAGES = {"60": 60, "aucune": 0}  # l'écran Paramètres, puis mouvement.IMAGES
+PILOTE_S = 240  # un nouveau pilote graphique : cherché bien après le démarrage
 DISQUES_S, REFAIRE_DISQUES_S = 180, 12 * 3600  # santé des disques : une fois le PC démarré, puis de temps en temps
 PRESENT_S, ABSENT_S = 60, 20  # une bulle importante attend que quelqu'un touche au PC ; délai entre deux coups d'œil
 TEST_S = 25  # ce que dure d'habitude un test de débit
@@ -214,6 +215,7 @@ class Fenetre(tk.Tk):
         self.after(THEME_S * 1000, self._suivre_windows)
         self.after(1500, self._diagnostiquer)
         self.after(DISQUES_S * 1000, self._garder_disques)
+        self.after(PILOTE_S * 1000, self._guetter_pilote)
         self.maj_prete, self.maj_ratees = None, 0  # version prête à installer ; échecs de suite
         self.etat_maj, self.prochaine_maj = "", None  # ce qu'en dit l'écran Paramètres ; l'attente avant la prochaine recherche
         self.maj_refusee = None  # version qui n'a pas pu s'installer : ne plus essayer sans un clic
@@ -431,22 +433,23 @@ class Fenetre(tk.Tk):
         return PagePerformances(self, self)
 
     def _creer_pilotes(self):
-        from page_liste import PageListe
+        from page_cartes import PagePilotes
+        from pilote_maj import mettre_a_jour
         from pilotes import verifier
 
-        return PageListe(self, self, "Pilotes", verifier, 24 * 3600, duree=12)
+        return PagePilotes(self, self, "Pilotes", verifier, 24 * 3600, mettre_a_jour, "Windows demande ton accord, puis Vigie télécharge le pilote (environ 1 Go) et ouvre l'installateur NVIDIA. Ne ferme pas Vigie.", duree=12)
 
     def _creer_logiciels(self):
         from logiciels import mettre_a_jour, verifier
-        from page_liste import PageListe
+        from page_cartes import PageLogiciels
 
-        return PageListe(self, self, "Logiciels", verifier, 24 * 3600, mettre_a_jour, "Téléchargement et installation. Ça peut prendre quelques minutes.", duree=3)
+        return PageLogiciels(self, self, "Logiciels", verifier, 24 * 3600, mettre_a_jour, "Téléchargement et installation. Ça peut prendre quelques minutes.", duree=3)
 
     def _creer_demarrage(self):
         from lancements import regler, verifier
-        from page_liste import PageListe
+        from page_suivi import PageDemarrage
 
-        return PageListe(self, self, "Démarrage", verifier, 300, regler, duree=2)
+        return PageDemarrage(self, self, "Démarrage", verifier, 300, regler, duree=2)
 
     def _creer_disques(self):
         from page_disques import PageDisques
@@ -475,7 +478,7 @@ class Fenetre(tk.Tk):
         return PageAcces(self, self)
 
     def _creer_plantages(self):
-        from page_liste import PageListe
+        from page_suivi import PagePlantages
         from plantages import verifier
 
         def reparer(demande):
@@ -485,7 +488,7 @@ class Fenetre(tk.Tk):
 
         manque = ("Écran bleu", "Vigie ne peut pas lire quel pilote a causé l'écran bleu. Windows réserve ces fichiers à l'administrateur.")
         attente = "C'est en cours, et ça peut prendre 20 minutes. Tu peux continuer à utiliser ton PC : ne l'éteins pas, c'est tout."
-        return PageListe(self, self, "Plantages", lambda: verifier(self.droits.lire_pannes()), 300, reparer, attente, manque, duree=7)
+        return PagePlantages(self, self, "Plantages", lambda: verifier(self.droits.lire_pannes()), 300, reparer, attente, manque, duree=7)
 
     def _construire_tete(self, connexion):
         """Où on est et ce qui s'y passe ; à droite, ce qui sert partout. Un détail ouvert a sa flèche de retour."""
@@ -853,6 +856,40 @@ class Fenetre(tk.Tk):
         fin = "Un autre de tes disques a aussi un souci. Clique ici pour voir leur santé." if alertes[1:] else "Clique ici pour voir sa santé."
         self._montrer_bulle(alertes[0].titre, f"{alertes[0].texte}\n\n{fin}", self._ouvrir_disques, 30, "panne" if alertes[0].genre == garde.PANNE else "alerte")
         garde.dites(self.dossier, alertes)
+
+    def _guetter_pilote(self):
+        """Une fois par jour : NVIDIA a-t-il sorti un pilote graphique ?"""
+        if "pilote_alerte" in self.reglages() or "messages" in self.reglages():
+            self.after(24 * 3600 * 1000, self._guetter_pilote)
+            return
+
+        def chercher():
+            from pilotes import nouveau_nvidia
+
+            try:
+                trouve = nouveau_nvidia()
+            except Exception:  # sans réponse dans la file, la recherche de demain ne serait jamais prévue
+                self.surveillance.journal.erreur()
+                trouve = None
+            self.surveillance.sorties.put(("pilote", trouve))
+
+        threading.Thread(target=chercher, daemon=True).start()
+
+    def _pilote_trouve(self, trouve):
+        """`trouve` : (version, ce qu'elle apporte) ou None. Chaque version n'est annoncée qu'une fois, et pas pendant un jeu."""
+        attente = 24 * 3600
+        if trouve and self.reglages().get("pilote_dit") != trouve[0]:
+            if self.bulle or self._en_jeu() or _plein_ecran():
+                attente = 15 * 60
+            else:
+                version, note = trouve
+                self._montrer_bulle(f"Nouveau pilote graphique : {version}", f"{note}\n\nClique ici pour le voir.".strip(), self._ouvrir_pilotes, 30)
+                self._retenir("pilote_dit", version)
+        self.after(attente * 1000, self._guetter_pilote)
+
+    def _ouvrir_pilotes(self):
+        self.aller("pilotes")
+        self.ouvrir()
 
     def _ouvrir_disques(self):
         self.aller("disques")
@@ -1435,6 +1472,8 @@ class Fenetre(tk.Tk):
                     self._accord_repondu(*reste)
                 elif genre == "bande":
                     self._informer("Retour en 5 GHz", f"Windows t'avait mis sur le Wi-Fi lent. Vigie t'a remis sur « {reste[0]} ».")
+                elif genre == "pilote":
+                    self._pilote_trouve(reste[0])
                 elif genre == "disques":
                     self._disques_lus(reste[0])
                 elif genre == "son":

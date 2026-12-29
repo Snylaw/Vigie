@@ -16,6 +16,14 @@ def essai(*pilotes, windows=(), nvidia=NVIDIA):
 
 
 class Versions(unittest.TestCase):
+    def test_page_chipset(self):
+        from pilotes import page_chipset
+
+        for carte, chipset, socle in (("TUF GAMING B550-PLUS", "B550", "am4"), ("B550M PRO4", "B550", "am4"), ("ROG STRIX X670E-F", "X670E", "am5"), ("B650I AORUS", "B650", "am5")):
+            self.assertEqual(page_chipset(carte)[0], chipset, carte)
+            self.assertIn(f"/{socle}/{chipset.lower()}.html", page_chipset(carte)[1])
+        self.assertEqual(page_chipset("Z790 AORUS"), ("", ""))
+
     def test_nvidia(self):
         self.assertEqual(version_nvidia("32.0.16.1664"), "616.64")
         self.assertEqual(version_nvidia("31.0.15.3699"), "536.99")
