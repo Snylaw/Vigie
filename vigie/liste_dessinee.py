@@ -5,6 +5,7 @@ repeint d'un seul coup. Elle défile, se filtre et se déplie sans rien perdre e
 """
 
 import itertools
+import math
 import tkinter as tk
 from tkinter import font as polices
 
@@ -434,12 +435,13 @@ class Liste(Defilant):
     def large_bouton(self, texte, hauteur):
         return self.mesurer(texte, police(10 if hauteur > 32 else 9, True)) + self.px(hauteur - 6)
 
-    def bouton(self, bloc, nom, x, y, texte, action, fond, principal=False, actif=True, hauteur=30):
-        """Rend sa largeur."""
-        l, h = self.large_bouton(texte, hauteur), self.px(hauteur)
+    def bouton(self, bloc, nom, x, y, texte, action, fond, principal=False, actif=True, hauteur=30, tourne=False):
+        """Rend sa largeur. `tourne` : un rond qui tourne, à droite du texte : ça travaille."""
+        place = self.px(22) * tourne
+        l, h = self.large_bouton(texte, hauteur) + place, self.px(hauteur)
         r = self.px(RAYON if hauteur > 32 else PETIT)
         plaque = self.toile.create_image(x, y, anchor="nw", tags=(bloc.tag, "bloc"))
-        ecrit = self.toile.create_text(x + l // 2, y + h // 2, text=texte, font=police(10 if hauteur > 32 else 9, True), tags=(bloc.tag, "bloc"))
+        ecrit = self.toile.create_text(x + (l - place) // 2, y + h // 2, text=texte, font=police(10 if hauteur > 32 else 9, True), tags=(bloc.tag, "bloc"))
 
         def peindre(clair, appui, vise):
             couleur, encre = _teintes(fond, principal, actif)
@@ -452,7 +454,22 @@ class Liste(Defilant):
             self.zone(bloc, nom, (x, y, x + l, y + h), action, peindre)
         else:
             peindre(0, 0, False)
+        if tourne:
+            self._faire_tourner(self.toile.create_image(x + l - self.px(27), y + h // 2 - self.px(8), anchor="nw", tags=(bloc.tag, "bloc")), _teintes(fond, principal, actif)[0])
         return l
+
+    def _faire_tourner(self, dessin, fond, pas=0):
+        if not self.toile.winfo_exists() or not self.toile.type(dessin):  # la carte a été redessinée, ou retirée
+            return
+        cle = "rond", fond, pas % 12
+        if cle not in self.images.gardees:
+            cote = -(-self.px(16) // 4) * 4
+            plan, m, r = Planche(cote, cote, fond), cote / 2, cote / 2 - self.px(2)
+            angles = [pas % 12 / 12 * 2 * math.pi + i / 24 * 1.5 * math.pi for i in range(25)]
+            plan.traits([(m + r * math.cos(a), m + r * math.sin(a), m + r * math.cos(b), m + r * math.sin(b), COULEURS["accent"], 1) for a, b in zip(angles, angles[1:])], self.px(2))
+            self.images.gardees[cle] = plan.vers()
+        self.montrer_image(dessin, self.images.gardees[cle])
+        self.toile.after(60, self._faire_tourner, dessin, fond, pas + 1)
 
     def case(self, bloc, x, y, coche, fond):
         """La case de `bloc` ; cocher() l'anime ensuite."""

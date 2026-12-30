@@ -1,6 +1,7 @@
 """Écran Désinstaller : la liste et sa recherche, puis les restes d'un logiciel à cocher avant de les effacer."""
 
 import ctypes
+import math
 import os
 import time
 import tkinter as tk
@@ -8,16 +9,14 @@ from urllib.parse import quote_plus
 
 import bruits
 import desinstaller
-from attente import Attente
 from mascotte import Mascotte
-from dessin import COULEURS, FOND, RAYON, Coche, Panneau, Planche, Saisie, avancement, chiffre, icone, lettre, lier, police
-from liste_dessinee import Bloc, Case, Liste, Phrase, Piece, Puces, Rangee, Titre
+from dessin import COULEURS, FOND, PETIT, RAYON, Coche, Panneau, Planche, Saisie, avancement, chiffre, icone, lettre, lier, police
+from liste_dessinee import Bloc, Liste, Piece, Puces, Rangee, Titre
 from mouvement import LENT, NORMAL, animer, arreter, peindre, poser_bulle, regulier, retirer_bulle, succeder
-from page_cartes import COCHE, Pastille
 from page_liste import COTE, LOGICIEL, MARGE, PageListe, TeteRepliable
 from plan_ecrans import Annonceur
 
-DESINSTALLATION_S, EFFACEMENT_S = 30, 12  # ce qu'elles prennent d'habitude, pour la barre et le cercle
+DESINSTALLATION_S = 30  # ce qu'elle prend d'habitude, pour le menu
 LOURD = 10 * 2**30  # au-delà, la taille est mise en évidence
 TOUT, EN_FOND = "Tout", "En arrière-plan"
 REINITIALISER = "Tout réinitialiser"
@@ -48,6 +47,7 @@ class Fiche(Bloc):
         *self.lieu, self.phrase = x.detail.split("\n")
         self.bouton = (x.bouton, x.lien, True)  # (texte, lien, actif) ; None : plus rien à faire
         self.jauge = None  # de 0 à 1 pendant la désinstallation
+        self.tourne = False  # c'est lui qu'on désinstalle en ce moment
 
     @property
     def fond(self):
@@ -62,7 +62,7 @@ class Fiche(Bloc):
         posee = liste.image(self.tag, 0, y, "")
         bord, haut = px(MARGE), y + px(16)
         droite = large - bord
-        place_bouton = liste.large_bouton(self.bouton[0], 38) if self.bouton else 0
+        place_bouton = liste.large_bouton(self.bouton[0], 38) + px(22) * self.tourne if self.bouton else 0
         gauche_bouton = droite - place_bouton
         fin_poids = gauche_bouton - (px(16) if self.bouton else 0)
         debut_poids = fin_poids - liste.mesurer("0" * 8, chiffre(16))
@@ -81,9 +81,8 @@ class Fiche(Bloc):
         fin = bas + px(16)
         liste.toile.itemconfigure(posee, image=liste.images.arrondi(large, fin - y, px(RAYON), fond, COULEURS["fond"]))
         milieu = (y + fin) // 2
-        if x.categorie != desinstaller.STORE:  # Windows les enlève en entier, il n'y a rien à forcer : la place reste, pour l'alignement
-            liste.case(self, bord, milieu - px(8), self.numero in page.choisis, fond)
-            liste.zone(self, "choisir", (bord - px(6), milieu - px(14), bord + px(22), milieu + px(14)), lambda: page._choisir_celui(self.numero))
+        liste.case(self, bord, milieu - px(8), self.numero in page.choisis, fond)
+        liste.zone(self, "choisir", (bord - px(6), milieu - px(14), bord + px(22), milieu + px(14)), lambda: page._choisir_celui(self.numero))
         image = page._image(x.icone)
         if image:
             liste.toile.create_image(bord + px(28) + px(COTE) // 2, milieu, image=image, tags=(self.tag, "bloc"))
@@ -93,7 +92,7 @@ class Fiche(Bloc):
         liste.ecrire(self.tag, fin_poids, milieu, poids, chiffre(16), "alerte" if x.taille >= LOURD else "doux", liste.mesurer(poids, chiffre(16)) + 4, "e")
         if self.bouton:
             texte, lien, actif = self.bouton
-            liste.bouton(self, "action", gauche_bouton, milieu - px(19), texte, lambda: page.ouvrir(lien, self), fond, actif=actif, hauteur=38)
+            liste.bouton(self, "action", gauche_bouton, milieu - px(19), texte, lambda: page.ouvrir(lien, self), fond, actif=actif, hauteur=38, tourne=self.tourne)
         return fin
 
     def _liens(self, liste, gauche, y, droite):
@@ -101,7 +100,10 @@ class Fiche(Bloc):
         px, page, x, numero = liste.px, self.page, self.x, self.numero
         liens = []
         if x.categorie != desinstaller.STORE:
-            liens.append(("Supprimer de force", lambda: page.ouvrir(f"faire:forcer\t{numero}", self)))
+            if self.tourne and self.jauge is not None:  # en forcer un qu'on désinstalle attendrait la fin : d'abord lâcher l'attente
+                liens.append(("Arrêter d'attendre", page._arreter_d_attendre))
+            elif not self.bouton or self.bouton[2]:
+                liens.append(("Supprimer de force", lambda: page.ouvrir(f"faire:forcer\t{numero}", self)))
             if x.dossier:
                 liens.append(("Dossier", lambda: page.ouvrir(x.dossier, self)))
             liens.append(("Registre", lambda: page._registre(numero, self)))
@@ -170,10 +172,12 @@ class Suivi:
         self.page, self.fiche, self.en_cours = page, fiche, False
 
     def attendre(self, en_file):
+        self.fiche.tourne = not en_file
         self.fiche.attendre(en_file)
+        self.page._montrer_le_choix()  # plus rien à proposer pour lui
         if en_file:
             return
-        desinstaller.etape = ""
+        desinstaller.etape, desinstaller.part, desinstaller.abandon = "", None, False
         self.page.debut_travail = self.debut = time.monotonic()
         self.en_cours = True
         self.fiche.viser(0.0)
@@ -182,16 +186,28 @@ class Suivi:
     def _avancer(self):
         if not self.en_cours or not self.page.winfo_exists():
             return
-        if desinstaller.etape and desinstaller.etape != self.fiche.phrase:
-            self.fiche.dire(desinstaller.etape)
-        self.fiche.viser(avancement(time.monotonic() - self.debut, DESINSTALLATION_S))
+        passe, part, phrase = time.monotonic() - self.debut, desinstaller.part, desinstaller.etape
+        if part is not None and not phrase.startswith("Désinstallé"):
+            phrase = f"{part * 100:.0f} % effacé" + (f" · encore {desinstaller.duree(desinstaller.restant)} environ" if desinstaller.restant else "")
+            self.fiche.viser(part)
+        elif phrase:  # rien à mesurer : depuis quand on attend
+            phrase = f"{phrase} ({desinstaller.duree(passe)})"
+        if phrase and lier(phrase) != self.fiche.phrase:
+            self.fiche.dire(phrase)
         self.page.after(200, self._avancer)
 
     def finir(self, reussi, phrase, suite=None):
         self.en_cours = False
         self.page.debut_travail = None
+        self.fiche.tourne = False
+        if suite and suite[1] == "plus_tard":
+            self.fiche.finir(reussi, phrase)
+            self.fiche.viser(None)
+            self.page.a_chercher.append(self.fiche.numero)
+            self.page.after(900, self.page._suite)
+            return
         self.fiche.finir(reussi, phrase, suite)
-        self.fiche.viser(1.0)
+        self.fiche.viser(0.0 if reussi is False else 1.0)
         self.page.after(700, lambda: self.page.winfo_exists() and not self.en_cours and self.fiche.viser(None))
         self.page.prevenir(phrase, reussi)
         if reussi:
@@ -286,21 +302,99 @@ class Confirmation(Flottante):
         self.trait.coords("reste", bout, y, bout + max(0, self.trait.winfo_width() - 2 * bout) * self.reste, y)
 
 
-class GardeFou(Flottante):
-    """Avant d'agir sur plusieurs logiciels : la fenêtre s'assombrit, et une carte les nomme. Au-delà de quelques-uns, une case à cocher."""
+class Defilant(tk.Frame):
+    """Une liste dans une modale : la molette la fait défiler, et un trait à droite dit qu'il y en a d'autres."""
 
-    BEAUCOUP, MONTRES, VOILE = 5, 5, 0.6
+    def __init__(self, parent, px, large, fond):
+        super().__init__(parent, bg=fond)
+        self.px, self.large = px, large
+        self.toile = tk.Canvas(self, bg=fond, width=large, height=10, highlightthickness=0, yscrollincrement=px(18))
+        self.toile.pack(side="left")
+        self.trait = tk.Canvas(self, bg=fond, width=px(6), height=10, highlightthickness=0)
+        self.trait.pack(side="left", padx=(px(6), 0))
+        self.trait.create_line(0, 0, 0, 0, fill=COULEURS["curseur"], width=px(4), capstyle="round", tags="pouce")
+        self.dedans = tk.Frame(self.toile, bg=fond)
+        self.toile.create_window(0, 0, anchor="nw", window=self.dedans, width=large)
+        self.toile.configure(yscrollcommand=self._suivre)
+        self.winfo_toplevel().bind("<MouseWheel>", self._molette, add=True)
 
-    def __init__(self, page, titre, explication, fiches, verbe, oui):
-        c = COULEURS
-        super().__init__(page, c["carte"])
-        px = self.px
-        self.oui, self.verbe, self.n = oui, verbe, len(fiches)
-        self.accord = self.n < self.BEAUCOUP
+    def _molette(self, e):
+        if self.winfo_exists() and self.dedans.winfo_reqheight() > int(self.toile["height"]):
+            self.toile.yview_scroll(-e.delta // 60, "units")
 
+    def _suivre(self, debut, fin):
+        haut, x = int(self.toile["height"]), self.px(3)
+        tout = float(debut) <= 0 and float(fin) >= 1
+        self.trait.itemconfigure("pouce", state="hidden" if tout else "normal")
+        self.trait.coords("pouce", x, float(debut) * haut + x, x, max(float(debut) * haut + x, float(fin) * haut - x))
+
+    def ajuster(self, haut_max):
+        self.update_idletasks()
+        haut = self.dedans.winfo_reqheight()
+        visible = min(haut, haut_max)
+        self.toile.configure(height=visible, scrollregion=(0, 0, self.large, haut))
+        self.trait.configure(height=visible)
+
+
+class Modale(Flottante):
+    """La fenêtre s'assombrit, et une carte se pose au milieu de l'écran ouvert. Rien d'autre ne se clique tant qu'elle est là."""
+
+    VOILE = 0.6
+
+    def __init__(self, page):
+        super().__init__(page, COULEURS["carte"])
         self.voile = tk.Toplevel(self, bg="#000000")
         self.voile.withdraw()
         self.voile.overrideredirect(True)
+        self.ombre = 0.0
+
+    def surgir(self):
+        self.update_idletasks()
+        self._poser_le_voile()
+        self.voile.deiconify()
+        self.voile.update_idletasks()
+        _rattacher(self.voile, self.page)
+        self.voile.lift()
+        animer(self, "ombre", self.VOILE, self._poser_le_voile, NORMAL)
+        self.arriver(dy=self.px(28))
+        self.focus_force()  # Entrée ou Espace ne valident rien
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass  # pas affichée
+
+    def place_voulue(self):
+        p = self.page
+        return p.winfo_rootx() + (p.winfo_width() - self.winfo_reqwidth()) // 2, p.winfo_rooty() + (p.winfo_height() - self.winfo_reqheight()) // 2
+
+    def _poser_le_voile(self):
+        f = self.page.winfo_toplevel()
+        self.voile.geometry(f"{f.winfo_width()}x{f.winfo_height()}+{f.winfo_rootx()}+{f.winfo_rooty()}")
+        self.voile.attributes("-alpha", self.ombre)
+
+    def _suivre(self):
+        if not self.finie and self.winfo_exists():
+            self._poser_le_voile()
+        super()._suivre()
+
+    def fermer(self):
+        if not self.finie:
+            self.grab_release()
+            animer(self, "ombre", 0.0, self._poser_le_voile, NORMAL * 0.7)
+            super().fermer()
+
+
+class GardeFou(Modale):
+    """Avant d'agir sur plusieurs logiciels : une carte les nomme. Au-delà de quelques-uns, une case à cocher."""
+
+    BEAUCOUP, MONTRES = 5, 6  # au-delà de six, la liste défile
+
+    def __init__(self, page, titre, explication, fiches, verbe, oui):
+        c = COULEURS
+        super().__init__(page)
+        px = self.px
+        self.oui, self.verbe, self.n = oui, verbe, len(fiches)
+        self.accord = self.n < self.BEAUCOUP
         self.voile.bind("<Button-1>", lambda _: self.fermer())
 
         def mot(parent, texte, lettres, teinte, fond=None, **place):
@@ -312,12 +406,17 @@ class GardeFou(Flottante):
         corps.pack(padx=px(26), pady=px(24))
         mot(corps, lier(titre), police(15, True), c["texte"], fill="x")
         mot(corps, lier(explication), police(10), c["doux"], fill="x", pady=(px(8), 0))
+        poids = sum(f.x.taille for f in fiches)
+        if poids:
+            mot(corps, f"{desinstaller.taille(poids)} en tout", police(11, True), c["ok"], fill="x", pady=(px(8), 0))
 
-        liste = Panneau(corps, px, "fond", 12)
-        liste.pack(fill="x", pady=(px(16), 0))
-        for i, f in enumerate(fiches[: self.MONTRES]):
-            rang = tk.Frame(liste, bg=c["fond"], height=px(36), width=px(430))
-            rang.pack(fill="x", padx=px(12), pady=(px(6) if not i else 0, 0))
+        panneau = Panneau(corps, px, "fond", 12)
+        panneau.pack(fill="x", pady=(px(16), 0))
+        self.liste = Defilant(panneau, px, px(408), c["fond"])
+        self.liste.pack(padx=px(10), pady=px(6))
+        for f in fiches:
+            rang = tk.Frame(self.liste.dedans, bg=c["fond"], height=px(36), width=px(408))
+            rang.pack(fill="x")
             rang.pack_propagate(False)
             image = page._image(f.x.icone)
             vignette = tk.Label(rang, bg=c["fond"], bd=0, image=image) if image else tk.Label(rang, bg=c["fond"], bd=0, text=LOGICIEL, font=icone(13), fg=c["doux"])
@@ -328,8 +427,9 @@ class GardeFou(Flottante):
             if f.x.taille:
                 mot(rang, desinstaller.taille(f.x.taille), police(10), c["doux"], side="right")
             mot(rang, f.titre if len(f.titre) <= 40 else f.titre[:39] + "…", police(10), c["texte"], side="left", padx=(px(10), 0))
-        autres = self.n - self.MONTRES
-        mot(liste, f"et {autres} autre{'s' * (autres > 1)}" if autres > 0 else "", police(9), c["doux"], fill="x", padx=px(12), pady=(px(2), px(8)))
+        self.liste.ajuster(px(36) * self.MONTRES)
+        if self.n > self.MONTRES:
+            mot(corps, f"{self.n} logiciels : fais défiler pour tous les voir.", police(9), c["doux"], fill="x", pady=(px(6), 0))
 
         risques = sum(f.role == "critique" for f in fiches)
         if risques:
@@ -350,42 +450,8 @@ class GardeFou(Flottante):
         self.boutons.pack(fill="x", pady=(px(20), 0))
         self._montrer()
 
-        self.ombre = 0.0
         self.bind("<Escape>", lambda _: self.fermer())
-        self.update_idletasks()
-        self._poser_le_voile()
-        self.voile.deiconify()
-        self.voile.update_idletasks()
-        _rattacher(self.voile, page)
-        self.voile.lift()
-        animer(self, "ombre", self.VOILE, self._poser_le_voile, NORMAL)
-        self.arriver(dy=px(28))
-        self.lift()
-        self.focus_force()  # Entrée ou Espace ne valident rien
-        try:
-            self.grab_set()  # rien d'autre ne se clique tant qu'elle est là
-        except tk.TclError:
-            pass  # pas affichée
-
-    def place_voulue(self):
-        f = self.page.winfo_toplevel()
-        return f.winfo_rootx() + (f.winfo_width() - self.winfo_reqwidth()) // 2, f.winfo_rooty() + (f.winfo_height() - self.winfo_reqheight()) // 2
-
-    def _poser_le_voile(self):
-        f = self.page.winfo_toplevel()
-        self.voile.geometry(f"{f.winfo_width()}x{f.winfo_height()}+{f.winfo_rootx()}+{f.winfo_rooty()}")
-        self.voile.attributes("-alpha", self.ombre)
-
-    def _suivre(self):
-        if not self.finie and self.winfo_exists():
-            self._poser_le_voile()
-        super()._suivre()
-
-    def fermer(self):  # « partir » est pris par poser_bulle
-        if not self.finie:
-            self.grab_release()
-            animer(self, "ombre", 0.0, self._poser_le_voile, NORMAL * 0.7)
-            super().fermer()
+        self.surgir()
 
     def _montrer(self):
         if self.case:
@@ -403,6 +469,194 @@ class GardeFou(Flottante):
         self.fermer()
         if cle == "oui":
             self.oui()
+
+
+GENRES = (("Dossiers et fichiers", "\ue8b7", ("dossier",)), ("Services et tâches planifiées", "\ue9d5", ("service", "tache")), ("Traces dans le registre", "\ue74c", ("cle", "valeur")))
+
+
+class Restes(Modale):
+    """Ce qu'un logiciel a laissé, rangé par genre, à cocher. On n'en sort que par « Effacer » ou « Retour à la liste », qui prévient."""
+
+    LARGE, HAUT_MAX = 760, 620
+    cachee = False
+
+    def _suivre(self):
+        """Vigie réduite : la carte se cache avec elle et revient, au lieu de partir comme les autres."""
+        if self.finie or not self.winfo_exists():
+            return
+        if not self.page.winfo_viewable():
+            if not self.cachee:
+                self.cachee = True
+                self.grab_release()
+                self.withdraw()
+                self.voile.withdraw()
+            self.after(200, self._suivre)
+            return
+        if self.cachee:
+            self.cachee = False
+            for fenetre in (self.voile, self):
+                fenetre.deiconify()
+                fenetre.lift()
+            self.grab_set()
+        super()._suivre()
+
+    def __init__(self, page, numero, effacer, quitter, phrase=""):
+        c = COULEURS
+        super().__init__(page)
+        px = self.px
+        self.numero, self.effacer, self.quitter = numero, effacer, quitter
+        sur, doute = desinstaller.trouves(numero)
+        self.restes = {}  # {numéro du reste: (genre, sûr, texte, sauvegarde)}
+        for liste, certain in ((sur, True), (doute, False)):
+            for reste in liste:
+                self.restes[desinstaller.numeroter(reste)] = (reste[0], certain, desinstaller.en_clair(reste), desinstaller.sauvegarde(reste))
+        self.coches = {cle for cle, x in self.restes.items() if x[1]}
+        self.ouverts = set(range(len(GENRES)))  # les genres dépliés : tous, on voit ce qu'on efface
+        self.cases, self.groupes = {}, []
+
+        corps = tk.Frame(self, bg=c["carte"])
+        corps.pack(padx=px(24), pady=px(22))
+        nom = desinstaller.noms(numero)
+        self.nom = nom if len(nom) <= 60 else nom[:59] + "…"
+        self._mot(corps, f"Restes de {self.nom}", police(15, True), c["texte"], fill="x")
+        n = len(self.restes)
+        self.sous_titre = self._mot(corps, phrase or f"{n} élément{'s' * (n > 1)} sur ton PC. Coche ce qui doit partir : les fichiers vont à la corbeille.", police(10), c["doux"], fill="x", pady=(px(6), 0))
+
+        ligne = tk.Frame(corps, bg=c["carte"], cursor="hand2")
+        ligne.pack(fill="x", padx=px(12), pady=(px(14), 0))
+        self.tous = self._coche(ligne, lambda: self._tout(list(self.restes.items())))
+        self.tous.pack(side="left")
+        mot = tk.Label(ligne, text=f"Tout sélectionner ({n})", font=police(10), fg=c["texte"], bg=c["carte"], bd=0)
+        mot.pack(side="left", padx=px(4))
+        for x in (ligne, mot):
+            x.bind("<Button-1>", lambda _: self._tout(list(self.restes.items())))
+
+        self.zone = Defilant(corps, px, px(self.LARGE), c["carte"])
+        self.zone.pack(fill="x", pady=(px(8), 0))
+        self.liste = self.zone.dedans
+
+        self.boutons = Puces(corps, px, self._repondre, droite=True)
+        self.boutons.configure(bg=c["carte"], width=px(self.LARGE))
+        self.boutons.pack(fill="x", pady=(px(18), 0))
+        self.quitte = False
+        self._ranger()
+        self.surgir()
+
+    def _mot(self, parent, texte, lettres, teinte, **place):
+        x = tk.Label(parent, text=lier(texte), font=lettres, fg=teinte, bg=parent["bg"], bd=0, anchor="w", justify="left", wraplength=self.px(self.LARGE))
+        x.pack(**place)
+        return x
+
+    def _coche(self, parent, action):
+        case = Coche(parent, self.px, action)
+        for x in (case, *case.winfo_children()):
+            x.configure(bg=parent["bg"])
+        case.configure(highlightbackground=parent["bg"])
+        return case
+
+    def _ranger(self):
+        """La liste, refaite : un panneau par genre, ses éléments dessous s'il est déplié."""
+        px, c = self.px, COULEURS
+        for x in self.liste.winfo_children():
+            x.destroy()
+        self.cases, self.groupes = {}, []
+        for rang, (titre, symbole, genres) in enumerate(GENRES):
+            siens = [(cle, x) for cle, x in self.restes.items() if x[0] in genres]
+            if not siens:
+                continue
+            panneau = Panneau(self.liste, px, "fond", 12)
+            panneau.pack(fill="x", pady=(0, px(8)))
+            tete = tk.Frame(panneau, bg=c["fond"], cursor="hand2")
+            tete.pack(fill="x", padx=px(12), pady=px(8))
+            case = self._coche(tete, lambda siens=siens: self._tout(siens))
+            case.pack(side="left")
+            icone_ = tk.Label(tete, text=symbole, font=icone(13), fg=c["accent"], bg=c["fond"], bd=0)
+            icone_.pack(side="left", padx=(px(2), px(10)))
+            nom = tk.Label(tete, text=f"{titre} ({len(siens)})", font=police(10, True), fg=c["texte"], bg=c["fond"], bd=0)
+            nom.pack(side="left")
+            chevron = tk.Label(tete, text="\ue70d" if rang in self.ouverts else "\ue76c", font=icone(9), fg=c["doux"], bg=c["fond"], bd=0)
+            chevron.pack(side="right", padx=px(4))
+            for x in (tete, icone_, nom, chevron):
+                x.bind("<Button-1>", lambda _, rang=rang: self._plier(rang))
+            self.groupes.append((case, [cle for cle, _ in siens]))
+            if rang not in self.ouverts:
+                continue
+            for cle, (genre, certain, texte, sauve) in siens:
+                ligne = tk.Frame(panneau, bg=c["fond"])
+                ligne.pack(fill="x", padx=(px(34), px(12)), pady=(0, px(6)))
+                self.cases[cle] = self._coche(ligne, lambda cle=cle: self._basculer(cle))
+                self.cases[cle].pack(side="left", anchor="n")
+                mots = tk.Frame(ligne, bg=c["fond"])
+                mots.pack(side="left", fill="x")
+                court = texte.rstrip("\\").rsplit("\\", 1)[-1]
+                for quoi, lettres, teinte in ((court, police(10), c["texte"]), (texte, police(8), c["doux"])):
+                    tk.Label(mots, text=quoi, font=lettres, fg=teinte, bg=c["fond"], bd=0, anchor="w", justify="left", wraplength=px(self.LARGE - 100)).pack(fill="x")
+                if sauve or not certain:
+                    avis = "⚠ Sauvegardes de jeu" if sauve else "À vérifier : peut servir à autre chose"
+                    tk.Label(mots, text=avis, font=police(8, True), fg=c["alerte"], bg=c["fond"], bd=0, anchor="w").pack(fill="x")
+        self._montrer()
+        self.zone.ajuster(min(px(self.HAUT_MAX), max(px(160), self.page.winfo_height() - px(260))))
+
+    def _montrer(self):
+        """Les cases et les boutons suivent ce qui est coché."""
+        for cle, case in self.cases.items():
+            case.montrer(cle in self.coches, "")
+        for case, cles in self.groupes:
+            n = sum(cle in self.coches for cle in cles)
+            case.montrer(n == len(cles), "", moins=0 < n < len(cles))
+        n = len(self.coches)
+        self.tous.montrer(n == len(self.restes) > 0, "", moins=0 < n < len(self.restes))
+        if self.quitte:
+            self.boutons.montrer([("rester", "Revenir aux restes", False), ("quitter", "Les laisser sur le PC", True)])
+            return
+        choix = [("retour", "Retour à la liste", False)]
+        if self.coches:
+            choix.append(("effacer", f"Effacer la sélection ({len(self.coches)})", True))
+        self.boutons.montrer(choix)
+
+    def _basculer(self, cle):
+        self.coches ^= {cle}
+        self._montrer()
+
+    def _tout(self, siens):
+        cles = {cle for cle, _ in siens}
+        self.coches = self.coches - cles if cles <= self.coches else self.coches | cles
+        self._montrer()
+
+    def _plier(self, rang):
+        self.ouverts ^= {rang}
+        self._ranger()
+
+    def _repondre(self, cle):
+        if cle == "effacer":
+            self.effacer([x for x in self.restes if x in self.coches])
+        elif cle == "quitter" or cle == "retour" and not self.restes:
+            self.quitter()
+        else:  # « Retour » : d'abord dire ce qui reste
+            self.quitte = cle == "retour"
+            n = len(self.restes)
+            if self.quitte:
+                self.sous_titre.configure(text=lier(f"Attention : il reste {n} élément{'s' * (n > 1)} de {self.nom} sur ton PC."), fg=COULEURS["alerte"])
+            else:
+                self.sous_titre.configure(text="Coche ce qui doit partir : les fichiers vont à la corbeille.", fg=COULEURS["doux"])
+            self._montrer()
+
+    def travailler(self):
+        """L'effacement tourne : plus rien à cliquer."""
+        self.sous_titre.configure(text="Effacement, puis nouvelle recherche…", fg=COULEURS["doux"])
+        self.boutons.montrer([])
+        px = self.px
+        trait = tk.Canvas(self.sous_titre.master, bg=COULEURS["carte"], width=px(self.LARGE), height=px(6), highlightthickness=0)
+        trait.pack(after=self.sous_titre, pady=(px(10), 0))
+        trait.create_line(0, 0, 0, 0, fill=COULEURS["accent"], width=px(4), capstyle="round", tags="va")
+
+        def aller(pas=0):
+            if not self.finie and trait.winfo_exists():
+                x = px(4) + (px(self.LARGE) - px(128)) * (1 - math.cos(pas / 18)) / 2
+                trait.coords("va", x, px(3), x + px(120), px(3))
+                self.after(16, aller, pas + 1)
+
+        aller()
 
 
 class Loupe(Saisie):
@@ -479,7 +733,8 @@ class PageDesinstaller(TeteRepliable, PageListe):
         self.vue = None  # le logiciel dont les restes sont montrés ; None : la liste
         self.debut_travail = None  # une désinstallation ou un effacement tourne
         self.a_voir, self.partis = [], []  # désinstallés : restes à montrer, cartes à retirer
-        self.dernier = self.toast = None
+        self.a_chercher = []  # désinstallés à la suite : leurs restes, en une fois
+        self.dernier = self.toast = self.restes = None
         self.choisis, self.visibles = [], []  # les logiciels à forcer ensemble ; ceux qu'on peut cocher parmi les montrés
         self.puces = Puces(self.corps, px, self._choisir)  # la recherche, puis les filtres
         self.saisie = Loupe(self.puces, px, "Logiciel, jeu ou éditeur", self._chercher, self._la_recherche_avance)
@@ -501,9 +756,16 @@ class PageDesinstaller(TeteRepliable, PageListe):
         self.actions = Puces(self.outils, px, self._agir_sur_la_liste, droite=True)
         self.actions.pack(side="right", fill="x", expand=True, padx=(px(12), 0))
         self.groupes, self.prevu = [], False  # [(catégorie, combien)] de la liste montrée ; le sommaire va se mettre à jour
-        self.collant = tk.Label(self.zone, font=police(10, True), bg=FOND, fg=COULEURS["texte"], anchor="w", padx=px(28 + MARGE), pady=px(8), cursor="hand2")
+        self.collant = tk.Frame(self.zone, bg=FOND, cursor="hand2")
+        self.chevron_plaque = self.zone.images.arrondi(px(30), px(30), px(PETIT), COULEURS["survol"], FOND)
+        self.chevron = tk.Label(self.collant, image=self.chevron_plaque, text="\ue70d", compound="center", font=icone(9), fg=COULEURS["texte"], bg=FOND, bd=0, padx=0, pady=0)
+        self.chevron.pack(side="left", pady=px(6))
+        self.collant_nom = tk.Label(self.collant, font=lettre(13), bg=FOND, fg=COULEURS["texte"], anchor="w", bd=0)
+        self.collant_nom.pack(side="left", padx=(px(12), 0))
         tk.Frame(self.collant, bg=COULEURS["trait"], height=1).place(relx=0, rely=1.0, relwidth=1, anchor="sw")
-        self.collant.bind("<Button-1>", lambda _: self.aller_a(self.collee))
+        self.chevron.bind("<Button-1>", lambda _: self._fermer_la_collee())
+        for x in (self.collant, self.collant_nom):
+            x.bind("<Button-1>", lambda _: self.aller_a(self.collee))
         self.collee = None  # la catégorie dont le nom reste en haut
         self.zone.toile.configure(yscrollcommand=self._defile)
         self._replier_la_tete()
@@ -528,6 +790,8 @@ class PageDesinstaller(TeteRepliable, PageListe):
     def montrer(self):
         if self.vue is None:  # ne pas remplacer une liste de restes en cours de lecture
             super().montrer()
+        if self.a_voir:
+            self.after(400, self._suite)
 
     def prevenir(self, phrase, reussi=None):
         """Un son, et une bulle si la personne regarde ailleurs."""
@@ -540,16 +804,49 @@ class PageDesinstaller(TeteRepliable, PageListe):
 
     def _suite(self):
         """La file est vide : montrer les restes à cocher s'il y en a, sinon retirer les cartes et le confirmer."""
-        if not self.winfo_exists() or self.file or self.vue is not None:
+        if not self.winfo_exists() or self.vue is not None:
+            return
+        self._montrer_le_choix()
+        if self.file:
+            return
+        if not self.winfo_viewable():  # la modale s'ouvrira quand on reviendra sur cet écran
+            return
+        if self.a_chercher:
+            self._chercher_les_restes()
             return
         a_voir, self.a_voir = self.a_voir, []
         if a_voir:
-            numero = desinstaller.reunir(a_voir)
+            commun = desinstaller.SEPARE.join(a_voir)
+            numero = commun if any(desinstaller.trouves(commun)) else desinstaller.reunir(a_voir)
             if any(desinstaller.trouves(numero)):
-                succeder(self, lambda: self.voir(numero), monte=self.MONTE)
+                self.voir(numero)
                 return
             self.partis += a_voir
         self._retirer()
+
+    def _chercher_les_restes(self):
+        numeros, self.a_chercher = self.a_chercher, []
+        fiches = [f for _, f in self.cartes if f.numero in numeros]
+        page, numero = self, desinstaller.SEPARE.join(numeros)
+
+        class Recherche:
+            def attendre(self, en_file):
+                for f in fiches:
+                    f.bouton, f.tourne = ("Recherche…", None, False), True
+                    f.phrase = "Désinstallé. Recherche des restes…"
+                    page.zone.maj(f)
+
+            def finir(self, reussi, phrase, suite=None):
+                for f in fiches:
+                    f.bouton, f.tourne = None, False
+                    page.zone.maj(f)
+                page.a_voir += numeros if reussi is None else []
+                page.after(100, page._suite)
+
+            def dire(self, phrase):
+                page.champ.dire("La recherche a échoué", phrase, "alerte")
+
+        PageListe.ouvrir(self, f"faire:forcer\t{numero}", Recherche())
 
     def _retirer(self):
         demandes, self.partis = dict.fromkeys(self.partis), []
@@ -569,15 +866,6 @@ class PageDesinstaller(TeteRepliable, PageListe):
             self.toast.destroy()
         texte = f"{noms[0]} n'est plus sur ton PC." if len(noms) == 1 else f"{len(noms)} logiciels ne sont plus sur ton PC."
         self.toast = Confirmation(self, texte)
-
-    def _revenir_a_la_liste(self):
-        self.vue = None
-        self.zone.vider()
-        self.montres = None
-        self._montrer_saisie()
-        self._montrer_puces()
-        self.filtrer(anime=False)
-        self.after(350, self._suite)
 
     # ------------------------------------------------------------ liste, catégories et recherche
 
@@ -645,6 +933,12 @@ class PageDesinstaller(TeteRepliable, PageListe):
         self._coller()
         self._prevoir_le_sommaire()
 
+    def _fermer_la_collee(self):
+        categorie = self.collee
+        self.collant.place_forget()
+        self.zone.toile.yview_moveto(self.titres[categorie].y / max(1, self.zone.total))  # son titre en haut, puis elle se referme
+        self._replier(categorie)
+
     def _coller(self):
         """Au milieu d'une catégorie, son nom reste en haut de la liste."""
         haut, dite = self.zone.toile.canvasy(0), None
@@ -658,8 +952,8 @@ class PageDesinstaller(TeteRepliable, PageListe):
             return
         self.collee = dite
         texte = self.titres[dite].texte
-        if self.collant["text"] != texte or not self.collant.winfo_manager():
-            self.collant.configure(text=texte)
+        if self.collant_nom["text"] != texte or not self.collant.winfo_manager():
+            self.collant_nom.configure(text=texte)
             self.collant.place(in_=self.zone.toile, x=0, y=0, relwidth=1)
             self.collant.lift()
 
@@ -732,7 +1026,11 @@ class PageDesinstaller(TeteRepliable, PageListe):
     def _montrer_le_tout(self):
         choisis = set(self.choisis)
         tous = bool(self.visibles) and choisis.issuperset(self.visibles)
-        self.tout.montrer(tous, f"Tout sélectionner ({len(self.visibles)})", moins=not tous and bool(choisis))
+        texte = f"Tout sélectionner ({len(self.visibles)})"
+        if choisis:  # ce que ça libère, à mesure qu'on coche
+            poids = sum(x.taille for x, f in self.cartes if f.numero in choisis)
+            texte += f"\n{len(choisis)} choisi{'s' * (len(choisis) > 1)} · {desinstaller.taille(poids) if poids else 'taille inconnue'}"
+        self.tout.montrer(tous, texte, moins=not tous and bool(choisis))
 
     def _cocher_tout(self):
         """Coche les cartes montrées, ou les décoche si elles le sont toutes : la recherche et la catégorie comptent."""
@@ -749,6 +1047,22 @@ class PageDesinstaller(TeteRepliable, PageListe):
         self._marquer(numero)
         self._montrer_le_choix()
 
+    def occupes(self):
+        """Ceux qu'on désinstalle ou force en ce moment, ou qui attendent leur tour."""
+        return {n for demande, _ in self.file if demande.startswith(("desinstaller", "forcer")) for n in demande.split("\t")[1].split(desinstaller.SEPARE)}
+
+    def _libres(self):
+        occupes = self.occupes()
+        return [n for n in self.choisis if n not in occupes]
+
+    def _forcables(self):
+        """Sans les applications du Store : Windows les enlève en entier, il n'y a rien à forcer."""
+        store = {f.numero for x, f in self.cartes if x.categorie == desinstaller.STORE}
+        return [n for n in self._libres() if n not in store]
+
+    def _arreter_d_attendre(self):
+        desinstaller.abandon = True
+
     def _montrer_le_choix(self, recherche=False):
         """Les boutons à droite : le tri, l'export et, dès qu'une case est cochée, ce qu'on peut faire du choix."""
         self._montrer_le_tout()
@@ -758,8 +1072,12 @@ class PageDesinstaller(TeteRepliable, PageListe):
         if recherche:
             boutons += [("decocher", "Tout désélectionner", False), ("forcer", "Recherche des traces…", True)]
         elif self.choisis:
-            n = len(self.choisis)
-            boutons += [("decocher", "Tout désélectionner", False), ("forcer", f"Supprimer de force ({n})", False), ("desinstaller", f"Désinstaller ({n})", True)]
+            boutons.append(("decocher", "Tout désélectionner", False))
+            n, forcables = len(self._libres()), len(self._forcables())
+            if forcables:
+                boutons.append(("forcer", f"Supprimer de force ({forcables})", False))
+            if n:
+                boutons.append(("desinstaller", f"Désinstaller ({n})", True))
         self.actions.montrer(boutons)
 
     def _agir_sur_la_liste(self, cle):
@@ -772,27 +1090,29 @@ class PageDesinstaller(TeteRepliable, PageListe):
         self._montrer_le_choix()
 
     def _fiches_choisies(self):
-        return [f for _, f in self.cartes if f.numero in self.choisis]
+        libres = self._libres()
+        return [f for _, f in self.cartes if f.numero in libres]
 
     def _confirmer_la_desinstallation(self):
         fiches = self._fiches_choisies()
 
         def oui():
             self._tout_decocher()
+            ensemble = "\tplus_tard" * (len(fiches) > 1)
             for fiche in fiches:
-                self.ouvrir(f"faire:desinstaller\t{fiche.numero}", fiche)
+                self.ouvrir(f"faire:desinstaller\t{fiche.numero}{ensemble}", fiche)
 
         GardeFou(self, f"Désinstaller {len(fiches)} logiciel{'s' * (len(fiches) > 1)} ?", "Ils partent l'un après l'autre, chacun avec son désinstallateur. Ensuite, Vigie cherche leurs restes.", fiches, "Désinstaller", oui)
 
     def _confirmer_le_forcage(self):
-        fiches = self._fiches_choisies()
+        fiches = [f for f in self._fiches_choisies() if f.numero in self._forcables()]
         GardeFou(self, f"Supprimer de force {len(fiches)} logiciel{'s' * (len(fiches) > 1)} ?", "Leur désinstallateur ne sera pas lancé : Vigie cherche leurs traces et te les montre à cocher. Rien n'est effacé avant ta validation. À garder pour ceux qui refusent de se désinstaller.", fiches, "Chercher leurs traces", self._forcer_les_choisis)
 
     def _forcer_les_choisis(self):
         """Cherche les traces de tous, puis les montre ensemble : rien n'est effacé sans la liste à cocher."""
         if self.file:  # une recherche ou une désinstallation tourne déjà
             return
-        page, numero = self, desinstaller.SEPARE.join(self.choisis)
+        page, numero = self, desinstaller.SEPARE.join(self._forcables())
 
         class Recherche:
             def attendre(self, en_file):
@@ -801,7 +1121,7 @@ class PageDesinstaller(TeteRepliable, PageListe):
             def finir(self, reussi, phrase, suite=None):
                 page.choisis = []
                 page._montrer_le_choix()
-                succeder(page, lambda: page.voir(numero), monte=page.MONTE)
+                page.voir(numero)
 
             def dire(self, phrase):
                 page.champ.dire("La recherche a échoué", phrase, "alerte")
@@ -861,7 +1181,7 @@ class PageDesinstaller(TeteRepliable, PageListe):
 
         montres = [(x, f) for x, f in self.cartes if voulu(x)]
         replies = set() if cherche or self.choix else set(self.replies)  # chercher ou filtrer montre tout ce qui répond
-        self.visibles = [f.numero for x, f in montres if x.categorie not in replies and x.categorie != desinstaller.STORE]  # rien de caché n'est coché
+        self.visibles = [f.numero for x, f in montres if x.categorie not in replies]  # rien de caché n'est coché
         self._montrer_le_tout()
         rang = desinstaller.CATEGORIES.index
         montres.sort(key=lambda y: rang(y[0].categorie))
@@ -902,7 +1222,7 @@ class PageDesinstaller(TeteRepliable, PageListe):
 
     def ouvrir(self, lien, piece):
         if lien.startswith("voir:"):
-            succeder(self, lambda: self.voir(lien.removeprefix("voir:")), monte=self.MONTE)
+            self.voir(lien.removeprefix("voir:"))
             return
         if lien.startswith(("faire:desinstaller", "faire:forcer")) and isinstance(piece, Fiche):
             piece = Suivi(self, piece)
@@ -911,77 +1231,44 @@ class PageDesinstaller(TeteRepliable, PageListe):
     # ------------------------------------------------------------ restes
 
     def voir(self, numero, phrase=""):
-        app, px = self.app, self.app.px
-        self.vue, self.affiche = numero, None
-        self._cacher_saisie()
-        sur, doute = desinstaller.trouves(numero)
-        cases = {}  # {numéro du reste: son bloc}
-        blocs = [Titre(f"Restes de {desinstaller.noms(numero)}", avant=0, apres=6), Phrase(phrase or ("Coche ce qui doit partir. Les fichiers vont à la corbeille." if sur or doute else "Plus aucune trace."))]
-        if not sur and not doute:
-            blocs.append(Piece(lambda toile: Pastille(toile, app, COCHE, "ok", 60, onde=True), centre=False))
-
-        def cocher(cle):
-            cases[cle].cocher(self.zone, not cases[cle].coche)
-
-        for titre, liste, coche in (("", sur, True), ("À vérifier : décoché, rien ne part sans ton choix", doute, False)):
-            if titre and liste:
-                blocs.append(Titre(titre, taille=11, avant=14, apres=6))
-            for reste in liste:
-                cle, texte = desinstaller.numeroter(reste), desinstaller.en_clair(reste)
-                if desinstaller.sauvegarde(reste):
-                    texte = f"⚠ Sauvegardes de jeu : {texte}"
-                cases[cle] = Case(texte, coche, lambda cle=cle: cocher(cle))
-                blocs.append(cases[cle])
-
+        """Ses restes, dans une modale posée sur la liste."""
+        self.vue = numero
+        if self.restes is not None:
+            self.restes.fermer()
         page = self
 
         class Effacement:
-            """Ce que PageListe attend de ce qui a été cliqué : le cercle prend la place de la liste."""
+            """Ce que PageListe attend de ce qui a été cliqué."""
 
             def attendre(self, en_file):
                 page.debut_travail = time.monotonic()
-
-                def couvrir():
-                    haut = px(10)
-                    page.progres = Attente(page, px, EFFACEMENT_S, "Effacement, puis nouvelle recherche…", page.debut_travail)
-                    page.progres.place(in_=page.zone, y=-haut, relwidth=1, relheight=1, height=haut)
-                    page._sur_ce_qui_se_voit(haut)
-
-                succeder(page, couvrir)
+                page.restes.travailler()
 
             def finir(self, reussi, phrase, suite=None):
-                if page.progres and not page.progres.finir():
-                    page.after(50, self.finir, reussi, phrase, suite)
-                    return
                 page.debut_travail = None
-
-                def montrer_le_resultat():
-                    if page.progres:
-                        page.progres.destroy()
-                        page.progres = None
-                    if page.vue != numero:
-                        return
-                    if reussi:  # fait : retour à la liste, sans page de résultat
-                        page.partis += numero.split(desinstaller.SEPARE)
-                        page._revenir_a_la_liste()
-                    else:
-                        page.voir(numero, phrase)
-
-                succeder(page, montrer_le_resultat, monte=page.MONTE)
                 page.prevenir(phrase, reussi)
+                if page.vue != numero:
+                    return
+                if reussi:  # fait : la modale s'en va, les cartes aussi, le toast le dit
+                    quitter()
+                else:
+                    page.voir(numero, phrase)
 
-        def lancer():
-            voulus = [c for c, bloc in cases.items() if bloc.coche]
+            def dire(self, phrase):
+                page.restes.sous_titre.configure(text=lier(phrase))
+
+        def effacer(voulus):
             if voulus and not page.file:  # un seul effacement à la fois
                 page.ouvrir(f"faire:effacer\t{numero}\t{','.join(voulus)}", Effacement())
 
-        def revenir():
-            if page.file:  # un effacement tourne : son résultat arrive sur cet écran
-                return
-
+        def quitter():
+            if page.restes is not None:
+                page.restes.fermer()
+                page.restes = None
+            page.vue = None
             page.partis += numero.split(desinstaller.SEPARE)  # seuls ceux qui ne sont plus installés partent
-            succeder(page, page._revenir_a_la_liste)
+            page.montres = None
+            page.filtrer(anime=False)
+            page.after(350, page._suite)
 
-        boutons = [("Effacer la sélection", lancer, True)] if cases else []
-        blocs.append(Rangee([*boutons, ("Retour à la liste", revenir, False)]))
-        self.zone.poser(blocs, en_haut=True)
+        self.restes = Restes(self, numero, effacer, quitter, phrase)

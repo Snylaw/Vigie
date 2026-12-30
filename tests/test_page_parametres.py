@@ -1,15 +1,52 @@
 import subprocess
 import threading
+import tkinter as tk
 from pathlib import Path
 from unittest import mock
 
 import dessin
 import mascotte
+import ouverture
 import page_parametres
 from mascotte import Mascotte
 from page_parametres import COURSE_S, PageParametres, _aller_retour
+from plan_ecrans import BoutonsEcrans, Pousseur
 from test_moniteurs import ECRANS, GAUCHE, MILIEU
 from test_page_liste import Ecran
+
+
+class TestBoutonsEcrans(Ecran):
+    def test_un_clic_envoie_sur_l_autre_ecran(self):
+        action = mock.Mock()
+        x = BoutonsEcrans(tk.Frame(self.racine, bg=dessin.FOND), self.app.px, action)
+        x.montrer(ECRANS, 0)
+        self.assertIsNone(x._sous(999, 999))
+        x._choisir(0)  # elle y est déjà
+        action.assert_not_called()
+        x._choisir(1)
+        action.assert_called_once_with(ECRANS[1])
+        self.assertEqual(x._sous(x._case(1)[0] + 1, x._case(1)[1] + 1), 1)
+
+
+class TestPousseur(Ecran):
+    def test_l_icone_disparait_en_route_et_revient(self):
+        u = ouverture._u
+        for nom in ("ShowWindow", "UpdateLayeredWindow"):  # rien ne s'affiche sur le vrai écran
+            mock.patch.object(u, nom).start()
+        self.addCleanup(mock.patch.stopall)
+        app = self.racine
+        app.px = self.app.px
+        app.marque = mascotte.Marque(tk.Frame(app, bg=dessin.FOND))
+        app.marque.poser(tk.PhotoImage(master=app, width=24, height=24))
+        etat = lambda: app.marque.itemcget("logo", "state")
+        pousseur = Pousseur(app, (0, 0), (300, 0), (400, 300))
+        self.assertEqual(pousseur.sens, (1, 0))
+        for p in (0.0, 0.2, 0.5, 0.9, 1.0):
+            pousseur.avancer(p)
+        self.assertEqual(etat(), "hidden")
+        pousseur.fermer()
+        pousseur.fermer()  # un deuxième clic ne doit rien casser
+        self.assertEqual(etat(), "normal")
 
 
 class TestParametres(Ecran):

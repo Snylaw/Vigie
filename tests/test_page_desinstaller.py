@@ -83,6 +83,23 @@ class Recherche(Ecran):
             garde._repondre("oui")
         self.assertEqual(ouvrir.call_count, 6)
 
+    def test_pas_de_bouton_pour_celui_qui_part_deja(self):
+        page = self.page()
+        page._choisir_celui("x")
+        page.file = [("desinstaller\tx", None)]
+        page._montrer_le_choix()
+        self.assertNotIn("desinstaller", boutons_de(page))
+        self.assertNotIn("forcer", boutons_de(page))
+        page.file = []
+
+    def test_plusieurs_desinstalles_une_seule_recherche(self):
+        page = self.page()
+        page.a_chercher = ["x", "y"]
+        with mock.patch.object(page_liste.PageListe, "ouvrir") as ouvrir:
+            page._suite()
+        ouvrir.assert_called_once()
+        self.assertEqual(ouvrir.call_args.args[1], f"faire:forcer\tx{desinstaller.SEPARE}y")
+
     def test_vigie_se_cache_la_question_aussi(self):
         """Fermée par la barre des tâches : ni la question ni son voile ne restent sur le bureau, et rien n'est désinstallé."""
         page = self.page()
@@ -239,15 +256,47 @@ class Recherche(Ecran):
         sur, doute = [("service", "a")], [("service", "b")]
         with mock.patch.dict(desinstaller._fiches, {"n": {"nom": "X"}}), mock.patch.dict(desinstaller._trouves, {"n": (sur, doute)}), mock.patch.object(page, "ouvrir") as ouvrir:
             page.voir("n")
-            boutons = [zone[1] for cle, zone in page.zone.zones.items() if cle.endswith("Effacer la sélection")]
-            boutons[0]()
+            page.restes._repondre("effacer")
         self.assertEqual(ouvrir.call_args.args[0], f"faire:effacer\tn\t{desinstaller.numeroter(sur[0])}")
-        page.file = [("faire:effacer\tn", None)]  # l'effacement tourne : on reste sur son écran
-        with mock.patch.object(page, "lancer") as lancer:
-            next(zone[1] for cle, zone in page.zone.zones.items() if cle.endswith("Retour à la liste"))()
-        lancer.assert_not_called()
-        self.assertEqual(page.vue, "n")
-        page.file = []
+        page.restes.fermer()
+
+    def test_tout_selectionner_coche_tout_puis_rien(self):
+        page = self.page()
+        with mock.patch.dict(desinstaller._fiches, {"n": {"nom": "X"}}), mock.patch.dict(desinstaller._trouves, {"n": ([("service", "a")], [("service", "b")])}):
+            page.voir("n")
+            tous = list(page.restes.restes.items())
+            page.restes._tout(tous)
+            self.assertEqual(page.restes.coches, set(page.restes.restes))
+            page.restes._tout(tous)
+            self.assertEqual(page.restes.coches, set())
+            page.restes.fermer()
+
+    def test_vigie_reduite_les_restes_attendent_son_retour(self):
+        page = self.page()
+        with mock.patch.dict(desinstaller._fiches, {"n": {"nom": "X"}}), mock.patch.dict(desinstaller._trouves, {"n": ([("service", "a")], [])}):
+            page.voir("n")
+            page.update()
+            self.racine.withdraw()
+            fin = time.time() + 3
+            while not page.restes.cachee and time.time() < fin:
+                page.update()
+            self.assertEqual((page.restes.finie, page.restes.state()), (False, "withdrawn"))
+            self.racine.deiconify()
+            fin = time.time() + 3
+            while page.restes.cachee and time.time() < fin:
+                page.update()
+            self.assertEqual((page.restes.finie, page.restes.cachee), (False, False))
+            page.restes.fermer()
+
+        page = self.page()
+        with mock.patch.dict(desinstaller._fiches, {"n": {"nom": "X"}}), mock.patch.dict(desinstaller._trouves, {"n": ([("service", "a")], [])}):
+            page.voir("n")
+            page.restes._repondre("retour")
+            self.assertEqual(page.vue, "n")  # pas encore parti
+            self.assertEqual([x[0] for x in page.restes.boutons.voulus], ["rester", "quitter"])
+            self.assertIn("il reste 1", page.restes.sous_titre["text"].replace("\xa0", " "))
+            page.restes._repondre("quitter")
+        self.assertEqual((page.vue, page.restes), (None, None))
 
 
 class Alertes(Ecran):

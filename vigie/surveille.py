@@ -35,6 +35,7 @@ from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, J
 from mouvement import LENT, NORMAL, VITE, Pile, animer, finir_les_scenes, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
 from ouverture import Ouverture
+from plan_ecrans import BoutonsEcrans, Pousseur
 from programmes import INCONNU
 
 DOSSIER = demarrage.JOURNAUX
@@ -179,7 +180,7 @@ class Fenetre(tk.Tk):
         self.cadre = cadre.installer(self, px(EnTete.HAUTEUR), px(BoutonsFenetre.LARGEUR), px(5))
         titre = px(30) if self.cadre else 0  # la barre de Windows ne compte pas dans la hauteur, celle-ci si
         self.geometry(f"{px(1160)}x{px(800) + titre}")
-        self.minsize(px(1060), px(720) + titre)
+        self.minsize(px(1160), px(800) + titre)  # sa taille d'ouverture : elle s'agrandit, sans rapetisser
         self.dossier = dossier
         self.points = deque(maxlen=600)  # None : trou dans les mesures (PC en veille)
         self.reseau, self.voisins, self.test = {}, [], None
@@ -204,6 +205,7 @@ class Fenetre(tk.Tk):
         self.aller("connexion")
         self._centrer()
         self.taille_vue, self.fige = None, None
+        self.agrandir_la_bas, self.pousseur = False, None
         self.bind("<Configure>", self._retaille, add=True)
         self._teinter_cadre(self.c["menu"])
         icones = {"ok": demarrage.ICONE, "panne": demarrage.ICONE_PANNE}
@@ -382,6 +384,8 @@ class Fenetre(tk.Tk):
         self.menu.nouveau("desinstaller", not self.reglages().get("desinstaller_vu"))
         self.pied = Menu(menu, px, (("", (("parametres", PARAMETRES, "Paramètres"),)),), self.aller)
         self.pied.pack(side="bottom", fill="x", padx=px(12), pady=(0, px(8)))
+        self.bascule = BoutonsEcrans(self, px, self.aller_sur)  # à gauche des boutons de la fenêtre, s'il y a plusieurs écrans
+        self.suite_ecrans = None
         self.bind("<Control-b>", self._plier_au_clavier)
         self._ranger_menu()
 
@@ -1342,7 +1346,12 @@ class Fenetre(tk.Tk):
 
     def _retaille(self, e):
         """Tirée par un bord, la page garde sa taille jusqu'au relâchement : la refaire à chaque pas la ferait traîner derrière la souris."""
-        if e.widget is not self or (e.width, e.height) == self.taille_vue:
+        if e.widget is not self:
+            return
+        if self.suite_ecrans:  # déplacée : une fois posée, voir sur quel écran
+            self.after_cancel(self.suite_ecrans)
+        self.suite_ecrans = self.after(150, self.montrer_les_ecrans)
+        if (e.width, e.height) == self.taille_vue:
             return
         avant, self.taille_vue = self.taille_vue, (e.width, e.height)
         finir_les_scenes(self)
@@ -1381,6 +1390,26 @@ class Fenetre(tk.Tk):
             if self.ecran_actuel(ecrans) != cible:
                 self._deplacer(cible, anime=True)
 
+    def montrer_les_ecrans(self):
+        ecrans = moniteurs.liste()
+        if len(ecrans) < 2 or not self.cadre:  # la barre de Windows ne nous laisse rien y poser : il reste Paramètres
+            self.bascule.place_forget()
+            return
+        ici = self.ecran_actuel(ecrans)
+        self.bascule.montrer(ecrans, ecrans.index(ici) if ici in ecrans else None)
+        self.bascule.place(relx=1, x=-3 * self.cadre.bouton - self.px(8), y=(self.cadre.haut - self.px(self.bascule.HAUT)) // 2, anchor="ne")
+        tk.Misc.lift(self.bascule)
+
+    def aller_sur(self, ecran):
+        """Depuis le menu. Si la fenêtre s'ouvre toujours sur le même écran, c'est celui-là désormais."""
+        if self.reglages().get("fenetre") in (moniteurs.SOURIS, moniteurs.DERNIER):
+            self._deplacer(ecran, anime=True)
+        else:
+            self.choisir_ecran(ecran.nom)
+        page = self.ecrans["parametres"]
+        if isinstance(page, tk.Widget):
+            page.regarder_les_ecrans()
+
     def _retenir_place(self):
         """Pour « comme tu l'as laissée » : retenue quand la fenêtre se cache ou se ferme."""
         if self.reglages().get("fenetre") == moniteurs.DERNIER and self.state() in ("normal", "zoomed"):
@@ -1398,21 +1427,37 @@ class Fenetre(tk.Tk):
             self._deplacer(cible)
 
     def _deplacer(self, ecran, anime=False):
-        """Au milieu de cet écran. `anime` : elle s'efface, puis revient là-bas, sans traverser les vides entre deux écrans."""
-        self.vers_ecran = ecran  # un autre clic pendant qu'elle s'efface : c'est le dernier qui compte
-        if anime:
-            animer(self, "opacite", 0.0, self._voiler, VITE, self._y_aller)
-        else:
+        """Au milieu de cet écran. `anime` : elle y glisse. Un autre clic en route : elle repart d'où elle est vers le nouveau."""
+        if not anime or self.state() not in ("normal", "zoomed"):
             self._poser_sur(ecran)
+            return
+        u, hwnd = ctypes.windll.user32, ctypes.windll.user32.GetParent(self.winfo_id())
+        if u.IsZoomed(hwnd):  # agrandie, elle reprend sa taille le temps du voyage
+            self.agrandir_la_bas = True
+            self.state("normal")
+            self.update_idletasks()
+        x, y, large, haut = self._ou_est()
+        self.vers_ecran = ecran
+        mouvement.arreter(self, "glissade")
+        if self.pousseur:
+            self.pousseur.fermer()
+        self.pousseur = Pousseur(self, (x, y), moniteurs.centre(ecran.libre, (large, haut)), (large, haut))
+        self.glissade = 0.0
+        animer(self, "glissade", 1.0, self._glisser, Pousseur.DUREE, self._arriver, lambda t: t)
 
-    def _voiler(self):
-        self.attributes("-alpha", self.opacite)
+    def _glisser(self):
+        self.pousseur.avancer(self.glissade)
 
-    def _y_aller(self):
+    def _arriver(self):
+        self.pousseur.fermer()
+        self.pousseur = None
+        self.marque.eveiller()  # de retour à sa place : ses yeux, un clin d'œil, puis le V se reforme
+        self.marque.after(1400, self.marque.endormir)
         self._poser_sur(self.vers_ecran)
-        self.update_idletasks()
-        ctypes.windll.user32.RedrawWindow(ctypes.wintypes.HWND(ctypes.windll.user32.GetParent(self.winfo_id())), None, None, 0x181)  # tout repeint avant de revenir
-        animer(self, "opacite", 1.0, self._voiler, NORMAL)
+        if self.agrandir_la_bas:
+            self.agrandir_la_bas = False
+            self.update_idletasks()
+            self.state("zoomed")
 
     def _poser_sur(self, ecran):
         """Agrandie, elle est agrandie là-bas aussi."""

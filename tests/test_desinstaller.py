@@ -238,6 +238,21 @@ class Restes(unittest.TestCase):
         self.assertFalse(reussi)
         self.assertIn("Toujours installé", phrase)
 
+    def test_la_fin_d_un_jeu_steam_se_lit_chez_steam(self):
+        steam = self.racine / "steamapps"
+        jeu = steam / "common" / "Z1"
+        jeu.mkdir(parents=True)
+        note = steam / "appmanifest_7.acf"
+        note.touch()
+        fiche = {"commande": "steam://uninstall/7", "dossier": str(jeu), "ruche": HKCU, "cle": rf"{ESSAI}\Uninstall\MonJeu"}
+        with mock.patch.object(desinstaller.time, "sleep", lambda s: note.unlink()):
+            self.assertTrue(desinstaller._attendre_le_depart(fiche))  # sa fiche Windows reste, Steam l'a enlevé
+
+    def test_on_peut_arreter_d_attendre(self):
+        fiche = {"commande": "u.exe", "dossier": "", "ruche": HKCU, "cle": rf"{ESSAI}\Uninstall\MonJeu"}
+        with mock.patch.object(desinstaller.time, "sleep", lambda s: setattr(desinstaller, "abandon", True)):
+            self.assertFalse(desinstaller._attendre_le_depart(fiche))
+
     def test_le_dossier_d_un_jeu_steam_n_est_jamais_celui_de_steam(self):
         steam = self.racine / "Steam"
         (steam / "steamapps" / "common" / "Z1").mkdir(parents=True)
