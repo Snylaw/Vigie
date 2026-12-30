@@ -104,7 +104,7 @@ class TestPhoto(unittest.TestCase):
             self.assertIsNone(photo.vitesse_memoire(abimee))
 
     def test_prendre(self):
-        s = types.SimpleNamespace(priorites=types.SimpleNamespace(actif=True), energie=types.SimpleNamespace(choix="1"), journal=types.SimpleNamespace(reglages=lambda: {"wifi": "1", "jeu_image_Partie": '["images", "\\\\partie\\\\", {}]'}))
+        s = types.SimpleNamespace(priorites=types.SimpleNamespace(actif=True), energie=types.SimpleNamespace(choix="1"), journal=types.SimpleNamespace(reglages=lambda: {"wifi": "1", "jeu_image_Partie": '["images", "\\\\partie\\\\", {}, "C:\\\\r.ini"]'}))
         with mock.patch.multiple(photo, nvidia=dict, carte=lambda: {"planification": (False, False), "version": None}, ecran=lambda: "1920x1080@60", vitesse_memoire=lambda: None), mock.patch.object(photo.bascules, "bon", lambda _: True):
             debut = "priorite=1 energie=auto fenetre=1 modejeu=1 enregistrement=1 transparence=1 ecran=1920x1080@60"
             self.assertEqual([photo.prendre(s, x) for x in (r"D:\Partie\x.exe", r"D:\Autre\x.exe")], [f"{debut} image=images", f"{debut} image=origine"])

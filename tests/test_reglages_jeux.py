@@ -25,7 +25,7 @@ class TestReglages(unittest.TestCase):
         self.addCleanup(dossier.cleanup)
         self.d, self.registre, self.connus = Path(dossier.name), {}, set()
         lieux = {"LOCALAPPDATA": "Local", "APPDATA": "Roaming", "ProgramData": "Donnees", "USERPROFILE": "Moi"}
-        for essai in (mock.patch.dict(os.environ, {k: str(self.d / v) for k, v in lieux.items()}), mock.patch.object(reglages_jeux, "_registre", lambda cle: self.registre.get(cle, {})), mock.patch.object(reglages_jeux, "jeux_connus", lambda: self.connus)):
+        for essai in (mock.patch.dict(os.environ, {k: str(self.d / v) for k, v in lieux.items()}), mock.patch.object(reglages_jeux, "_registre", lambda cle: self.registre.get(cle, {})), mock.patch.object(reglages_jeux, "programmes_vus", lambda: self.connus)):
             essai.start()
             self.addCleanup(essai.stop)
         self.registre[r"Software\Valve\Steam"] = {"SteamPath": str(self.d / "Steam")}
@@ -89,8 +89,35 @@ class TestReglages(unittest.TestCase):
         steam = self.installer("Partie", "Autre/Binaries/Win64/partie.exe")
         self.ecrire("Local/Autre/Saved/Config/Windows/GameUserSettings.ini", UNREAL.format(l=1, h=1, mode=1, vsync=False, limite=30))
         self.connus = {str(exe).lower(), str(steam / "Autre/Binaries/Win64/partie.exe").lower(), r"c:\parti\projet\binaries\win64\x.exe", r"c:\autre\jeu.exe"}
-        with mock.patch.object(reglages_jeux, "nom_lisible", lambda _: "Mon Jeu"):
-            self.assertEqual(lus(), [Jeu("Partie", limite=30), Jeu("Mon Jeu", vsync=True)])
+        self.assertEqual(lus(), [Jeu("Partie", limite=30), Jeu("Mon Jeu", vsync=True)])  # sa fiche est vide : c'est le nom de son dossier
+        self.assertEqual([nom for nom, _ in lire()[1]], ["Partie", "Mon Jeu"])
+
+    def test_unreal_hors_des_boutiques(self):
+        """Un jeu posé n'importe où : par son programme, par son lanceur, ou par ses seuls réglages."""
+        niveaux = "[ScalabilityGroups]\nsg.ShadowQuality=3\n"
+        jeu = self.d / "Jeux/Star Wars Jedi Survivor"
+        exe = self.ecrire(jeu / "SwGame/Binaries/Win64/SwGame-Win64-Shipping.exe", "le plus gros")
+        self.ecrire(jeu / "SwGame/Binaries/Win64/aide.exe")
+        lanceur = self.ecrire(jeu / "jedi.exe")
+        fichier = self.ecrire("Local/SwGame/Saved/Config/WindowsNoEditor/GameUserSettings.ini", niveaux)
+        ici = Jeu("Star Wars Jedi Survivor", genre="unreal", fichier=str(fichier), ou=f"{jeu.resolve()}\\SwGame\\".lower())
+        for vu in (exe, lanceur):
+            self.connus = {str(vu).lower()}
+            self.assertEqual(lire(), ([ici], [("Star Wars Jedi Survivor", jeu.resolve())]), vu)
+        self.connus = {r"c:\windows\notepad.exe"}
+        self.assertEqual(lire(), ([ici._replace(nom="Star Wars Jedi", ou=r"\swgame\binaries\win")], []))
+        self.connus = {r"c:\parti\swgame\binaries\win64\swgame-win64-shipping.exe"}  # Windows l'a vu, et il n'y est plus
+        self.assertEqual(lire(), ([], []))
+        self.connus = set()
+        vieillir(fichier, 90)  # plus joué
+        self.assertEqual(lire(), ([], []))
+
+    def test_unreal_mais_pas_un_jeu_a_regler(self):
+        """Le lanceur d'Epic, l'éditeur d'Unreal, et VALORANT, dont les réglages ne se touchent pas."""
+        self.ecrire("Local/EpicGamesLauncher/Saved/Config/Windows/GameUserSettings.ini", "bUseVSync=True\n")
+        self.ecrire("Local/MonProjet/Saved/Config/WindowsEditor/GameUserSettings.ini", "[ScalabilityGroups]\n")
+        self.ecrire("Local/VALORANT/Saved/Config/WindowsClient/GameUserSettings.ini", "[ScalabilityGroups]\n")
+        self.assertEqual(lire(), ([], []))
 
     def test_valorant_range_par_compte(self):
         self.ecrire("Donnees/Riot Games/Metadata/valorant.live/a.yaml", f"product_install_full_path: {(self.d / 'Riot/live').as_posix()}\n")
