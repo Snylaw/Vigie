@@ -1,5 +1,6 @@
 """L'écran Désinstaller : la recherche, puis les restes à cocher."""
 
+import time
 import unittest
 from unittest import mock
 
@@ -81,6 +82,23 @@ class Recherche(Ecran):
             ouvrir.assert_not_called()
             garde._repondre("oui")
         self.assertEqual(ouvrir.call_count, 6)
+
+    def test_vigie_se_cache_la_question_aussi(self):
+        """Fermée par la barre des tâches : ni la question ni son voile ne restent sur le bureau, et rien n'est désinstallé."""
+        page = self.page()
+        page._choisir_celui("x")
+        with mock.patch.object(page, "ouvrir") as ouvrir:
+            page._confirmer_la_desinstallation()
+            garde, = [x for x in page.winfo_children() if isinstance(x, GardeFou)]
+            page.update()
+            self.assertTrue(garde.winfo_exists())
+            self.racine.withdraw()
+            fin = time.time() + 3
+            while garde.winfo_exists() and time.time() < fin:
+                page.update()
+        self.assertFalse(garde.winfo_exists())
+        self.assertIsNone(self.racine.grab_current())
+        ouvrir.assert_not_called()
 
     def test_desinstalle_il_quitte_la_liste(self):
         page = self.page()
