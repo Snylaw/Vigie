@@ -463,7 +463,7 @@ class PageIncidents(PageListe):
         else:
             blocs = [self.cartes[f.numero] for f in voulues]
         if ILLISIBLE not in self.registre.journaux():
-            blocs.append(Phrase("Le journal des démarrages lents n'est pas lu : Windows le réserve à l'administrateur. Tous les autres le sont."))
+            blocs.append(Phrase("Le journal des démarrages lents n'est pas lu : Windows le réserve à l'administrateur."))
         self.zone.poser(blocs, en_haut=en_haut)
 
     def _replier(self, gravite):

@@ -74,6 +74,7 @@ class TestPage(Ecran):
         p = self.ouvrir()
         self.assertEqual((p.vue, self.titres()), (A_TRAITER, ["Écran bleu (139)", "Jeu a planté"]))
         self.assertIn("Mineure (1)", self.ecrit())
+        self.assertIn("démarrages lents", self.ecrit())  # un journal que Windows refuse : c'est dit
         self.assertEqual((p.champ.nom["text"], p.champ.titre["text"], p.champ.etat), ("Centre des incidents", "1 incident grave à regarder", "panne"))
         p._replier(MINEURE)
         self.assertIn("Wi-Fi perdu", self.titres())
