@@ -6,12 +6,16 @@ visible, on mesure donc un autre serveur du même jeu.
 """
 
 import ctypes
+import functools
+import os
+import re
 import socket
 import struct
 import time
 import winreg
 from collections import deque
 from ctypes import wintypes
+from pathlib import Path
 
 from programmes import chemin_de, nom_lisible
 
@@ -26,6 +30,13 @@ DOSSIERS_DE_JEUX = (
     *("\\steamapps\\common\\", "\\riot games\\", "\\epic games\\", "\\roblox\\versions\\"),
     *("\\ea games\\", "\\origin games\\", "\\ubisoft game launcher\\games\\", "\\xboxgames\\", "\\gog galaxy\\games\\"),
 )
+# Où Windows note les programmes qu'il lance.
+LANCES = (r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store")
+_UNREAL = re.compile(r"\\([^\\]+)\\binaries\\win[^\\]*\\[^\\]+\.exe$", re.I)
+_SANS_NOM = re.compile(r"-win(32|64|gdk)-shipping$|^(unreal|ue4)game$", re.I)  # ce qu'Unreal écrit quand le jeu ne s'est pas nommé
+_ENVELOPPES = {"game", "content", "windows", "windowsnoeditor", "windowsclient"}  # entre le dossier du jeu et celui de son projet
+_RANGEMENTS = {"games", "jeux", "mes jeux", "program files", "program files (x86)", "desktop", "bureau", "downloads", "téléchargements", "documents"}
+NOMS_DE_CODE = {"swgame": "Star Wars Jedi"}  # {projet Unreal: jeu}, si rien d'autre ne dit son nom
 
 _ip = ctypes.WinDLL("iphlpapi")
 
@@ -68,6 +79,47 @@ def jeux_connus():
     return chemins
 
 
+def programmes_vus():
+    """Chemins, en minuscules, des programmes que Windows a déjà lancés ou reconnus comme des jeux ; certains n'existent plus."""
+    chemins = jeux_connus()
+    for cle in LANCES:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, cle) as lances:
+                for i in range(winreg.QueryInfoKey(lances)[1]):
+                    if m := re.match(r"[a-z]:\\.*?\.exe", winreg.EnumValue(lances, i)[0].lower()):
+                        chemins.add(m[0])
+        except OSError:
+            pass
+    return chemins
+
+
+def projet_unreal(chemin):
+    """Le projet d'un jeu Unreal, d'après la place de son programme (« Projet\\Binaries\\Win64 »), sinon ""."""
+    m = _UNREAL.search(chemin)
+    outil = any(x in chemin.lower() for x in ("\\engine\\", "\\launcher\\portal\\"))  # communs à tous ces jeux ; le lanceur d'Epic
+    return m[1] if m and not outil else ""
+
+
+@functools.lru_cache(maxsize=1024)
+def moteur_de_jeu(chemin):
+    """Un jeu installé n'importe où se reconnaît à son moteur, Unreal ou Unity."""
+    dossier, nom = os.path.split(chemin)
+    return bool(projet_unreal(chemin)) or os.path.isdir(rf"{dossier}\{nom[:-4]}_Data") and os.path.exists(rf"{dossier}\UnityPlayer.dll")
+
+
+def nom_du_jeu(chemin):
+    """Celui de sa fiche ; à défaut, celui de son dossier : un programme Unreal porte souvent un nom de code."""
+    nom, projet = nom_lisible(chemin), projet_unreal(chemin)
+    if not projet or not (_SANS_NOM.search(nom) or nom.lower() == projet.lower()):
+        return nom
+    for dossier in Path(os.path.realpath(chemin)).parents[3:]:  # avec ses majuscules, que les listes de Windows n'ont pas
+        if dossier.name.lower() not in _ENVELOPPES:
+            if dossier.name and dossier.name.lower() not in _RANGEMENTS:
+                return dossier.name
+            break
+    return NOMS_DE_CODE.get(projet.lower(), projet)
+
+
 def nom_service(chemin, jeux):
     """Nom à afficher si ce programme est à suivre, sinon None."""
     bas = chemin.lower()
@@ -77,8 +129,8 @@ def nom_service(chemin, jeux):
         return "Roblox"
     if bas.endswith("\\javaw.exe") and bas in jeux:
         return "Minecraft (Java)"
-    if bas in jeux or any(d in bas for d in DOSSIERS_DE_JEUX):
-        return nom_lisible(chemin)
+    if bas in jeux or any(d in bas for d in DOSSIERS_DE_JEUX) or moteur_de_jeu(chemin):
+        return nom_du_jeu(chemin)
     return None
 
 

@@ -1,8 +1,11 @@
+import tempfile
 import unittest
+import winreg
+from pathlib import Path
 from unittest import mock
 
 import services
-from services import Service, Services, nom_service, publique
+from services import Service, Services, moteur_de_jeu, nom_du_jeu, nom_service, programmes_vus, projet_unreal, publique
 
 
 class Juger(unittest.TestCase):
@@ -58,6 +61,45 @@ class Trouver(unittest.TestCase):
         lanceurs = (r"C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe", r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe", r"C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe")
         with mock.patch.object(services, "nom_lisible", lambda _: "Partie"):
             self.assertEqual([nom_service(x, set()) for x in jeux + lanceurs], ["Partie"] * len(jeux) + [None] * len(lanceurs))
+
+    def test_jeu_pose_n_importe_ou(self):
+        """Reconnu à son moteur. Pas les outils livrés avec, ni les programmes ordinaires."""
+        with tempfile.TemporaryDirectory() as d:
+            for x in ("REPO.exe", "UnityPlayer.dll", "UnityCrashHandler64.exe", "REPO_Data/globalgamemanagers", "Autre/Autre.exe", "Autre/Autre_Data/a.txt"):
+                fichier = Path(d, x)
+                fichier.parent.mkdir(exist_ok=True)
+                fichier.touch()
+            attendus = {
+                r"D:\Jeux\Jedi\SwGame\Binaries\Win64\SwGame-Win64-Shipping.exe": True,
+                r"D:\Jeux\Jedi\Engine\Binaries\Win64\CrashReportClient.exe": False,
+                r"D:\Epic\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe": False,
+                rf"{d}\REPO.exe": True,
+                rf"{d}\UnityCrashHandler64.exe": False,
+                rf"{d}\Autre\Autre.exe": False,
+                r"C:\Windows\notepad.exe": False,
+                "": False,
+            }
+            self.assertEqual({x: moteur_de_jeu(x) for x in attendus}, attendus)
+            self.assertEqual(nom_service(rf"{d}\REPO.exe", set()), "REPO")
+
+    def test_nom_du_jeu(self):
+        """Un nom de code laisse la place à celui du dossier, puis à celui du projet."""
+        fin = r"SwGame\Binaries\Win64\SwGame-Win64-Shipping.exe"
+        noms = {rf"D:\Jeux\Jedi Survivor\{fin}": "Jedi Survivor", rf"D:\Jeux\Jedi Survivor\WindowsNoEditor\{fin}": "Jedi Survivor", rf"D:\Jeux\{fin}": "Star Wars Jedi", rf"D:\{fin}": "Star Wars Jedi", r"D:\Jeux\Projet\Binaries\Win64\Projet.exe": "Projet", r"D:\Jeux\a-Win64-Shipping.exe": "a-Win64-Shipping"}
+        self.assertEqual({x: nom_du_jeu(x) for x in noms}, noms)
+        for fiche, nom in (("STAR WARS Jedi: Survivor", "STAR WARS Jedi: Survivor"), ("UnrealGame", "Jedi Survivor")):
+            with mock.patch.object(services, "nom_lisible", lambda _, fiche=fiche: fiche):
+                self.assertEqual(nom_du_jeu(rf"D:\Jeux\Jedi Survivor\{fin}"), nom)
+        self.assertEqual(projet_unreal(rf"D:\{fin}"), "SwGame")
+
+    def test_programmes_vus(self):
+        cle = r"Software\VigieEssaiProgrammesVus"
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, cle) as k:
+            self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, cle)
+            for nom in (r"D:\Jeux\A.exe.FriendlyAppName", r"D:\Jeux\A.exe.ApplicationCompany", r"D:\Jeux\B.exe", "LangID", r"SIGN.MEDIA=1 C.exe"):
+                winreg.SetValueEx(k, nom, 0, winreg.REG_SZ, "")
+        with mock.patch.multiple(services, LANCES=(cle, rf"{cle}\absente"), jeux_connus=lambda: {r"c:\d.exe"}):
+            self.assertEqual(programmes_vus(), {r"d:\jeux\a.exe", r"d:\jeux\b.exe", r"c:\d.exe"})
 
     def test_programme_ordinaire(self):
         self.assertIsNone(nom_service(self.CHEMINS[3], set()))

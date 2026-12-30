@@ -118,7 +118,7 @@ def ecran():
 def image(reglages, chemin):
     """Ce que Vigie a changé dans les réglages de ce jeu : « equilibre+taille », ou « origine ». `chemin` : de son programme."""
     siens = (json.loads(v) for cle, v in reglages.items() if cle.startswith("jeu_"))
-    return "+".join(choix for choix, ou, _ in siens if ou in chemin.lower()) or "origine"
+    return "+".join(choix for choix, ou, *_ in siens if ou in chemin.lower()) or "origine"
 
 
 def prendre(surveillance, chemin=""):

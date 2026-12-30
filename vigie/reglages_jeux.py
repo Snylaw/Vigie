@@ -3,6 +3,7 @@
 Rien ne s'écrit ici : c'est le travail d'optimiser_jeux.py, et seulement pour les jeux dont `genre` est connu.
 """
 
+import ctypes
 import glob
 import os
 import re
@@ -14,9 +15,9 @@ from pathlib import Path
 
 from performances import FIL, PLAFOND, PROCESSEUR
 from programmes import nom_lisible
-from services import jeux_connus
+from services import NOMS_DE_CODE, nom_du_jeu, programmes_vus, projet_unreal
 
-RECENT_J = 60  # un jeu absent des listes de Steam, Epic et Riot est encore là si ses réglages ont bougé depuis
+RECENT_J = 60  # un jeu absent des listes est encore là si ses réglages ont bougé depuis
 PARTIES_J = 30
 MARGE_PC = 75  # carte graphique : au-delà, il ne lui reste pas de quoi ajouter des images
 
@@ -82,7 +83,7 @@ def programme_de(nom, tous):
     """Chemin du programme qui s'affiche sous ce nom, ou le nom du fichier le plus probable."""
     for _, dossier in sorted(tous, key=lambda x: x[0].casefold() != nom.casefold()):
         for exe in (*dossier.glob("*.exe"), *dossier.glob("*/Binaries/Win64/*.exe")):
-            if nom_lisible(str(exe)).casefold() == nom.casefold():
+            if nom.casefold() in (nom_lisible(str(exe)).casefold(), nom_du_jeu(str(exe)).casefold()):
                 return str(exe)
     return f"{nom}.exe"
 
@@ -95,12 +96,35 @@ def _cles(texte):
     return {k.lower(): v.strip() for k, v in re.findall(r"(?m)^\s*(\w+)[=:]([^\r\n]*)", texte)}
 
 
-def _ailleurs(tous):
-    """Les jeux Unreal que Windows connaît sans passer par Steam, Epic ou Riot."""
-    connus = [str(dossier).lower() for _, dossier in tous]
-    for chemin in jeux_connus():
-        if "\\binaries\\win" in chemin and not any(chemin.startswith(d) for d in connus) and os.path.exists(chemin):
-            yield nom_lisible(chemin), Path(chemin).parents[3]
+def _ailleurs(tous, vus):
+    """[(nom, dossier)] des jeux Unreal installés sans Steam, Epic ni Riot, parmi les programmes que Windows a `vus`."""
+    connus, siens = [f"{dossier}\\".lower() for _, dossier in tous], {}
+    for chemin in sorted(vus, key=lambda x: ("-shipping" not in x, x)):  # le jeu avant ses outils
+        if projet_unreal(chemin) and not any(chemin.startswith(d) for d in connus) and os.path.exists(chemin):
+            siens.setdefault(Path(os.path.realpath(chemin)).parents[3], nom_du_jeu(chemin))
+    return [(nom, dossier) for dossier, nom in siens.items()]
+
+
+def _oublies(lus, vus):
+    """(nom, dossier ou None, fichier, projet) des jeux Unreal qu'aucune liste ne donne.
+
+    Leurs réglages sont au même endroit, où que le jeu soit installé. Son dossier se retrouve parfois par son lanceur, que Windows a vu.
+    """
+    connus, dossiers = {projet_unreal(x).lower() for x in vus}, None
+    for config in Path(os.environ.get("LOCALAPPDATA") or "?").glob("*/Saved/Config"):
+        projet = config.parts[-3]
+        fichier = _dernier(*(config / x / "GameUserSettings.ini" for x in ("Windows", "WindowsNoEditor", "WindowsClient", "WinGDK")))
+        if not fichier or not recent(fichier) or any(j.fichier and Path(j.fichier).is_relative_to(config) for j in lus):
+            continue
+        if dossiers is None:  # sur les disques du PC : un disque réseau éteint ferait attendre
+            disques = {x for x in {v[:3] for v in vus} if ctypes.windll.kernel32.GetDriveTypeW(x) == 3}
+            dossiers = sorted({os.path.dirname(v) for v in vus if v[:3] in disques})
+        dossier = next((Path(d) for d in dossiers if os.path.isdir(rf"{d}\{projet}\Binaries")), None)
+        exe = max((dossier / projet / "Binaries").glob("Win*/*.exe"), key=lambda x: x.stat().st_size, default=None) if dossier else None
+        if exe:
+            yield nom_du_jeu(str(exe)), Path(os.path.realpath(dossier)), fichier, projet
+        elif projet.lower() not in connus:  # sinon Windows l'a vu, et il n'y est plus : désinstallé
+            yield NOMS_DE_CODE.get(projet.lower(), projet), None, fichier, projet
 
 
 def _unreal(nom, dossier):
@@ -112,14 +136,18 @@ def _unreal(nom, dossier):
         projets = [siens / x / "Saved/Config" for x in ([nom] if nom == "VALORANT" else [binaires.parts[-3], nom])]
         fichier = _dernier(*(p / x / "GameUserSettings.ini" for p in projets for x in ("*", "*/*")))
         if fichier:
-            texte = _texte(fichier)
-            r = _cles(texte)
-            # Sans bordure ou en fenêtre, le jeu prend la taille du bureau : seul le vrai plein écran utilise celle du fichier.
-            taille = (int(r.get("resolutionsizex", 0)), int(r.get("resolutionsizey", 0))) if r.get("fullscreenmode") == "0" else (0, 0)
-            limite = round(float(r.get("frameratelimit") or 0))
-            limite, plafond = (0, limite) if "fpslimitmode" in r else (limite, 0)  # celle de Dead by Daylight ne monte pas plus haut
-            genre = "unreal" if "[ScalabilityGroups]" in texte and nom != "VALORANT" else ""  # le sien suit le compte, sous l'œil de son anti-triche
-            return Jeu(nom, *taille, r.get("busevsync", "").lower() == "true", limite, genre, fichier, f"{binaires.parent.parent}\\".lower(), plafond)
+            return _regles_unreal(nom, fichier, f"{binaires.parent.parent}\\".lower())
+
+
+def _regles_unreal(nom, fichier, ou):
+    texte = _texte(fichier)
+    r = _cles(texte)
+    # Sans bordure ou en fenêtre, le jeu prend la taille du bureau : seul le vrai plein écran utilise celle du fichier.
+    taille = (int(r.get("resolutionsizex", 0)), int(r.get("resolutionsizey", 0))) if r.get("fullscreenmode") == "0" else (0, 0)
+    limite = round(float(r.get("frameratelimit") or 0))
+    limite, plafond = (0, limite) if "fpslimitmode" in r else (limite, 0)  # celle de Dead by Daylight ne monte pas plus haut
+    genre = "unreal" if "[ScalabilityGroups]" in texte and nom != "VALORANT" else ""  # le sien suit le compte, sous l'œil de son anti-triche
+    return Jeu(nom, *taille, r.get("busevsync", "").lower() == "true", limite, genre, fichier, ou, plafond)
 
 
 _VSYNC = re.compile(r'"\w*v_?sync\w*"\s*:\s*(true|false|\d)', re.I)
@@ -193,23 +221,33 @@ def _a_part():
 
 
 def lire():
-    """([Jeu] dont on a pu lire les réglages, ce que rend installes())."""
-    tous, lus = installes(), []
+    """([Jeu] dont on a pu lire les réglages, [(nom, dossier)] de tous les jeux trouvés)."""
+    tous, vus, lus = installes(), programmes_vus(), []
     demandes = [(lecture, (nom, dossier), {}) for nom, dossier in tous for lecture in (_unreal, _unity, _riot)]
-    demandes += [(_unreal, x, {}) for x in _ailleurs(tous)]
     noms = {nom for nom, _ in tous}
+    tous += (ailleurs := _ailleurs(tous, vus))
+    demandes += [(_unreal, x, {}) for x in ailleurs]
     for nom, lecture, genre, ou, *motifs in _a_part():
         fichier = _dernier(*motifs)
         if fichier and (nom in noms or recent(fichier)):
             demandes.append((lecture, (_instance(fichier) or nom, _texte(fichier)), {"genre": genre, "fichier": fichier, "ou": ou}))
     for lecture, demande, suite in demandes:
-        try:
-            jeu = lecture(*demande)
-        except (OSError, ValueError, TypeError, KeyError):
-            continue  # fichier d'une autre forme : ne rien en dire
+        jeu = _essayer(lecture, *demande)
         if jeu and not (jeu.fichier and any(x.fichier == jeu.fichier for x in lus)):
             lus.append(jeu._replace(**suite))
+    for nom, dossier, fichier, projet in list(_oublies(lus, vus)):
+        jeu = _essayer(_unreal, nom, dossier) if dossier else _essayer(_regles_unreal, nom, fichier, rf"\{projet}\binaries\win".lower())
+        if jeu and jeu.genre:  # sans ses niveaux de qualité, ce n'est peut-être pas un jeu
+            lus.append(jeu)
+            tous += [(nom, dossier)] if dossier else []
     return lus, tous
+
+
+def _essayer(lecture, *demande):
+    try:
+        return lecture(*demande)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None  # fichier d'une autre forme : ne rien en dire
 
 
 def recent(fichier):
