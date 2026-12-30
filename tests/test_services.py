@@ -52,6 +52,13 @@ class Trouver(unittest.TestCase):
     def test_adresses_locales(self):
         self.assertEqual([ip for ip in ("192.168.1.1", "10.0.0.1", "172.20.0.1", "127.0.0.1", "172.40.0.1", "8.8.8.8") if publique(ip)], ["172.40.0.1", "8.8.8.8"])
 
+    def test_jeux_de_chaque_magasin(self):
+        """Reconnus à leur dossier, même si Windows ne les a pas dans sa liste. Pas les lanceurs."""
+        jeux = (r"C:\Program Files\EA Games\STAR WARS Battlefront II\starwarsbattlefrontii.exe", r"D:\SteamLibrary\steamapps\common\Jedi\Jedi.exe", r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Star Wars Outlaws\Outlaws.exe", r"C:\XboxGames\Jedi\Content\Jedi.exe", r"C:\GOG Galaxy\Games\KOTOR\swkotor.exe")
+        lanceurs = (r"C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe", r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe", r"C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe")
+        with mock.patch.object(services, "nom_lisible", lambda _: "Partie"):
+            self.assertEqual([nom_service(x, set()) for x in jeux + lanceurs], ["Partie"] * len(jeux) + [None] * len(lanceurs))
+
     def test_programme_ordinaire(self):
         self.assertIsNone(nom_service(self.CHEMINS[3], set()))
 

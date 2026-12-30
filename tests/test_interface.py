@@ -109,7 +109,7 @@ class TestFenetre(unittest.TestCase):
         self.journal = Journal(self.dossier)
         self.journal.regler("theme", "sombre")
         self.journal.regler("visite", "vue")  # elle a ses propres essais, dans test_visite.py
-        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False)):
+        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False), mock.patch.object(surveille, "_plein_ecran", lambda verrouille=True: False)):
             quoi.start()
             self.addCleanup(quoi.stop)
         self.addCleanup(gc.collect)
@@ -117,7 +117,7 @@ class TestFenetre(unittest.TestCase):
     def fausse(self, *_):
         s = mock.Mock(journal=self.journal, sorties=queue.Queue(), reseau={})
         s.en_test.is_set.return_value = False
-        s.detecteur.incident = None
+        s.detecteur.incident = s.parties.partie = None
         return s
 
     def ouvrir(self):

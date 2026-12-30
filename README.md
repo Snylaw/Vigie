@@ -18,7 +18,7 @@ Tu peux dire non : Vigie marche quand même, et les écrans où il manque te pro
 
 ## Mises à jour
 
-Vigie regarde ici toutes les 2 minutes s'il existe une nouvelle version. Elle ne télécharge que ce qui a changé, puis se relance toute seule quand ça ne te gêne pas, jamais pendant une partie. Chaque version est signée, et Vigie refuse un fichier modifié.
+Vigie regarde ici toutes les 2 minutes s'il existe une nouvelle version. Elle ne télécharge que ce qui a changé, puis se relance toute seule quand ça ne te gêne pas, jamais pendant une partie ni devant un film en plein écran. Chaque version est signée, et Vigie refuse un fichier modifié.
 
 ## Le son
 
