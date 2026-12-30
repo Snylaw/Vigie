@@ -129,7 +129,7 @@ class TestBulle(Dossier):
     def setUp(self):
         super().setUp()
         self.jeu, self.film, self.absent, self.etat, self.plus_tard = False, False, 0, "normal", []
-        f = self.f = types.SimpleNamespace(dossier=self.dossier, bulle=None, alertes=[], alerte_attend=False, patience=surveille.PATIENCE, ecran="disques", state=lambda: self.etat, colorer_menu=mock.Mock(), surveillance=mock.Mock(), aller=mock.Mock(), ouvrir=mock.Mock())
+        f = self.f = types.SimpleNamespace(dossier=self.dossier, bulle=None, alertes=[], alerte_attend=False, patience=surveille.PATIENCE, ecran="disques", state=lambda: self.etat, colorer_menu=mock.Mock(), surveillance=mock.Mock(), veille=mock.Mock(), aller=mock.Mock(), ouvrir=mock.Mock())
         f._en_jeu = lambda: self.jeu
         f.after = lambda ms, quoi: self.plus_tard.append((ms // 1000, quoi))
         f._montrer_bulle = mock.Mock()
@@ -253,7 +253,7 @@ class TestBulle(Dossier):
     def test_menu(self):
         """L'icône de Disques prend la couleur d'alerte, même depuis un autre écran."""
         for alertes, panne, voulu in (([], False, []), ([alerte()], False, ["disques"]), ([alerte()], True, ["connexion", "disques"])):
-            f = mock.Mock(ecran="connexion", en_panne=panne, alertes=alertes, c=surveille.COULEURS)
+            f = mock.Mock(ecran="connexion", en_panne=panne, alertes=alertes, incident_grave=False, c=surveille.COULEURS)
             F.colorer_menu(f)
             self.assertEqual([x.args[0] for x in f.menu.changer.call_args_list if x.kwargs["couleur"] == "alerte"], voulu)
 

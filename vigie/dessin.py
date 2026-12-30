@@ -1561,7 +1561,7 @@ class Menu(tk.Canvas):
         self.repeindre()
 
     def nouveau(self, cle, oui):
-        """Une étiquette « New » au bout de la ligne ; menu réduit, un point sur l'icône."""
+        """Une étiquette « New » au bout de la ligne ; menu réduit, ou nom trop long pour elle, un point sur l'icône."""
         (self.neufs.add if oui else self.neufs.discard)(cle)
         if not oui:
             self.delete(f"new:{cle}", f"mot:{cle}")
@@ -1588,7 +1588,8 @@ class Menu(tk.Canvas):
         if not self.find_withtag(image):
             self.create_image(0, 0, tags=image)
             self.create_text(0, 0, text="New", font=police(8, True), tags=mot)
-        large, hauteur = (px(8), px(8)) if self.pli else (px(36), px(16))
+        point = self.pli or self.bbox(f"n:{cle}")[2] > self.winfo_width() - px(50) > 0
+        large, hauteur = (px(8), px(8)) if point else (px(36), px(16))
         ample = hauteur * 0.25  # ce que le contour s'écarte au plus
         marge = math.ceil(ample) + 1  # l'image garde sa taille : seul le contour bouge
         dessin = large, hauteur, self._derriere(haut), c["accent"], round(self.pouls, 3)
@@ -1600,10 +1601,10 @@ class Menu(tk.Canvas):
             self.photos[image] = plan.vers(self.photos.get(image))
             self.itemconfigure(image, image=self.photos[image])
         milieu = haut + px(self.LIGNE) // 2
-        x, y = (px(31), milieu - px(9)) if self.pli else (self.winfo_width() - px(28), milieu)
+        x, y = (px(31), milieu - px(9)) if point else (self.winfo_width() - px(28), milieu)
         self.coords(image, x, y)
         self.coords(mot, x, y)
-        self._ecrire(mot, fill=c["sur_accent"], state="hidden" if self.pli else "normal")
+        self._ecrire(mot, fill=c["sur_accent"], state="hidden" if point else "normal")
 
     def _moutonner(self, plan, marge, large, hauteur, ample, couleur):
         """Des bosses de nuage tout autour, chacune à son rythme. Au début et à la fin, elles restent dedans : la forme est nette."""

@@ -2,7 +2,7 @@
 
 # Vigie
 
-Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il désinstalle aussi un logiciel et nettoie ses restes (dossiers, registre, raccourcis, services, tâches), après ton accord, en gardant tes sauvegardes de jeu. Les applications du Microsoft Store y sont aussi, et la liste s'exporte. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
+Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il désinstalle aussi un logiciel et nettoie ses restes (dossiers, registre, raccourcis, services, tâches), après ton accord, en gardant tes sauvegardes de jeu. Les applications du Microsoft Store y sont aussi, et la liste s'exporte. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Son Centre des incidents note tout seul ce qui plante, rame ou casse, dit pourquoi, et quoi faire. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
 
 ## Installer
 
@@ -26,9 +26,15 @@ L'onglet Son règle ton casque et ton micro : des réglages tout prêts, tes pro
 
 « Partage Discord » donne deux volumes à ce que tu partages : un pour toi, un pour ceux qui te regardent. Tu l'actives une fois ; ensuite, ça se met en route tout seul dès que tu partages un jeu, une appli ou ton écran sur Discord, et ça s'arrête avec le partage. Pendant ce temps, tes applis jouent sur une sortie audio que tu n'écoutes pas (prise optique, son d'un écran…) et Vigie te les rejoue dans ton casque, avec 2 centièmes de seconde de retard et en stéréo. Rien à installer.
 
+## Le Centre des incidents
+
+Vigie surveille ton PC en continu : écrans bleus, coupures, plantages, programmes figés, ralentissements, pilotes, services, mises à jour, réseau, disques, mémoire, chaleur de la carte graphique. Elle lit ce que Windows note dans ses journaux, et regarde elle-même ce qu'il ne note pas. Chaque problème a sa fiche : un numéro, ses dates, sa cause probable, sa gravité, les journaux et rapports de Windows, une solution, et son statut. Un problème qui revient est signalé, et un problème passé se referme tout seul.
+
+Après un écran bleu ou une coupure, elle reconstitue ce qui s'est passé au redémarrage. Quand Windows ne dit pas d'où vient une erreur, elle l'écrit au lieu d'inventer une cause. Elle ne répare jamais rien sans ton accord.
+
 ## Tes données
 
-Les mesures restent sur ton PC. Vigie ne les envoie à personne. Quand tu testes ton micro, l'enregistrement reste en mémoire, puis il est effacé.
+Les mesures et les incidents restent sur ton PC. Vigie ne les envoie à personne. Une fiche que tu copies peut contenir le nom de ton compte Windows ou de ton Wi-Fi : relis-la avant de l'envoyer. Quand tu testes ton micro, l'enregistrement reste en mémoire, puis il est effacé.
 
 ## Le code
 
@@ -49,6 +55,7 @@ Dans `vigie/`, on s'y retrouve ainsi :
 - **Les jeux et les performances :** `performances`, `comparaison`, `photo`, `jeu`, `reglages_jeux`, `optimiser_jeux`, `priorites`.
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
 - **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`, `desinstaller`, `page_desinstaller`, `liste_dessinee`.
+- **Le Centre des incidents :** `veille` (la surveillance), `evenements` (lit les journaux de Windows), `enquete` (explique une erreur, reconstitue un plantage du PC), `incidents` (la base), `page_incidents`.
 - **L'onglet Composants :** `atelier`, `composants`, `configurateur`, `pieces`.
 - **L'onglet Son :** `egaliseur` (réglages et codes), `apo` (le moteur), `son` (la démo et l'essai du micro). Pour le partage à deux volumes : `direct` (voit quand Discord partage), `partage`, `renvoi` (le programme à part qui rejoue le son), `detours` (la sortie de chaque appli), `wasapi`.
 - **Le reste :** `demarrage` (emplacements et raccourcis), `droits` et `acces` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).

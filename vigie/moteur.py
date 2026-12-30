@@ -777,6 +777,7 @@ class Surveillance:
         choix = self.journal.reglages()
         self.bande = Bande(self.carte, self.journal, voisins_wifi, lambda: any(ping(c) is not None for c in CIBLES_INTERNET), lambda nom: self.sorties.put(("bande", nom)))
         self.bande.active = "bande" in choix
+        self.veille = None  # veille.Veille : les incidents de tout le PC. La fenêtre la donne
         self.calme = 0  # secondes de suite où une petite coupure ne se verrait pas
         self.energie = Energie(lambda mode: self.journal.regler("energie_avant", mode))
         self.carte.stable, self.priorites.actif, self.energie.choix = "wifi" in choix, "priorite" in choix, choix.get("energie", "")
@@ -887,6 +888,8 @@ class Surveillance:
                 incident.recherche = (demandeur(fin) or "oui") if fin else ""
             self.journal.incident(incident)
             self.sorties.put(("fini", incident, self.journal.fiche(incident)))
+            if self.veille:
+                self.veille.connexion(self.journal.fiche(incident))
 
     def _mesurer_pc(self, m):
         processus, m.jeu = self.parties.jeu_devant(self.services.jeux)
@@ -984,6 +987,8 @@ class Surveillance:
             m.services = {s.nom: v for s, v in zip(services, temps_services)}
             self.calme = self.calme + 1 if m.net is not None and recu < CALME_RECU and envoye < CALME_ENVOYE else 0
             self._mesurer_pc(m)
+            if self.veille:
+                self.veille.mesurer(m)
             if classer(m)[0] == OK and t >= juger_apres:
                 m.rame = next(iter([s.nom for s, v in zip(services, temps_services) if s.ajouter(v)]), None)
             ligne_en_panne = classer(m)[0] == LIGNE

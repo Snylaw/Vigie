@@ -18,6 +18,7 @@ from unittest import mock
 import dessin
 import diagnostic
 import egaliseur
+import incidents
 import moniteurs
 import orbite
 import surveille
@@ -110,7 +111,7 @@ class TestFenetre(unittest.TestCase):
         self.journal = Journal(self.dossier)
         self.journal.regler("theme", "sombre")
         self.journal.regler("visite", "vue")  # elle a ses propres essais, dans test_visite.py
-        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False), mock.patch.object(surveille, "_plein_ecran", lambda verrouille=True: False)):
+        for quoi in (mock.patch.object(surveille, "Surveillance", self.fausse), mock.patch.object(surveille, "Veille", self.fausse_veille), mock.patch.object(surveille.plateau, "Plateau", lambda *_: mock.Mock(raccourci="", present=True)), mock.patch.object(surveille.acces, "garde", lambda: False), mock.patch.object(surveille.acces, "a_demander", lambda _: False), mock.patch.object(surveille.demarrage, "actif", lambda: False), mock.patch.object(surveille, "_plein_ecran", lambda verrouille=True: False)):
             quoi.start()
             self.addCleanup(quoi.stop)
         self.addCleanup(gc.collect)
@@ -120,6 +121,10 @@ class TestFenetre(unittest.TestCase):
         s.en_test.is_set.return_value = False
         s.detecteur.incident = s.parties.partie = None
         return s
+
+    def fausse_veille(self, dossier, dire, *_):
+        """Sa base est vraie, mais vide : aucun essai ne lit les journaux du PC."""
+        return mock.Mock(registre=incidents.Registre(dossier), dire=dire)
 
     def ouvrir(self):
         f = surveille.Fenetre(self.dossier)
@@ -149,8 +154,44 @@ class TestFenetre(unittest.TestCase):
             f.update()
             self.assertEqual(f.ecran_actuel([ici, la]), la)
 
+    def test_un_incident_grave(self):
+        """Une bulle, le menu en alerte ; un clic ouvre la fiche. Tout le reste ne fait que mettre l'écran à jour."""
+        f = self.ouvrir()
+        registre = f.veille.registre
+        c = incidents.Constat("bleu:1", incidents.BLEU, "Windows", "Écran bleu (1)", "D", "Cause", incidents.CRITIQUE, "S", "", "", datetime.now().replace(microsecond=0))
+        (n,) = registre.noter([c])
+        f.veille.dire([])
+        f._traiter()
+        self.assertEqual((f.bulle, f.incident_grave), (None, False))
+        f.veille.dire([registre.fiche(n)])
+        f._traiter()
+        self.assertTrue(f.incident_grave)
+        self.assertIn("Écran bleu (1)", [x["text"] for x in f.bulle.winfo_children()])
+        self.assertEqual(f.menu.lignes["centre"][3], "alerte")
+        f._ouvrir_incident_grave(n)
+        fin = time.monotonic() + 5
+        while f.ecrans["centre"].ouverte != n and time.monotonic() < fin:
+            f.after(10, f.quit)
+            f.mainloop()
+        self.assertEqual((f.ecran, f.ecrans["centre"].ouverte, f.incident_grave), ("centre", n, False))
+        self.assertIsNone(f.menu.lignes["centre"][3])
+
+    def test_les_messages_coupes_taisent_la_bulle(self):
+        """L'incident reste noté, et le menu le montre."""
+        self.journal.regler("messages", "non")
+        f = self.ouvrir()
+        f._incidents_changes([mock.Mock(titre="T", cause="C", gravite=0, numero=1)])
+        self.assertEqual((f.bulle, f.incident_grave), (None, True))
+
+    def test_new_sur_un_nom_long(self):
+        """« Centre des incidents » prend toute sa ligne : un point sur l'icône, sans rien recouvrir."""
+        f = self.ouvrir()
+        f.menu.repeindre()
+        self.assertEqual([f.menu.itemcget(f"mot:{x}", "state") for x in ("centre", "desinstaller")], ["hidden", "normal"])
+
     def test_new_sur_desinstaller_une_seule_fois(self):
         """Le premier clic retire l'étiquette et lance la mini-présentation ; ni l'une ni l'autre ne reviennent."""
+        self.journal.regler("centre_vu", "oui")
         f = self.ouvrir()
         self.assertIn("desinstaller", f.menu.neufs)
         self.assertIsNotNone(f.menu.battement)  # elle se rappelle à l'œil
@@ -192,8 +233,8 @@ class TestFenetre(unittest.TestCase):
     def test_chaque_page_porte_son_nom(self):
         """Le même que dans le menu, puis ce qui s'y passe, en dessous."""
         f = self.ouvrir()
-        for cle, nom in (("performances", "Performances"), ("optimiser", "Optimisation"), ("config", "Composants"), ("son", "Son"), ("plantages", "Plantages"), ("demarrage", "Démarrage"), ("disques", "Disques"), ("logiciels", "Logiciels"), ("desinstaller", "Désinstaller"), ("pilotes", "Pilotes")):
-            champ = f.ecrans[cle]().champ
+        for cle, nom in (("centre", "Centre des incidents"), ("performances", "Performances"), ("optimiser", "Optimisation"), ("config", "Composants"), ("son", "Son"), ("plantages", "Plantages"), ("demarrage", "Démarrage"), ("disques", "Disques"), ("logiciels", "Logiciels"), ("desinstaller", "Désinstaller"), ("pilotes", "Pilotes")):
+            champ = f._construire_ecran(cle).champ  # Vigie a pu le préparer d'avance
             self.assertEqual(champ.nom["text"], nom)
             for etat in ("ok", "alerte", "panne"):
                 champ.dire("Verdict", "Détail", etat)
@@ -204,7 +245,7 @@ class TestFenetre(unittest.TestCase):
         self.assertLessEqual({"Performances", "Composants", "Pilotes"}, set(noms))
 
     def test_le_menu_tient_dans_la_plus_petite_fenetre(self):
-        """Onze écrans au-dessus des Paramètres, menu déplié ou réduit."""
+        """Douze écrans au-dessus des Paramètres, menu déplié ou réduit."""
         f = self.ouvrir()
         f.geometry("{}x{}".format(*f.minsize()))
         for _ in range(2):
