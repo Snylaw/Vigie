@@ -233,9 +233,13 @@ def _mettre_petite_carte(valeur):
     voulus = [] if valeur == VIDE else valeur.split("|")
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _CHOIX_CARTE, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as cle:
         for chemin in {*voulus, *jeux_sur_la_petite_carte()}:
-            actuel = str(winreg.QueryValueEx(cle, chemin)[0])
+            try:
+                actuel = str(winreg.QueryValueEx(cle, chemin)[0])
+            except FileNotFoundError:  # retiré des préférences graphiques depuis : ce choix-là reste
+                continue
             choix = _ECONOME if chemin in voulus else _PUISSANTE
-            winreg.SetValueEx(cle, chemin, 0, winreg.REG_SZ, re.sub(r"GpuPreference=\d;", choix, actuel))
+            neuf = re.sub(r"GpuPreference=\d;", choix, actuel) if "GpuPreference=" in actuel else actuel + choix
+            winreg.SetValueEx(cle, chemin, 0, winreg.REG_SZ, neuf)
 
 
 def _fiche_nvidia(numero, valeur):
@@ -323,11 +327,11 @@ def _mettre_horloge(valeur):
 
 
 CORRECTIONS = {
-    "processeur": Correction("Processeur sans bride", _processeur_libre, *_energie(PROCESSEUR, PLAFOND, TURBO)),
-    "wifi_eco": Correction("Wi-Fi sans économie d'énergie", lambda avant: f"0@{avant.split('@')[1]}", *_energie(WIFI, SOMMEIL_WIFI)),
+    "processeur": Correction("Processeur sans bride", _processeur_libre, *_energie(PROCESSEUR, PLAFOND, TURBO), relire=False),  # lire() suit le mode choisi, pas celui qu'on a réglé ; mettre() lève si Windows refuse
+    "wifi_eco": Correction("Wi-Fi sans économie d'énergie", lambda avant: f"0@{avant.split('@')[1]}", *_energie(WIFI, SOMMEIL_WIFI), relire=False),
     "economie": Correction("PC sans économie d'énergie", _sans_economie, _lire_economie, _mettre_economie),
     "position": Correction("Bloquer la localisation", "Deny", _lire_position, _mettre_position),
-    "petite_carte": Correction("Jeux sur la bonne carte graphique", VIDE, _lire_petite_carte, _mettre_petite_carte),
+    "petite_carte": Correction("Jeux sur la bonne carte graphique", VIDE, _lire_petite_carte, _mettre_petite_carte, relire=False),  # un jeu retiré depuis ne se relit pas
     "gsync": Correction("G-Sync", "oui", _lire_gsync, _mettre_gsync),
     "gsync_commun": Correction("G-Sync permis dans le pilote", "1", *_nvidia(oublis.GSYNC), r"absent|[012]"),
     "limite": Correction("Sans limite d'images NVIDIA", ABSENT, *_nvidia(oublis.LIMITE), r"absent|\d{1,4}"),
@@ -502,13 +506,22 @@ def corriger(cles, journal, en_plus=()):
     a_faire = {cle: v for cle, v in voulues.items() if avant[cle] != v}
     faites, raison = _appliquer(a_faire, en_plus)
     for cle in a_faire:
-        if cle in faites:
+        if cle in faites or _a_change(cle, avant[cle]):  # fait à moitié, ou pas fini à temps : il faut pouvoir revenir
             retenir(cle, avant[cle], journal)
     return [x for x in (*voulues, *en_plus) if x in faites or x in voulues and x not in a_faire], raison
 
 
+def _a_change(cle, avant):
+    try:
+        return CORRECTIONS[cle].lire() != avant
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def retenir(cle, avant, journal):
     """Garde ce qu'il y avait avant Vigie, pour pouvoir y revenir."""
+    if cle == "petite_carte" and (deja := journal.reglages().get(f"avant_{cle}")):  # un jeu de plus : annuler rend aussi les précédents
+        avant = "|".join(sorted({*deja.split("|"), *avant.split("|")} - {VIDE})) or VIDE
     journal.regler(f"avant_{cle}", avant)
     _dater(cle, journal)
 
@@ -625,6 +638,12 @@ def rendre_rythme(ecran):
     if avant:
         minuteur.cancel()
         _changer(ecran, avant, 0)
+
+
+def rendre_les_essais():
+    """Vigie se ferme : un rythme que personne n'a confirmé ne doit pas rester."""
+    for ecran in list(_a_garder):
+        rendre_rythme(ecran)
 
 
 def ecrans_regles(journal):

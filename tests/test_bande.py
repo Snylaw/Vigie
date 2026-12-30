@@ -125,6 +125,16 @@ class TestOrdre(Base):
         b.annuler()
         self.assertEqual((self.w.noms, self.journal.reglages(), b.active), (PROFILS, {}, False))
 
+    def test_ordre_refuse(self):
+        b = self.monter()
+        b.activer(b.voir(LENTE))
+        self.w.ordre_fige = True
+        self.assertFalse(b.annuler())
+        self.assertEqual(self.journal.reglages(), {"bande_ranges": "Box\tBox_5GHz"})
+        self.w.ordre_fige = False
+        self.assertTrue(b.annuler())
+        self.assertEqual((self.w.noms, self.journal.reglages()), (PROFILS, {}))
+
     def test_sa_propre_gene_ne_compte_pas(self):
         """Changer l'ordre fait chercher Windows (330 ms pendant 3 s, mesuré le 25/12/2026) : ce n'est pas un incident."""
         b = self.monter()

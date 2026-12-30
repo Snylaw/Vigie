@@ -15,7 +15,7 @@ import sante
 from dessin import COULEURS, FOND, Bouton, LeLien, Panneau, chiffre, icone, lier, melange, police
 from lisse import Planche
 from mouvement import animations, animer, arreter, deplier, en_vue, occupe, peindre, remplacer, visible
-from page_liste import GUETTER_MS, MARGE, Carte, PageListe
+from page_liste import GUETTER_MS, MARGE, Carte, PageListe, TeteRepliable
 
 
 class Chiffres(tk.Canvas):
@@ -261,13 +261,13 @@ class CarteDisque(Montant):
         for y, _, part in rangs:
             plan.rectangle(px(16), y + px(20), large - px(32), px(5), px(2.5), melange(teinte, c["texte"], 0.12))
             plan.rectangle(px(16), y + px(20), max(px(5), (large - px(32)) * part * self.monte), px(5), px(2.5), c["alerte" if part > PRESQUE_PLEIN else "accent"])
+        plan.disque(px(19.5), monte + px(75.5), px(3.5), etat)
         self.photo = plan.vers(self.photo)
         self.delete("all")
         self.create_image(0, 0, anchor="nw", image=self.photo)
         gras, petit = police(11, True), police(9)
         self.create_text(px(68), monte + px(18), anchor="nw", text=_court(d.nom, gras, large - px(78)), font=gras, fill=c["texte"])
         self.create_text(px(68), monte + px(40), anchor="nw", text=f"{d.genre} · {sante.capacite(d.taille)}", font=petit, fill=c["doux"])
-        self.create_oval(px(16), monte + px(72), px(23), monte + px(79), fill=etat, width=0)
         self.create_text(px(30), monte + px(75), anchor="w", text=ETATS[self.verdict.etat], font=police(9, True), fill=etat)
         if not self.lecteurs:
             self.create_text(large // 2, milieu, text="Pas de lettre : Windows\nne l'ouvre pas.", font=petit, fill=c["doux"], justify="center")
@@ -385,7 +385,7 @@ def _infos(disque):
         return details.Details([details.Info("Erreur", f"{type(erreur).__name__} : {erreur}")], [], "")
 
 
-class PageDisques(PageListe):
+class PageDisques(TeteRepliable, PageListe):
     """La santé se lit en un instant, et à chaque ouverture ; peser les dossiers est bien plus long, et refait une fois par jour. La première fois, tout s'affiche ensemble, après le cercle."""
 
     def __init__(self, parent, app, vus):
@@ -402,6 +402,18 @@ class PageDisques(PageListe):
         self.cartes, self.sous = [], None
         self.puces = tk.Frame(self.champ.titre.master, bg=FOND)
         self.guet = None  # le prochain coup d'œil aux dessins qui attendent de se remplir
+        self._replier_la_tete()
+
+    def _zone(self):
+        self.corps = tk.Frame(self, bg=self.app.c["fond"])  # ce qui glisse par-dessus le titre
+        zone = self.app.defilant(self.corps)
+
+        def defile(haut, bas):  # ce qui arrive à l'écran peut se remplir : inutile de le guetter en continu
+            zone.barre.set(haut, bas)
+            self.guetter_montees()
+
+        zone.toile.configure(yscrollcommand=defile)
+        return zone
 
     # ------------------------------------------------------------ remplissages
 
@@ -425,12 +437,14 @@ class PageDisques(PageListe):
             if x.venue or x.winfo_width() <= 40:  # pas encore mis en page : il se signalera
                 continue
             if animations():
-                if not visible(self):
-                    attente = 400
+                if not visible(self):  # recouverte : montrer() reprendra ; fenêtre réduite : rien ne le dira
+                    attente = None if getattr(self, "dessous", False) else 1000
                     break
+                if occupe(x):
+                    attente = 60
+                    continue
                 boite = en_vue(x)
-                if occupe(x) or boite[3] - boite[1] < self.app.px(20):
-                    attente = attente or 60
+                if boite[3] - boite[1] < self.app.px(20):  # hors champ : le défilement préviendra
                     continue
             prets.append(x)
         if prets and animations():
@@ -453,6 +467,7 @@ class PageDisques(PageListe):
     def montrer(self):
         pesait = self.en_cours
         super().montrer()
+        self.guetter_montees()
         if (pesait or not self.en_cours) and not self.lecture:  # une vérification qui commence la lit elle-même
             self.lecture = threading.Thread(target=self._lire_sante, daemon=True)
             self.lecture.start()

@@ -116,6 +116,13 @@ ETAPES = (
 )
 
 
+# Au premier clic sur « Désinstaller », tant que son étiquette « New » est là.
+NOUVEAUTE = (
+    Etape((("Nouveau : j'enlève un logiciel,\nrestes compris.", "joie"),), "desinstaller", lambda app: _ligne(app, app.menu, "desinstaller")),
+    Etape((("Clique « Désinstaller », puis\ncoche ce que je dois nettoyer.", "clin"),), "desinstaller", lambda app: _autour(app, app.pile.devant, marge=0), suite="Compris"),
+)
+
+
 def etapes(app):
     """Sans celle de la croix, pour qui a choisi qu'elle arrête Vigie."""
     return [e for e in ETAPES if e.ou is not _croix or app.reglages().get("croix") != "quitter"]
@@ -657,14 +664,14 @@ class Guide(Visage, Mascotte):
 
 
 class Visite(tk.Toplevel):
-    """Une fenêtre invisible qui garde la souris et le clavier, le voile et le guide. `fin()` : la visite a été faite jusqu'au bout. `rang` : l'étape où commencer."""
+    """Une fenêtre invisible qui garde la souris et le clavier, le voile et le guide. `fin()` : la visite a été faite jusqu'au bout. `rang` : l'étape où commencer. `courte` : d'autres étapes que la visite entière."""
 
-    def __init__(self, app, fin, rang=0):
+    def __init__(self, app, fin, rang=0, courte=None):
         super().__init__(app)
         bruits.preparer_la_visite()
         self.withdraw()
         self.overrideredirect(True)
-        self.app, self.px, self.fin, self.etapes = app, app.px, fin, etapes(app)
+        self.app, self.px, self.fin, self.courte, self.etapes = app, app.px, fin, bool(courte), courte or etapes(app)
         self.rang, self.change, self.a_peindre, self.compte = min(rang, len(self.etapes) - 1), False, None, None
         self.voilee = self.onde = self.temps = 0.0  # `temps` : de 0 à 1, puis la visite avance seule
         self.trou = self._milieu()

@@ -106,4 +106,5 @@ def annuler(cle, journal):
     avant = journal.reglages().get(f"avant_{cle}")
     if avant:
         _mettre(cle, None if avant == "absent" else avant)
-        journal.regler(f"avant_{cle}", "")
+        if cle != "touches" or _raccourcis() == avant:  # les touches se refusent sans le dire ; le registre, lui, lève
+            journal.regler(f"avant_{cle}", "")

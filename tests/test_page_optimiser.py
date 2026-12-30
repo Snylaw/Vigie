@@ -508,6 +508,12 @@ class TestJeux(Base):
 
 
 class TestPage(Base):
+    def test_changer_de_theme(self):
+        self.ouvrir()
+        self.p.images = {"a": 1}
+        self.p.repeindre()
+        self.assertEqual(self.p.images, {})
+
     def test_verifier_maintenant(self):
         """Le bouton relance la vérification, sous le cercle."""
         p = self.ouvrir()
@@ -610,6 +616,13 @@ class TestPage(Base):
         for _ in range(5):
             self.remplir()
         self.assertEqual(compte(), avant)
+
+
+class TestAccord(unittest.TestCase):
+    def test_arrete_en_route_on_reverifie(self):
+        accord = mock.Mock()
+        page_optimiser.Accord.finir(accord, False, "Une erreur.")
+        self.assertIs(accord.page.a_relire, True)
 
 
 if __name__ == "__main__":

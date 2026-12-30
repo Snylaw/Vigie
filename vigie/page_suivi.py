@@ -2,10 +2,12 @@
 
 import re
 import tkinter as tk
+import tkinter.font
 from datetime import date, timedelta
 
-from dessin import COULEURS, FOND, Panneau, melange
-from mouvement import animer
+from dessin import COULEURS, FOND, VITE, Panneau, melange, police
+from lisse import Planche
+from mouvement import animer, arreter, regulier
 from page_cartes import COCHE, Jauge, PageCartes, Pastille, Suivie
 from plantages import ANCIEN, GRAVE, RECENT_J
 
@@ -21,11 +23,13 @@ def _mo(mo):
 
 
 class Frise(tk.Canvas):
-    """Les trente derniers jours, un bâton par jour : on voit quand ça a planté. La souris dit le jour."""
+    """Les trente derniers jours, un bâton par jour : on voit quand ça a planté. Sur un bâton, une bulle dit le jour."""
 
     def __init__(self, parent, app, ages):
-        super().__init__(parent, bg=parent["bg"], highlightthickness=0, height=app.px(78), width=app.px(120))
+        super().__init__(parent, bg=parent["bg"], highlightthickness=0, height=app.px(84), width=app.px(120))
         self.app, self.part, self.sous = app, 0.0, None
+        self.dernier, self.place_bulle, self.voile = 0, 0.0, 0.0  # le bâton de la bulle, où elle est, ce qu'on en voit
+        self.lettres = tkinter.font.Font(font=police(9, True))
         self.jours = [sum(x == age for x in ages) for age in range(RECENT_J - 1, -1, -1)]  # du plus ancien à aujourd'hui
         self.bind("<Configure>", lambda _: self.repeindre())
         self.bind("<Map>", lambda _: animer(self, "part", 1.0, self.repeindre, 0.8))
@@ -34,15 +38,22 @@ class Frise(tk.Canvas):
 
     def viser(self, jour):
         jour = None if jour is None else max(0, min(RECENT_J - 1, jour))
-        if jour != self.sous:
-            self.sous = jour
-            self.repeindre()
+        if jour == self.sous:
+            return
+        self.sous = jour
+        if jour is not None:
+            self.dernier = jour
+            if not self.voile:  # elle apparaît sur place ; ensuite elle glisse d'un bâton à l'autre
+                arreter(self, "place_bulle")
+                self.place_bulle = float(jour)
+            animer(self, "place_bulle", float(jour), self.repeindre, VITE)
+        animer(self, "voile", float(jour is not None), self.repeindre, 0.18 if jour is None else 0.26, allure=regulier)
+        self.repeindre()
 
     def dit(self):
-        if self.sous is None:
-            return f"Les {RECENT_J} derniers jours"
-        n, jour = self.jours[self.sous], date.today() - timedelta(RECENT_J - 1 - self.sous)
-        return f"Le {jour:%d/%m} : {f'{n} plantage' + 's' * (n > 1) if n else 'rien'}"
+        n, jour = self.jours[self.dernier], date.today() - timedelta(RECENT_J - 1 - self.dernier)
+        quand = "Aujourd'hui" if self.dernier == RECENT_J - 1 else f"Le {jour:%d/%m}"
+        return f"{quand} : {f'{n} plantage' + 's' * (n > 1) if n else 'rien'}"
 
     def repeindre(self):
         px, large, haut = self.app.px, self.winfo_width(), int(self["height"])
@@ -51,14 +62,30 @@ class Frise(tk.Canvas):
             return
         pas, bas, fond = large / RECENT_J, haut - px(8), self["bg"]
         sommet, gros = max(1, max(self.jours)), min(px(12), pas * 0.6)
-        for i, n in enumerate(self.jours):
+        longs = [max(0.01, (bas - px(40)) * n / sommet * self.part) for n in self.jours]
+        plan = Planche(large, haut, fond)
+        for i, (n, long) in enumerate(zip(self.jours, longs)):
             x = pas * (i + 0.5)
             couleur = COULEURS["panne"] if n else melange(fond, COULEURS["ok"], 0.55)
-            if i == self.sous:
-                couleur = melange(couleur, COULEURS["texte"], 0.45)
-            long = (bas - px(26)) * n / sommet * self.part
-            self.create_line(x, bas, x, bas - max(0.01, long), width=gros, capstyle="round", fill=couleur)
-        self.create_text(0, 0, anchor="nw", text=self.dit(), font=("Segoe UI", 9), fill=COULEURS["doux"])
+            proche = self.voile * max(0.0, 1 - abs(i - self.place_bulle))  # le bâton sous la bulle grossit et s'éclaire
+            plan.traits([(x, bas, x, bas - long, melange(couleur, COULEURS["texte"], 0.35 * proche), 1)], gros + px(3) * proche)
+        mot = self._bulle(plan, pas, bas - longs[self.dernier] - gros / 2) if self.voile else None
+        self.photo = plan.vers(getattr(self, "photo", None))
+        self.create_image(0, 0, anchor="nw", image=self.photo)
+        if mot:
+            self.create_text(*mot[:2], text=self.dit(), font=self.lettres, fill=mot[2])
+
+    def _bulle(self, plan, pas, sommet):
+        """Au-dessus de son bâton, sans dépasser des bords ; elle monte un peu en apparaissant."""
+        px, fond, v = self.app.px, self["bg"], self.voile
+        x, demi, rayon = pas * (self.place_bulle + 0.5), self.lettres.measure(self.dit()) / 2 + px(2), px(12)
+        milieu = max(rayon + px(2), sommet - rayon - px(8)) + px(10) * (1 - v)
+        centre = max(demi + rayon, min(self.winfo_width() - demi - rayon, x))
+        teinte = melange(fond, COULEURS["texte"], 0.92 * v)
+        large = (demi + rayon) * (0.8 + 0.2 * v)  # elle s'ouvre en montant
+        plan.rectangle(centre - large, milieu - rayon, 2 * large, 2 * rayon, rayon, teinte)
+        plan.polygone([(x - px(5), milieu + rayon - 1), (x + px(5), milieu + rayon - 1), (x, milieu + rayon + px(5))], teinte)
+        return centre, milieu, melange(teinte, COULEURS["fond"], v)
 
 
 class PagePlantages(PageCartes):

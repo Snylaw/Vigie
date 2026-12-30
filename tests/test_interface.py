@@ -127,6 +127,31 @@ class TestFenetre(unittest.TestCase):
         self.addCleanup(f.quitter)
         return f
 
+    def test_new_sur_desinstaller_une_seule_fois(self):
+        """Le premier clic retire l'étiquette et lance la mini-présentation ; ni l'une ni l'autre ne reviennent."""
+        f = self.ouvrir()
+        self.assertIn("desinstaller", f.menu.neufs)
+        self.assertIsNotNone(f.menu.battement)  # elle se rappelle à l'œil
+        def pleins():
+            x = f.menu.photos["new:desinstaller"]
+            fond = x.get(0, 0)
+            return sum(x.get(i, j) != fond for i in range(x.width()) for j in range(x.height()))
+
+        repos = pleins()
+        f.menu.pouls = 0.5
+        f.menu._etiqueter("desinstaller")
+        self.assertGreater(pleins(), repos)  # le contour déborde en nuage
+        with mock.patch.object(f, "after", lambda ms, action, *x: action(*x) if action == f._presenter else tk.Misc.after(f, ms, action, *x)):
+            f._choisir_au_menu("desinstaller")
+        self.assertEqual((f.menu.neufs, f.reglages()["desinstaller_vu"], f.visite.courte, len(f.visite.etapes)), (set(), "oui", True, 2))
+        self.assertIsNone(f.menu.battement)
+        f._couper_visite()  # fenêtre réduite en route : elle ne reprendra pas
+        self.assertEqual((f.visite, f.visite_coupee), (None, False))
+        f._choisir_au_menu("connexion")
+        f._choisir_au_menu("desinstaller")
+        f.update()
+        self.assertIsNone(f.visite)
+
     def test_logo(self):
         """Dans le menu déplié, et sur chaque bulle : rouge quand c'est grave. Toujours à une taille prévue, jamais étiré."""
         f = self.ouvrir()
@@ -155,6 +180,17 @@ class TestFenetre(unittest.TestCase):
             self.assertEqual(champ.titre["fg"], dessin.COULEURS["texte"])
         noms = [f.menu.itemcget(x, "text") for x in f.menu.find_all() if f.menu.type(x) == "text"]
         self.assertLessEqual({"Performances", "Composants", "Pilotes"}, set(noms))
+
+    def test_le_menu_tient_dans_la_plus_petite_fenetre(self):
+        """Onze écrans au-dessus des Paramètres, menu déplié ou réduit."""
+        f = self.ouvrir()
+        f.geometry("{}x{}".format(*f.minsize()))
+        for _ in range(2):
+            f.update()
+            bas = f.menu.winfo_rooty() + f.menu.winfo_height()
+            self.assertLessEqual(bas, f.pied.winfo_rooty())
+            f._plier()
+            surveille.tout_finir(f)
 
     def test_les_details_de_la_connexion(self):
         """Un détail porte son nom et sa flèche de retour ; Échap, la flèche ou le menu ramènent au cercle."""

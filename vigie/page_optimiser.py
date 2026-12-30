@@ -328,6 +328,8 @@ class Accord(tk.Frame):
 
     def finir(self, reussi, phrase, *suites):
         self.page.recevoir(suites)
+        if not suites:  # arrêté en route : sans revérification, tout resterait « En attente »
+            self.page.a_relire = True
         self.page.raison = "" if reussi else phrase
         self.oui.activer(False, "Vigie revérifie…")
 

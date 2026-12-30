@@ -22,6 +22,15 @@ class TestCourbe(unittest.TestCase):
         self.assertEqual(entre([0, "#000000"], [10, "#ffffff"], 1), [10, "#ffffff"])
 
 
+class TestSansAnimation(unittest.TestCase):
+    def test_succeder_fait_quand_meme_le_changement(self):
+        racine, faits = tk.Tk(), []
+        self.addCleanup(racine.destroy)
+        with mock.patch.object(mouvement, "COUPE", True):
+            mouvement.succeder(racine, lambda: faits.append(1))
+        self.assertEqual(faits, [1])
+
+
 class TestAnimer(unittest.TestCase):
     def setUp(self):
         self.x = tk.Tk()
@@ -94,6 +103,13 @@ class TestAnimer(unittest.TestCase):
             self.battre(0)
             self.battre(1)
         self.assertEqual((self.x.valeur, self.x.report_callback_exception.call_count), (1.0, 1))
+
+    def test_defile(self):
+        """Ce qui est dans une zone qui défile attend ; ce qui est à côté, non. Relancée, l'animation ne perd pas d'image."""
+        h, zone = mouvement._horloge(self.x), tk.Frame(self.x)
+        dedans, dehors = tk.Frame(zone), tk.Frame(self.x)
+        h.lancer((zone, "haut"), mouvement._Animation(mock.Mock(), 1, None))
+        self.assertEqual((mouvement.defile(dedans), mouvement.defile(dehors)), (True, False))
 
     def test_une_fin_ratee_n_arrete_pas_l_horloge(self):
         """Ni un écran détruit pendant qu'il arrive : sa photo s'en va."""

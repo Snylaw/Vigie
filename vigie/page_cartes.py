@@ -5,9 +5,9 @@ import tkinter as tk
 
 from dessin import COULEURS, FOND, VITE, Panneau, chiffre, icone, lier, melange
 from lisse import Planche
-from mouvement import animer, arreter, deplier
+from mouvement import animer, arreter, defile, deplier, occupe
 from page_disques import Puce, suivre_sa_largeur
-from page_liste import Carte, PageListe
+from page_liste import Carte, PageListe, TeteRepliable
 from pilote_maj import RETOUR
 from pilotes import MAJ, PANNE
 
@@ -76,10 +76,12 @@ class Jauge(tk.Canvas):
         self.delete("all")
         if large <= self.haut:
             return
-        fond = COULEURS["texte"]
-        self.create_line(r, r, large - r, r, width=self.haut, capstyle="round", fill=melange(self["bg"], fond, 0.09))
+        plan = Planche(large, self.haut, self["bg"])
+        plan.rectangle(0, 0, large, self.haut, r, melange(self["bg"], COULEURS["texte"], 0.09))
         if self.part > 0:
-            self.create_line(r, r, r + (large - self.haut) * self.part, r, width=self.haut, capstyle="round", fill=COULEURS[self.couleur])
+            plan.rectangle(0, 0, self.haut + (large - self.haut) * self.part, self.haut, r, COULEURS[self.couleur])
+        self.photo = plan.vers(getattr(self, "photo", None))
+        self.create_image(0, 0, anchor="nw", image=self.photo)
 
 
 class Suivie(Carte):
@@ -129,6 +131,21 @@ class Tiroir(Panneau):
     def basculer(self):
         self.afficher(not self.ouvert)
         (self.page.ouverts.add if self.ouvert else self.page.ouverts.discard)(self.cle)
+        if self.ouvert:  # ce qui s'ouvre sous le bas de l'écran ne se verrait pas : la vue suit, une fois le dépliage fini
+            self.after(30, self._montrer_le_contenu)
+
+    def _montrer_le_contenu(self):
+        if not self.winfo_exists() or not self.ouvert:
+            return
+        if occupe(self):  # la photo du dépliage est encore devant : défiler dessous montrerait des lignes en double
+            self.after(30, self._montrer_le_contenu)
+            return
+        zone = self.page.zone
+        zone.update_idletasks()
+        haut = self.master.winfo_rooty() - zone.contenu.winfo_rooty()  # le groupe : son titre et ce qu'il contient
+        bas, visible, ici = haut + self.master.winfo_height(), zone.toile.winfo_height() - zone.couvert, zone.toile.canvasy(0)
+        if bas > ici + visible:
+            zone.mener(min(haut - self.page.app.px(8), bas - visible))
 
     def afficher(self, ouvert):
         self.ouvert = ouvert
@@ -144,7 +161,7 @@ class Tiroir(Panneau):
         self.chevron.configure(image=self.photo)
 
 
-class PageCartes(PageListe):
+class PageCartes(TeteRepliable, PageListe):
     """Le verdict en étiquettes, des tuiles qui vivent sous la souris, des groupes qui se déplient."""
 
     MONTE = 14
@@ -155,6 +172,18 @@ class PageCartes(PageListe):
         self.ouverts = set()  # les groupes dépliés, gardés d'une vérification à l'autre
         self.resultat = None
         self.lot, self.faits_du_lot = [], 0  # ce qu'un bouton « Tout » a mis en file
+        self._replier_la_tete()
+
+    def _zone(self):
+        self.corps = tk.Frame(self, bg=self.app.c["fond"])  # le bandeau et la zone qui défile
+        return self.app.defilant(self.corps)
+
+    def _montrer_bandeau(self):
+        super()._montrer_bandeau()
+        if self.bandeau.winfo_manager():  # sur le panneau, avec ce qui glisse
+            self.bandeau.pack(in_=self.corps, before=self.zone, pady=(self.app.px(10), 0))
+            self.bandeau.lift()
+        self._placer_le_corps()  # avec ou sans bandeau, le panneau ne se pose pas au même endroit
 
     def lancer(self, cacher=False):
         if not self.occupee:
@@ -200,9 +229,7 @@ class PageCartes(PageListe):
 
         def marges(x):
             i, n = tuiles.index(x), mises[0][0]
-            d = round(px(2) * x.gonfle)  # sous la souris elle grossit d'autant, sans déplacer ses voisines ni son texte
-            x.grid_configure(padx=((px(2) if i % n == 0 else px(5)) - d, (px(2) if i % n == n - 1 else px(5)) - d), pady=(px(2) - d, px(8) - d))
-            x.corps.pack_configure(padx=px(14) + d, pady=px(12) + d)
+            x.grid_configure(padx=(px(2) if i % n == 0 else px(5), px(2) if i % n == n - 1 else px(5)), pady=(px(2), px(8)))
 
         def ranger(large):
             if large < 40:
@@ -222,29 +249,29 @@ class PageCartes(PageListe):
         def tuile():
             x = Panneau(grille, px)
             tuiles.append(x)
-            x.gonfle, x.grossir = 0.0, lambda: marges(x)
             x.corps = tk.Frame(x, bg=x["bg"])
-            x.corps.pack(fill="both", expand=True)
+            x.corps.pack(fill="both", expand=True, padx=px(14), pady=px(12))
             ranger(self.zone.toile.winfo_width())
             return x.corps
 
         return tuile
 
     def _vivre(self, panneau):
-        """Sous la souris il s'éclaire ; une tuile grossit un peu, et son rond bat une fois."""
+        """Sous la souris il s'éclaire, et son rond bat une fois."""
         panneau.reagir()
         dessus = [False]
 
         def voir():
             if not panneau.winfo_exists():
                 return
+            if defile(panneau):
+                panneau.after(120, voir)
+                return
             sous = panneau.winfo_containing(*panneau.winfo_pointerxy())
             ici = sous is not None and f"{sous}.".startswith(f"{panneau}.")
             if ici == dessus[0]:
                 return
             dessus[0] = ici
-            if hasattr(panneau, "grossir"):
-                animer(panneau, "gonfle", float(ici), panneau.grossir, VITE)
             if ici:
                 for x in pastilles:
                     x.battre(1)

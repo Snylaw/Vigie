@@ -103,12 +103,14 @@ class Bande:
 
     def annuler(self):
         self.active = False
+        refuses = []
         for lente, rapide in self._ranges():
             noms = self.carte.profils()
-            if rapide in noms and lente in noms[noms.index(rapide) :]:
-                self._placer(rapide, noms.index(lente))
-        for x in ("bande", "bande_ranges"):
-            self.journal.regler(x, "")
+            if rapide in noms and lente in noms[noms.index(rapide) :] and not self._placer(rapide, noms.index(lente)):
+                refuses += [lente, rapide]
+        self.journal.regler("bande", "")
+        self.journal.regler("bande_ranges", "\t".join(refuses))  # gardés : un autre essai pourra les remettre
+        return not refuses
 
     # ------------------------------------------------------------ changer de réseau
 
