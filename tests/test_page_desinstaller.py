@@ -8,7 +8,7 @@ import mouvement
 import page_liste
 from desinstaller import JEUX, LOGICIELS_, Appli
 from liste_dessinee import Piece
-from page_desinstaller import Fiche, PageDesinstaller, Suivi
+from page_desinstaller import Confirmation, Fiche, GardeFou, PageDesinstaller, Suivi
 from test_page_liste import Ecran, FausseApp
 
 
@@ -54,7 +54,8 @@ class Recherche(Ecran):
         self.assertEqual(boutons_de(page), ["trier", "exporter"])
         page._choisir_celui("x")
         page._choisir_celui("y")
-        self.assertIn(("forcer", "Supprimer de force (2)", True), page.actions.voulus)
+        self.assertIn(("forcer", "Supprimer de force (2)", False), page.actions.voulus)
+        self.assertIn(("desinstaller", "Désinstaller (2)", True), page.actions.voulus)
         with mock.patch.object(page_liste.PageListe, "ouvrir") as ouvrir:
             page._forcer_les_choisis()
         self.assertEqual(ouvrir.call_args.args[1], f"faire:forcer\tx{desinstaller.SEPARE}y")
@@ -65,6 +66,38 @@ class Recherche(Ecran):
         self.assertTrue(page.tout.coche)
         page._cocher_tout()
         self.assertEqual(page.choisis, [])
+        page._choisir_celui("x")
+        self.assertEqual((page.tout.coche, page.tout.moins), (True, True))  # une partie : le « moins »
+
+    def test_rien_ne_part_sans_confirmation(self):
+        lignes = [Appli(3, f"Logiciel {i}", "x\nplace", "Désinstaller", "faire:desinstaller\t%d" % i, "", 5, LOGICIELS_, 0, False) for i in range(6)]
+        page = self.page(lignes)
+        page._cocher_tout()
+        with mock.patch.object(page, "ouvrir") as ouvrir:
+            page._confirmer_la_desinstallation()
+            garde, = [x for x in page.winfo_children() if isinstance(x, GardeFou)]
+            self.assertEqual([x[0] for x in garde.boutons.voulus], ["annuler"])  # beaucoup : d'abord la case
+            garde._accorder()
+            ouvrir.assert_not_called()
+            garde._repondre("oui")
+        self.assertEqual(ouvrir.call_count, 6)
+
+    def test_desinstalle_il_quitte_la_liste(self):
+        page = self.page()
+        page.partis = ["x"]
+        with mock.patch.object(desinstaller, "parti", lambda n: True):
+            page._retirer()
+        mouvement.tout_finir(page)
+        self.assertEqual(visibles(page), ["Discord"])
+        self.assertIsInstance(page.toast, Confirmation)
+
+    def test_les_restes_s_ouvrent_tout_seuls(self):
+        page = self.page()
+        page.a_voir = ["x"]
+        with mock.patch.dict(desinstaller._fiches, {"x": {"nom": "7-Zip"}}), mock.patch.dict(desinstaller._trouves, {"x": ([("service", "a")], [])}):
+            page._suite()
+            mouvement.tout_finir(page)
+        self.assertEqual(page.vue, "x")
 
     def test_plusieurs_filtres_puis_reinitialiser(self):
         page = self.page()

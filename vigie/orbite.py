@@ -363,9 +363,11 @@ class Semaine(tk.Canvas):
         if rang is None:
             self.bulle.cacher()
         else:
-            self.bulle.montrer(self._dire(rang), self.winfo_rootx() + round(self._x(rang)) + self.px(10), self.winfo_rooty() + self.px(self.HAUT // 2))
+            dit = self._dire(rang)  # au-dessus : sous la souris, elle lui cacherait la frise et s'effacerait aussitôt
+            self.bulle.montrer(dit, self.winfo_rootx() + round(self._x(rang)) - self.px(40), self.winfo_rooty() - self.px(14) - self.px(8) * (dit.count("\n") + 1))
 
     def _cliquer(self):
         dedans = self._dans(self.dessus) if self.dessus is not None else []
         self.bulle.cacher()
+        self.dessus = None  # elle reviendra au prochain geste, même sur le même trait
         self.ouvrir(dedans[-1][1] if dedans else None)

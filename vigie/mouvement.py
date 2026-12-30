@@ -430,6 +430,13 @@ def _mettre_en_page(x, scene, changer):
         horloge.photographie = False
 
 
+def finir_les_scenes(x):
+    """La fenêtre change de taille : une photo de l'ancienne resterait posée par-dessus la nouvelle."""
+    horloge = _horloge(x)
+    for cle in [c for c in horloge.cours if c[1] == "scene"]:
+        horloge.finir(horloge.cours.pop(cle).fin)
+
+
 def occupe(x):
     """Un écran ou un panneau est-il en train d'arriver ? Mieux vaut attendre qu'il soit posé pour le remplir."""
     return _horloge(x).retard or any(nom == "scene" for _, nom in _horloge(x).cours)
