@@ -425,16 +425,24 @@ class TestFenetre(unittest.TestCase):
             f.changer_theme("auto")
             self.assertEqual((f.theme, "theme" in self.journal.reglages()), ("clair", False))
 
+    def test_quitter_malgre_tout(self):
+        """Une erreur en rangeant ses affaires ne garde pas Vigie ouverte, et n'empêche pas les autres de ranger les leurs."""
+        f = surveille.Fenetre(self.dossier)
+        f.geometry("+-9000+0")
+        f.partage = mock.Mock()
+        f.partage.fermer.side_effect = f.plateau.retirer.side_effect = OSError("essai")
+        with mock.patch.object(self.journal, "erreur") as erreur:
+            f.quitter()
+        self.assertEqual((f.fermee, erreur.call_count, f.partage.fermer.call_count, f.surveillance.arreter.call_count), (True, 2, 1, 1))
+        self.assertRaises(tk.TclError, f.winfo_exists)
+
     def test_la_croix(self):
-        """Elle cache Vigie, sauf si l'utilisateur préfère quitter ; et jamais en pleine alerte de partage."""
+        """Elle cache Vigie, sauf si l'utilisateur préfère quitter."""
         f = self.ouvrir()
         with mock.patch.object(f, "cacher") as cacher, mock.patch.object(f, "quitter") as quitter:
             f.fermer()
             self.assertEqual((cacher.call_count, quitter.call_count), (1, 0))
             f.regler("croix", "quitter")
-            with mock.patch.object(f, "_peut_quitter", lambda: False):
-                f.fermer()
-            self.assertEqual((cacher.call_count, quitter.call_count), (1, 0))
             f.fermer()
             self.assertEqual((cacher.call_count, quitter.call_count), (1, 1))
 

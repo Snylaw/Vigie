@@ -146,7 +146,7 @@ def peser(racine, limite_s=LIMITE_S):
                 actifs -= 1
                 verrou.notify_all()
 
-    fils = [threading.Thread(target=travailler) for _ in range(FILS)]
+    fils = [threading.Thread(target=travailler, daemon=True) for _ in range(FILS)]
     for f in fils:
         f.start()
     for f in fils:

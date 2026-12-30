@@ -208,7 +208,7 @@ class Fenetre(tk.Tk):
         self.plateau = plateau.Plateau(self.surveillance.sorties, icones, NOM, self.surveillance.arreter)
         self.plateau.sombre, self.plateau.cherche = self.theme == "sombre", demarrage.INSTALLE
         self.surveillance.demarrer()
-        self.partage, self.averti = None, []  # le son à deux volumes, chargé la première fois qu'il sert
+        self.partage = None  # le son à deux volumes, chargé la première fois qu'il sert
         separe = _separe(dossier)
         if separe or (dossier / DETOURS).exists():  # activé une fois pour toutes ; ou une appli attend encore qu'on lui rende sa sortie
             self.ouvrir_partage()
@@ -1313,7 +1313,7 @@ class Fenetre(tk.Tk):
         """La croix : se cacher ou quitter, au choix de l'utilisateur."""
         if self.reglages().get("croix") != "quitter":
             self.cacher()
-        elif self._peut_quitter():
+        else:
             self.quitter()
 
     def cacher(self):
@@ -1456,18 +1456,17 @@ class Fenetre(tk.Tk):
         self.after(ACCES_MS, self._accueillir)
 
     def quitter(self):
+        """Toujours, et tout de suite : la fenêtre s'en va d'abord, puis chacun range ses affaires. Rien ne peut l'empêcher, pas même une erreur."""
+        etapes = [self._retenir_place, self.plateau.retirer, self._couper_visite, lambda: tout_finir(self), self.withdraw, self._liberer]
         if corrections := sys.modules.get("corrections"):  # un essai d'écran ne tient que tant que Vigie tourne
-            corrections.rendre_les_essais()
-        self._retenir_place()
-        self.plateau.retirer()
-        self._couper_visite()
-        tout_finir(self)
-        self.withdraw()
-        self._liberer()
-        if self.partage:
-            self.partage.fermer()
-        self.surveillance.arreter()
-        self.droits.fermer()
+            etapes.append(corrections.rendre_les_essais)
+        if self.partage:  # une appli fermée pendant un partage attend encore sa sortie : detours.json la garde pour la prochaine ouverture
+            etapes.append(self.partage.fermer)
+        for etape in (*etapes, self.surveillance.arreter, self.droits.fermer):
+            try:
+                etape()
+            except Exception:
+                self.surveillance.journal.erreur()
         self.fermee = True
         self.destroy()
 
@@ -1477,19 +1476,6 @@ class Fenetre(tk.Tk):
 
             self.partage = Partage(self.dossier, lambda: self.surveillance.sorties.put(("partage",)))
         return self.partage
-
-    def _peut_quitter(self):
-        """Fermée pendant un partage, une appli rejouerait sans que personne l'entende : le dire, une fois."""
-        if not self.partage:
-            return True
-        self.partage.fermer()
-        avant, self.averti = self.averti, self.partage.en_attente
-        if self.averti == avant or not self.averti:
-            return True
-        self.partage.demarrer()  # pour lui rendre sa sortie dès qu'elle s'ouvre
-        noms = " et ".join(self.averti)
-        self._montrer_bulle(f"Rouvre {noms} avant de quitter Vigie", f"{noms} : fermé pendant ton partage, avec le son sur une sortie que tu n'écoutes pas. La prochaine fois, tu n'entendrais rien. Un instant d'ouverture suffit, et Vigie remet tout à sa place.\n\nSinon, quitte quand même, et redémarre le PC avant d'y revenir.", self.ouvrir, 30)
-        return False
 
     def _ouvrir_sur(self, ecran):
         self.ouvrir()
@@ -1503,11 +1489,9 @@ class Fenetre(tk.Tk):
 
     def _suivre_plateau(self, quoi):
         """Renvoie False quand l'outil vient de se fermer."""
-        if quoi == "ceder" or (quoi == "quitter" and self._peut_quitter()):
+        if quoi in ("ceder", "quitter"):
             self.quitter()
             return False
-        if quoi == "quitter":
-            return True
         {
             "ouvrir": self.ouvrir,
             "parametres": lambda: self._ouvrir_sur("parametres"),

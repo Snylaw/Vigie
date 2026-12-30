@@ -134,7 +134,7 @@ class PagePartage(tk.Frame):
         if p.actif and p.etat == partage.PANNE:
             return "Ça n'a pas marché : le son est remis comme avant.", "panne", "Un autre logiciel réserve peut-être ton casque pour lui seul. Vigie réessaiera à ton prochain partage."
         if attendent := p.en_attente:
-            return f"Quand tu rouvriras {' et '.join(attendent)}, son volume redeviendra normal.", "doux", "Garde Vigie ouverte jusque-là, même fenêtre fermée."
+            return f"Quand tu rouvriras {' et '.join(attendent)}, son volume redeviendra normal.", "doux", "Si tu quittes Vigie avant et que tu ne l'entends plus, rouvre Vigie : le son revient aussitôt."
         if self.vue and not self.libre:
             return "Il manque une deuxième sortie audio que tu n'écoutes pas.", "alerte", ""
         if p.actif:
