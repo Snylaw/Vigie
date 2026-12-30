@@ -14,6 +14,7 @@ import bruits
 import demarrage
 import jeu
 import maj
+import moniteurs
 import mouvement
 from dessin import COULEURS, FOND, THEMES, Bouton, Champ, Interrupteur, LeLien, Panneau, police, theme_de_windows
 from lisse import Planche, en_image
@@ -21,6 +22,7 @@ from mascotte import Mascotte
 from moteur import ouvrir_dossier
 from mouvement import LENT, NORMAL, VITE, animer
 from mouvement import entre as melange
+from plan_ecrans import PlanEcrans, identifier
 
 COURSE_S = 2.6  # l'aller et retour des balles
 CIELS = {"clair": "#cfe6fb", "sombre": "#0d1323"}
@@ -28,6 +30,7 @@ SOLEIL, LUNE, ETOILE = "#ffb92e", "#f4efd8", "#c9d6ff"
 ETOILES = (0.1, 0.16), (0.24, 0.3), (0.38, 0.12), (0.52, 0.26), (0.64, 0.1), (0.95, 0.34)  # où, dans le ciel
 BARRES = 0.4, 0.75, 1.0, 0.6, 0.85, 0.45  # hauteurs, au repos
 PLACE = 56, 40  # d'un petit dessin, au début d'une ligne
+VEILLE_MS = 500  # entre deux regards sur les écrans branchés et la souris, Paramètres ouvert
 CRANS, CRAN_MS = 8, 110  # pour écouter le son du cercle : autant de traits, comme si la souris passait dessus
 DETAILS = {  # sous chaque réglage ; deux phrases : ce qui se passe activé, puis désactivé
     "son_fini": "Un petit accord, pour venir voir le résultat.",
@@ -122,6 +125,52 @@ def _aller_retour(chemin, long):
     return abs(long - chemin)
 
 
+def _deux_ecrans(plan, px, x, y, l, h):
+    """Deux petits écrans côte à côte. Renvoie leurs deux places."""
+    c, large, haut = COULEURS, px(44), px(30)
+    places = [(x + l / 2 - large - px(4), y + (h - haut) / 2), (x + l / 2 + px(4), y + (h - haut) / 2)]
+    plan.rectangle(x, y, l, h, px(8), melange(c["carte"], c["texte"], 0.05))
+    for a, b in places:
+        plan.rectangle(a, b, large, haut, px(5), melange(c["carte"], c["texte"], 0.28))
+        plan.rectangle(a + px(2), b + px(2), large - px(4), haut - px(4), px(4), melange(c["carte"], c["texte"], 0.07))
+    return places
+
+
+def _petite(plan, px, cx, cy, force=1.0):
+    c = COULEURS
+    l, h = px(26), px(18)
+    plan.rectangle(cx - l / 2, cy - h / 2, l, h, px(3), melange(c["carte"], c["accent"], force))
+    plan.rectangle(cx - l / 2 + px(7), cy - h / 2 + px(3), l - px(10), h - px(6), px(2), c["carte"])
+
+
+def toujours_le_meme(plan, px, x, y, l, h, carte):
+    """La fenêtre tombe sur le même écran, et une épingle la tient."""
+    _, (a, b) = _deux_ecrans(plan, px, x, y, l, h)
+    tombe = 1 - carte.vie if carte.vie < 1 else 0
+    cx, cy = a + px(26), b + px(19) - px(12) * math.sin(math.pi * carte.vie) * (1 if tombe else 0)
+    _petite(plan, px, cx, cy)
+    plan.disque(cx + px(11), cy - px(10), px(4), COULEURS["texte"])
+
+
+def avec_la_souris(plan, px, x, y, l, h, carte):
+    """La souris passe d'un écran à l'autre, et la fenêtre la suit."""
+    (a, b), (d, e) = _deux_ecrans(plan, px, x, y, l, h)
+    t = mouvement.regulier(carte.vie)
+    cx, cy = melange(a, d, t) + px(26), b + px(17)
+    _petite(plan, px, cx, cy)
+    sx, sy, s = cx + px(6), cy + px(2), px(1.4)
+    plan.courbe([(sx, sy), (sx, sy + 10 * s), (sx + 3 * s, sy + 7 * s), (sx + 7 * s, sy + 7 * s), (sx, sy)], COULEURS["texte"], px(2), COULEURS["carte"], sy + 7 * s)
+
+
+def comme_laissee(plan, px, x, y, l, h, carte):
+    """La fenêtre part, puis revient se poser dans sa trace."""
+    (a, b), _ = _deux_ecrans(plan, px, x, y, l, h)
+    cx, cy = a + px(20), b + px(19)
+    plan.contour(cx - px(13), cy - px(9), px(26), px(18), px(3), COULEURS["accent"], px(1.2), px(4))
+    loin = math.sin(math.pi * carte.vie)
+    _petite(plan, px, cx + px(44) * loin, cy - px(8) * loin)
+
+
 class Carte(tk.Canvas):
     """Un choix parmi d'autres : son dessin, son nom, un détail. Se clique ; au clavier : Espace, et les flèches pour aller aux autres."""
 
@@ -204,6 +253,45 @@ class Carte(tk.Canvas):
     def _poser(self, nom, plan):
         self.photos[nom] = plan.vers(self.photos.get(nom))
         self.itemconfigure(nom, image=self.photos[nom])
+
+
+class Choix(Carte):
+    """La même, couchée : le dessin à gauche, le nom et le détail à côté. Pour une colonne étroite."""
+
+    HAUT, DESSIN = 56, 104
+
+    def __init__(self, parent, px, dessin, titre, action):
+        super().__init__(parent, px, 0, dessin, titre, action)
+        self.configure(height=px(self.HAUT))
+        x = px(self.DESSIN + 16)
+        self.coords("titre", x, px(19))
+        self.coords("detail", x, px(38))
+
+    def repeindre(self):
+        l, h, px, c = self.winfo_width() // 4 * 4, self.winfo_height(), self.px, COULEURS
+        if l < px(180):
+            return
+        plan = Planche(l, h, self["bg"])
+        trait = px(1) + px(1) * self.force
+        bord = c["texte"] if self.focus_get() is self else melange(melange(c["trait"], c["bord"], self.lueur), c["accent"], self.force)
+        plan.rectangle(0, 0, l, h, px(12), bord)
+        plan.rectangle(trait, trait, l - 2 * trait, h - 2 * trait, px(12) - trait, self.fond_de_scene)
+        if self.force:
+            x, y, r = l - px(18), h / 2, px(8) * self.force
+            plan.disque(x, y, r, c["accent"])
+            plan.courbe([(x - 0.42 * r, y + 0.02 * r), (x - 0.1 * r, y + 0.34 * r), (x + 0.44 * r, y - 0.32 * r)], c["sur_accent"], max(0.5, 0.19 * r))
+        self._poser("fond", plan)
+        self.itemconfigure("titre", fill=c["texte"])
+        self.itemconfigure("detail", fill=c["doux"])
+        self._mettre_en_scene()
+
+    def _mettre_en_scene(self):
+        px = self.px
+        l, h = px(self.DESSIN) // 4 * 4, px(self.HAUT - 12)
+        plan = Planche(l, h, self.fond_de_scene)
+        self.dessin(plan, px, 0, 0, l, h, self)
+        self._poser("scene", plan)
+        self.coords("scene", px(6), px(6))
 
 
 # ---------------------------------------------------------------- les petits dessins des lignes
@@ -375,6 +463,29 @@ class PageParametres(tk.Frame):
         self.themes = self._cartes(104, (("clair", paysage("clair"), "Clair"), ("sombre", paysage("sombre"), "Sombre"), ("auto", les_deux, "Comme Windows")), self._changer_theme)
         self.themes["clair"].dire("Toujours en clair")
         self.themes["sombre"].dire("Toujours en sombre")
+        self._titre("Sur quel écran")
+        rangee = tk.Frame(self.zone.contenu, bg=FOND)  # le dessin, et à côté les trois façons
+        rangee.pack(fill="x")
+        rangee.columnconfigure(0, weight=1)
+        self.plan_ecrans = PlanEcrans(rangee, px, self._choisir_ecran)
+        self.plan_ecrans.grid(row=0, column=0, sticky="ew")
+        self.a_choisir = tk.Frame(rangee, bg=FOND)  # caché s'il n'y a qu'un écran
+        self.a_choisir.grid(row=0, column=1, sticky="n", padx=(px(12), px(8)))
+        self.modes = {}
+        for cle, dessin, titre, detail in (("fixe", toujours_le_meme, "Toujours le même", "Clique un écran"), (moniteurs.SOURIS, avec_la_souris, "Avec ta souris", "Là où elle est"), (moniteurs.DERNIER, comme_laissee, "Comme laissée", "Même place")):
+            x = self.modes[cle] = Choix(self.a_choisir, px, dessin, titre, lambda cle=cle: self._changer_mode(cle))
+            x.configure(width=px(290))
+            x.pack(fill="x", pady=(0, px(6)))
+            x.dire(detail)
+        dessous = tk.Frame(self.zone.contenu, bg=FOND)
+        dessous.pack(fill="x", pady=(px(2), 0))
+        self.identifier = Bouton(dessous, px, "Identifier les écrans", lambda: identifier(self._root(), px, moniteurs.liste()), hauteur=30)
+        self.identifier.pack(side="right", padx=(px(12), px(8)))
+        self.dire_ecran = app.texte(dessous, "", 10, couleur="doux")
+        self.dire_ecran.pack(side="left", fill="x", expand=True)
+        self.zone.suivre(self.dire_ecran, px(200))
+        self.veille = self.mode_montre = self.ecrit = None
+
         self._titre("Animations")
         self.images = self._cartes(56, (("", piste(None), "Le plus fluide"), ("60", piste(60), "Économe"), ("aucune", piste(0), "Aucune")), self._changer_images)
         self.images["60"].dire("60 images par seconde : ton PC travaille moins")
@@ -432,8 +543,8 @@ class PageParametres(tk.Frame):
         panneau.pack(fill="x")
         return panneau
 
-    def _cartes(self, haut, choix, action):
-        px, rangee, cartes = self.px, tk.Frame(self.zone.contenu, bg=FOND), {}
+    def _cartes(self, haut, choix, action, parent=None):
+        px, rangee, cartes = self.px, tk.Frame(parent or self.zone.contenu, bg=FOND), {}
         rangee.pack(fill="x")
         for i, (cle, dessin, titre) in enumerate(choix):
             cartes[cle] = Carte(rangee, px, haut, dessin, titre, lambda cle=cle: action(cle))
@@ -500,13 +611,80 @@ class PageParametres(tk.Frame):
         self.courir()
         for i, vignette in enumerate(self.vignettes):
             self.after(120 * i, vignette.jouer)
+        self.regarder_les_ecrans()
+        self.plan_ecrans.arriver()
+        self._veiller()
 
     def partir(self):
         mouvement.liberer(self, False)
+        if self.veille:
+            self.after_cancel(self.veille)
+            self.veille = None
+
+    # ---- les écrans
+
+    def _veiller(self):
+        """Un écran branché ou la souris qui change d'écran se voient, sans rien faire. S'arrête avec la page."""
+        if self.veille:
+            self.after_cancel(self.veille)
+        self.veille = self.after(VEILLE_MS, self._veiller)
+        if self.winfo_viewable() and not mouvement.EN_MAIN:  # redessiner pendant qu'on déplace la fenêtre la ferait saccader
+            self.regarder_les_ecrans()
+
+    def regarder_les_ecrans(self):
+        choix = self.app.reglages()
+        mode, ecrans = choix.get("fenetre", ""), moniteurs.liste()
+        if mode == moniteurs.DERNIER:  # là où elle est en ce moment : c'est là qu'elle reviendra
+            cible = self.app.ecran_actuel(ecrans) or moniteurs.principal(ecrans)
+        else:
+            cible = moniteurs.prevu(choix, ecrans, moniteurs.souris())
+        self.plan_ecrans.montrer_ecrans(ecrans, cible, mode == moniteurs.SOURIS)
+        carte = mode if mode in self.modes else "fixe"
+        if carte != self.mode_montre:
+            self.mode_montre = carte
+            for nom, x in self.modes.items():
+                x.choisir(nom == carte)
+        seul = len(ecrans) < 2
+        if seul:
+            self.a_choisir.grid_remove()
+            self.identifier.pack_forget()
+        elif not self.a_choisir.winfo_manager():
+            self.a_choisir.grid()
+            self.identifier.pack(side="right", padx=(self.px(12), self.px(8)), before=self.dire_ecran)
+        vu_avant = mode, cible, tuple(ecrans)
+        if vu_avant == self.ecrit:  # rien n'a changé : ne pas redemander sa définition à Windows deux fois par seconde
+            return
+        self.ecrit = vu_avant
+        rang = ecrans.index(cible) + 1
+        ou = f"l'écran {rang} ({moniteurs.situation(cible, ecrans)})"
+        if seul:
+            texte = "Un seul écran est branché : Vigie s'y ouvre. Branches-en un autre, il apparaîtra ici."
+        elif mode == moniteurs.SOURIS:
+            texte = f"Vigie s'ouvre là où est ta souris : en ce moment, {ou}."
+        elif mode == moniteurs.DERNIER:
+            texte = f"Vigie revient à sa dernière place : pour l'instant, {ou}."
+        elif mode and all(m.nom != mode for m in ecrans):
+            texte = f"L'écran choisi n'est pas branché : Vigie s'ouvre sur {ou} en attendant."
+        else:
+            texte = f"Vigie s'ouvre sur {ou}."
+        if not seul and (vu := jeu.mode_actuel(cible.nom)):
+            texte += f" {vu[0]} × {vu[1]}, {vu[2]} Hz."
+        if texte != self.dire_ecran["text"]:
+            self.dire_ecran.configure(text=texte)
+
+    def _choisir_ecran(self, nom):
+        self.app.choisir_ecran(nom)
+        self.regarder_les_ecrans()
+
+    def _changer_mode(self, mode):
+        if mode == "fixe":  # l'écran montré en ce moment
+            ecrans = self.plan_ecrans.ecrans
+            mode = ecrans[self.plan_ecrans.cible].nom if ecrans else ""
+        self._choisir_ecran(mode)
 
     @property
     def _dessins(self):
-        return *self.themes.values(), *self.images.values(), *self.vignettes, self.volume, self.mascotte
+        return *self.themes.values(), *self.images.values(), *self.modes.values(), *self.vignettes, self.plan_ecrans, self.volume, self.mascotte
 
     def liberer(self):
         """Fenêtre cachée : rend la mémoire des images. `montrer` les redessine."""
@@ -522,6 +700,7 @@ class PageParametres(tk.Frame):
 
     def repeindre(self):
         """Appelé aussi quand le thème change."""
+        self.plan_ecrans.repeindre()
         self.themes["auto"].dire("Suit Windows : sombre en ce moment" if theme_de_windows() == "sombre" else "Suit Windows : clair en ce moment")
 
     def courir(self):

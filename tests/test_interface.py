@@ -18,6 +18,7 @@ from unittest import mock
 import dessin
 import diagnostic
 import egaliseur
+import moniteurs
 import orbite
 import surveille
 import wifi
@@ -126,6 +127,27 @@ class TestFenetre(unittest.TestCase):
         f.update()
         self.addCleanup(f.quitter)
         return f
+
+    def test_la_fenetre_va_sur_l_ecran_choisi(self):
+        """Choisi : elle y va ; agrandie, elle le reste. « Comme tu l'as laissée » : la place est retenue."""
+        ici = moniteurs.Moniteur("ici", (-9000, 0, -6000, 1600), (-9000, 0, -6000, 1600), True)
+        la = moniteurs.Moniteur("la", (-6000, 0, -3000, 1600), (-6000, 0, -3000, 1600), False)
+        with mock.patch.object(moniteurs, "liste", lambda: [ici, la]):
+            f = self.ouvrir()
+            f.choisir_ecran("la")
+            f.update()
+            self.assertEqual(f.ecran_actuel([ici, la]), la)
+            f.choisir_ecran(moniteurs.DERNIER)
+            x, y = f._ou_est()[:2]
+            self.assertEqual(f.reglages()["fenetre_xy"], f"{x} {y}")
+            f.geometry("+-8900+10")
+            f.update()
+            f.regler("fenetre", "la")
+            f.withdraw()
+            f._replacer()
+            f.deiconify()
+            f.update()
+            self.assertEqual(f.ecran_actuel([ici, la]), la)
 
     def test_new_sur_desinstaller_une_seule_fois(self):
         """Le premier clic retire l'étiquette et lance la mini-présentation ; ni l'une ni l'autre ne reviennent."""

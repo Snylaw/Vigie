@@ -43,7 +43,7 @@ Vigie est écrite en Python, avec la bibliothèque standard seule. Pour la lance
 
 Dans `vigie/`, on s'y retrouve ainsi :
 
-- **La fenêtre :** `surveille`, `cadre` (sa barre de titre), les écrans `page_*`, `plateau` (l'icône près de l'heure).
+- **La fenêtre :** `surveille`, `cadre` (sa barre de titre), les écrans `page_*`, `moniteurs` (sur quel écran elle se place), `plan_ecrans` (leur dessin), `plateau` (l'icône près de l'heure).
 - **Le dessin :** `dessin` (boutons, cartes, menu, cercle), `lisse` (traits et courbes), `icones` et `traceur` (les icônes, et leur tracé), `orbite` (l'écran Connexion), `loupe` (son cercle sous la souris), `mouvement` (les animations), `ouverture` (le logo au lancement), `mascotte` (le logo qui ouvre les yeux), `attente` (Vigie, sous le cercle d'une vérification), `bruits` (les petits sons).
 - **La connexion :** `moteur`, `debit`, `diagnostic`, `bande`, `wifi`, `liaisons`, `rythme`, `services`, `programmes`.
 - **Les jeux et les performances :** `performances`, `comparaison`, `photo`, `jeu`, `reglages_jeux`, `optimiser_jeux`, `priorites`.

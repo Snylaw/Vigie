@@ -8,6 +8,7 @@ import mascotte
 import page_parametres
 from mascotte import Mascotte
 from page_parametres import COURSE_S, PageParametres, _aller_retour
+from test_moniteurs import ECRANS, GAUCHE, MILIEU
 from test_page_liste import Ecran
 
 
@@ -21,6 +22,9 @@ class TestParametres(Ecran):
         mock.patch.object(page_parametres.demarrage, "actif", lambda: self.allume).start()
         self.activer = mock.patch.object(page_parametres.demarrage, "activer").start()  # aucun raccourci sur le vrai PC
         self.desactiver = mock.patch.object(page_parametres.demarrage, "desactiver").start()
+        self.ecrans = list(ECRANS)
+        mock.patch.object(page_parametres.moniteurs, "liste", lambda: list(self.ecrans)).start()  # pas ceux de ce PC
+        a.choisir_ecran, a.ecran_actuel = mock.Mock(side_effect=lambda v: self.regler("fenetre", v)), lambda ecrans: ecrans[0]
         self.site, self.dossier = mock.patch.object(page_parametres.webbrowser, "open").start(), mock.patch.object(page_parametres, "ouvrir_dossier").start()
 
     def regler(self, nom, valeur):
@@ -42,6 +46,51 @@ class TestParametres(Ecran):
         self.assertEqual((self.choisie(p.themes), self.choisie(p.images)), (["clair"], ["60"]))
         self.assertEqual({cle: x[1].allume for cle, x in p.lignes.items() if hasattr(x[1], "allume")}, {"son_fini": True, "son_cran": False, "demarrage": True, "croix": False, "messages": True, "pilote_alerte": True})
         self.assertIn("arrête Vigie", p.lignes["croix"][2]["text"])
+
+    def test_ecrans(self):
+        """Le dessin montre où Vigie s'ouvrira ; un clic, les flèches ou les cartes changent ce choix."""
+        p = self.page()
+        plan = p.plan_ecrans
+        self.assertEqual((self.choisie(p.modes), plan.ecrans[plan.cible], bool(p.a_choisir.winfo_manager())), (["fixe"], MILIEU, True))
+        x, y, large, haut = plan.cases[0]
+        plan.event_generate("<Motion>", x=int(x + large / 2), y=int(y + haut / 2))
+        plan.event_generate("<Button-1>", x=int(x + large / 2), y=int(y + haut / 2))
+        self.racine.update()
+        self.assertEqual((self.choix["fenetre"], plan.cible, str(plan["cursor"])), (GAUCHE.nom, 0, "hand2"))
+        self.touche(plan, "<Right>")
+        self.assertEqual((self.choix["fenetre"], plan.cible), (MILIEU.nom, 1))
+        for mode, dit in (("souris", "est ta souris"), ("dernier", "dernière place"), ("fixe", "s'ouvre sur")):
+            p._changer_mode(mode)
+            self.assertEqual(self.choisie(p.modes), [mode])
+            self.assertIn(dit, p.dire_ecran["text"])
+        p.partir()
+        self.assertIsNone(p.veille)
+
+    def test_identifier_les_ecrans(self):
+        """Une Vigie par écran, avec son numéro ; un second appui remplace les premières."""
+        self.page().identifier.invoke()
+        premieres = list(self.racine.numeros)
+        self.assertEqual([a.numero for a in premieres], [1, 2])
+        for a in premieres:
+            a.entrer()
+            a.parler()
+        self.racine.update()
+        self.assertEqual(premieres[0].toile.itemcget("numero", "text"), "1")
+        self.page().identifier.invoke()
+        self.assertFalse(any(a.winfo_exists() for a in premieres))
+        for a in self.racine.numeros:
+            a.destroy()
+
+    def test_ecran_debranche_ou_unique(self):
+        self.choix = {"fenetre": GAUCHE.nom}
+        del self.ecrans[0]
+        p = self.page()
+        self.assertEqual((p.plan_ecrans.cible, p.a_choisir.winfo_manager(), self.choix["fenetre"]), (0, "", GAUCHE.nom))  # le choix est gardé
+        self.assertIn("Un seul écran", p.dire_ecran["text"])
+        self.ecrans[:] = [GAUCHE._replace(nom="autre"), MILIEU]
+        p.regarder_les_ecrans()
+        self.assertIn("pas branché", p.dire_ecran["text"])
+        self.assertTrue(p.a_choisir.winfo_manager())
 
     def test_theme(self):
         p = self.page()
