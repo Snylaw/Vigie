@@ -22,7 +22,10 @@ RECUL = 30  # mesures avant de juger un serveur
 PERTES_NORMALES = 0.05  # au-delà, ce serveur ignore souvent les mesures : ne pas le juger
 OUBLI = 600  # mauvaises mesures d'affilée : c'est devenu l'état normal de ce serveur
 SUITE = 3  # mauvaises mesures d'affilée : une seule perte vient souvent du Wi-Fi
-DOSSIERS_DE_JEUX = ("\\steamapps\\common\\", "\\riot games\\", "\\epic games\\", "\\roblox\\versions\\")
+DOSSIERS_DE_JEUX = (
+    *("\\steamapps\\common\\", "\\riot games\\", "\\epic games\\", "\\roblox\\versions\\"),
+    *("\\ea games\\", "\\origin games\\", "\\ubisoft game launcher\\games\\", "\\xboxgames\\", "\\gog galaxy\\games\\"),
+)
 
 _ip = ctypes.WinDLL("iphlpapi")
 

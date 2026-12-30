@@ -48,6 +48,7 @@ RETOUR, SUITE = "\ue72b", "\ue76c"
 VALIDE, ATTENTION, ERREUR, INFORMATION, ATTENTE = "\ue930", "\ue7ba", "\uea39", "\ue946", "\ue916"
 # Une recherche de mise à jour ne lit que quelques centaines d'octets : souvent, pour l'annoncer presque aussitôt.
 PREMIERE_MAJ_S, REFAIRE_MAJ_S, PRETE_MAJ_S, EN_JEU_MAJ_S = 5, 120, 3600, 30
+PLEIN_ECRAN_MAJ_S = 3 * 3600  # un PC qui ne quitte jamais le plein écran se met à jour quand même
 RELANCE_S = 3  # délai entre deux essais
 THEME_S = 2  # entre deux coups d'œil au thème de Windows, quand Vigie le suit
 IMAGES = {"60": 60, "aucune": 0}  # l'écran Paramètres, puis mouvement.IMAGES
@@ -131,11 +132,13 @@ def _sans_toucher_s():
     return ((ctypes.windll.kernel32.GetTickCount() - s.heure) & 0xFFFFFFFF) / 1000
 
 
-def _plein_ecran():
-    """Un film, une présentation, un jeu que Vigie ne connaît pas ; ou un écran verrouillé."""
+def _plein_ecran(verrouille=True):
+    """Un film, une présentation, un jeu que Vigie ne connaît pas ; ou un écran verrouillé, sauf si `verrouille` est faux."""
     etat = ctypes.c_int()
     ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(etat))
-    return _couvre_tout() if etat.value == 2 else 0 < etat.value < 5  # 2 : il suffit d'un jeu laissé ouvert derrière
+    if etat.value == 1:
+        return verrouille
+    return _couvre_tout() if etat.value == 2 else 2 < etat.value < 5  # 2 : il suffit d'un jeu laissé ouvert derrière
 
 
 def _couvre_tout():
@@ -219,6 +222,7 @@ class Fenetre(tk.Tk):
         self.maj_prete, self.maj_ratees = None, 0  # version prête à installer ; échecs de suite
         self.etat_maj, self.prochaine_maj = "", None  # ce qu'en dit l'écran Paramètres ; l'attente avant la prochaine recherche
         self.maj_refusee = None  # version qui n'a pas pu s'installer : ne plus essayer sans un clic
+        self.plein_ecran = None  # depuis quand il retient une mise à jour
         if demarrage.INSTALLE:  # depuis les sources, il n'y a rien à remplacer
             self.after(2000, self._annoncer_installee)
             self.prochaine_maj = self.after(PREMIERE_MAJ_S * 1000, self._chercher_maj)
@@ -914,6 +918,23 @@ class Fenetre(tk.Tk):
         mesure = next((p for p in reversed(self.points) if p), None)
         return bool(mesure and mesure.jeu)
 
+    def _maj_generait(self):
+        """Un jeu, même laissé un instant derrière autre chose, ou un plein écran que Vigie ne connaît pas."""
+        if self._en_jeu() or self.surveillance.parties.partie:
+            return True
+        if not _plein_ecran(verrouille=False):
+            self.plein_ecran = None
+            return False
+        self.plein_ecran = self.plein_ecran or time.monotonic()
+        return time.monotonic() - self.plein_ecran < PLEIN_ECRAN_MAJ_S
+
+    def _au_calme(self, montrer):
+        """Pour une bulle que personne n'attend. Par-dessus un jeu en plein écran, elle peut lui faire perdre l'écran, et le faire planter."""
+        if self._en_jeu() or _plein_ecran():
+            self.after(EN_JEU_MAJ_S * 1000, lambda: self._au_calme(montrer))
+        else:
+            montrer()
+
     def chercher_maj(self):
         """Demandée depuis l'écran Paramètres : sans attendre la prochaine recherche. Une seule à la fois."""
         if self.prochaine_maj:
@@ -927,7 +948,7 @@ class Fenetre(tk.Tk):
             page.dire_maj()
 
     def _chercher_maj(self):
-        if self._en_jeu():  # ne rien télécharger pendant une partie
+        if self._maj_generait():  # ne rien télécharger pendant une partie
             self._dire_maj("jeu")
             self.prochaine_maj = self.after(EN_JEU_MAJ_S * 1000, self._chercher_maj)
         else:
@@ -970,13 +991,13 @@ class Fenetre(tk.Tk):
         """Dès que ça ne gêne pas. Un bouton seulement si la relance ferait perdre l'accès complet, ou si elle a déjà raté."""
         if version != self.maj_prete:
             return
-        if self._en_jeu():
+        if self._maj_generait():
             self.after(EN_JEU_MAJ_S * 1000, lambda: self._installer_maj(version, notes))
         elif self.acces_perdu or version == self.maj_refusee:
             self.telechargement.suivre(f"Vigie {version} est prête", 1)
             self._proposer_relance()
             perte = "Windows te redemandera ton accord pour l'accès complet.\n\n" if self.acces_perdu else ""
-            self._montrer_bulle(f"Vigie {version} est prête", f"{self._nouveautes(notes)}\n\n{perte}Clique ici, puis sur « Relancer » en bas à gauche.", self.ouvrir, 30)
+            self._au_calme(lambda: self._montrer_bulle(f"Vigie {version} est prête", f"{self._nouveautes(notes)}\n\n{perte}Clique ici, puis sur « Relancer » en bas à gauche.", self.ouvrir, 30))
         elif self._occupee() or not self.telechargement.pleine:
             self.after(RELANCE_S * 1000, lambda: self._installer_maj(version, notes))
         else:
@@ -1045,7 +1066,7 @@ class Fenetre(tk.Tk):
                 self._proposer_relance()
                 if self.telechargement.bouton:
                     self.telechargement.bouton.activer(True, "Relancer")
-            self._montrer_bulle("La mise à jour n'est pas installée", erreur)
+            self._au_calme(lambda: self._montrer_bulle("La mise à jour n'est pas installée", erreur))
 
     def _annoncer_installee(self):
         r = maj.vient_d_etre_installee()
@@ -1056,7 +1077,7 @@ class Fenetre(tk.Tk):
                 self._informer(f"Vigie {version} est installée", self._nouveautes(notes))
             else:
                 self.maj_refusee = version
-                self._montrer_bulle("La mise à jour n'est pas installée", "Un fichier était occupé. La version d'avant marche toujours, tu peux réessayer.")
+                self._au_calme(lambda: self._montrer_bulle("La mise à jour n'est pas installée", "Un fichier était occupé. La version d'avant marche toujours, tu peux réessayer."))
 
     def colorer_menu(self):
         """L'écran ouvert est mis en avant, les autres sont en gris."""
@@ -1238,7 +1259,7 @@ class Fenetre(tk.Tk):
     def _informer(self, titre, texte):
         """Une bonne nouvelle, que rien n'oblige à lire : l'écran Paramètres peut la faire taire."""
         if "messages" not in self.reglages():
-            self._montrer_bulle(titre, texte)
+            self._au_calme(lambda: self._montrer_bulle(titre, texte))
 
     def _montrer_bulle(self, titre, texte, action=None, duree_s=12, couleur="texte"):
         """Réponse en bas à droite, par-dessus un jeu en fenêtre, sans lui prendre le clavier. Un clic la ferme, puis lance `action`."""
@@ -1730,13 +1751,19 @@ def main():
         ouverture = Ouverture(ctypes.windll.user32.GetDpiForSystem() / 96)
         ouverture.start()
         ouverture.calme.wait(2)
+    discrete = suite == "cachee" or suite.endswith("|0")
+    if discrete:  # Tk fait passer devant sa première fenêtre, même invisible : un jeu en plein écran y perdrait l'écran
+        ctypes.windll.user32.LockSetForegroundWindow(1)
     fenetre = Fenetre(transparente=bool(ouverture) or suite == "cachee")
     if ouverture:
         fenetre.entrer(ouverture)
     elif suite:
         fenetre.reprendre(suite)
+        if suite.endswith("|0"):
+            fenetre.update()  # ce qui attend encore passerait devant une fois le verrou levé
+        if discrete:
+            ctypes.windll.user32.LockSetForegroundWindow(2)  # les autres programmes peuvent de nouveau passer devant
         if suite.endswith("|0"):  # rendre le clavier au programme qui l'avait
-            fenetre.update()
             ctypes.windll.user32.SetForegroundWindow(devant)
     else:
         fenetre.after(ACCES_MS, fenetre._accueillir)

@@ -17,14 +17,18 @@ class TestAnnonce(unittest.TestCase):
     """La suite des événements, sans vraie fenêtre."""
 
     def setUp(self):
-        self.jeu, self.plus_tard = False, []
-        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), barre=mock.Mock(), _ranger_menu=mock.Mock(), _plier=mock.Mock(), replie=False, px=int, ouvrir=None, acces_perdu=False, _dire_maj=mock.Mock())
+        self.jeu, self.film, self.plus_tard = False, False, []
+        f = self.f = types.SimpleNamespace(telechargement=None, maj_prete=None, maj_refusee=None, maj_ratees=0, plateau=types.SimpleNamespace(maj=None), barre=mock.Mock(), _ranger_menu=mock.Mock(), _plier=mock.Mock(), replie=False, px=int, ouvrir=None, acces_perdu=False, _dire_maj=mock.Mock(), plein_ecran=None, reglages=dict)
+        f.surveillance = types.SimpleNamespace(parties=types.SimpleNamespace(partie=None))
         f._en_jeu = lambda: self.jeu
         f.after = lambda ms, quoi: self.plus_tard.append((ms // 1000, quoi))
         f._montrer_bulle, f._relancer, f._occupee = mock.Mock(), mock.Mock(), mock.Mock(return_value=False)
         f._nouveautes = F._nouveautes
-        for nom in ("_suivre_maj", "_retirer_maj", "_maj_prete", "_installer_maj", "_chercher_maj", "_preparer_maj", "_maj_ratee", "_proposer_relance"):
+        for nom in ("_suivre_maj", "_retirer_maj", "_maj_prete", "_installer_maj", "_chercher_maj", "_preparer_maj", "_maj_ratee", "_proposer_relance", "_maj_generait", "_au_calme", "_annoncer_installee", "_informer"):
             setattr(f, nom, types.MethodType(getattr(F, nom), f))
+        ecran = mock.patch.object(surveille, "_plein_ecran", lambda verrouille=True: self.film)
+        ecran.start()
+        self.addCleanup(ecran.stop)
         barre = mock.patch.object(surveille, "Telechargement")
         self.barres = barre.start()
         self.barres.side_effect = lambda *_: mock.Mock(pleine=True, bouton=None)
@@ -179,6 +183,50 @@ class TestAnnonce(unittest.TestCase):
             self.f._chercher_maj()
         self.assertEqual((fil.called, self.attentes()), (False, [surveille.EN_JEU_MAJ_S]))
 
+    def test_un_jeu_que_vigie_ne_connait_pas(self):
+        """En plein écran, il compte comme un jeu : ni téléchargement, ni relance. Mais un plein écran sans fin ne bloque pas tout pour toujours."""
+        self.film = True
+        with mock.patch.object(surveille.threading, "Thread") as fil:
+            self.f._chercher_maj()
+        self.assertEqual((fil.called, self.attentes()), (False, [surveille.EN_JEU_MAJ_S]))
+        self.f._maj_prete(NEUVE)
+        self.assertFalse(self.f._relancer.called)
+        self.film = False
+        self.suivant()
+        self.assertEqual((self.f._relancer.call_count, self.f.plein_ecran), (1, None))
+        self.film = True
+        with mock.patch.object(surveille.time, "monotonic", side_effect=[100, 100, 99 + surveille.PLEIN_ECRAN_MAJ_S, 100 + surveille.PLEIN_ECRAN_MAJ_S]):
+            self.assertEqual([self.f._maj_generait() for _ in range(3)], [True, True, False])
+
+    def test_un_jeu_laisse_un_instant_derriere(self):
+        """Il n'est plus devant, mais sa partie continue : il peut revenir pendant la relance."""
+        self.f.surveillance.parties.partie = ["Star Wars"]
+        self.f._maj_prete(NEUVE)
+        self.assertFalse(self.f._relancer.called)
+        self.f.surveillance.parties.partie = None
+        self.suivant()
+        self.assertTrue(self.f._relancer.called)
+
+    @mock.patch("surveille.demarrage.rafraichir_icones", lambda: None)
+    def test_aucune_bulle_par_dessus_un_jeu(self):
+        """Installée ou ratée : elle attend la fin, puis se montre une seule fois."""
+        def rouverte(reussie):
+            with mock.patch.object(surveille.maj, "vient_d_etre_installee", lambda: (reussie, "9.0.0", ["a"])):
+                self.f._annoncer_installee()
+
+        for gene in ("jeu", "film"):
+            for quoi, annoncer in (("est installée", lambda: rouverte(True)), ("n'est pas installée", lambda: rouverte(False)), ("n'est pas installée", lambda: self.f._maj_ratee("occupée"))):
+                setattr(self, gene, True)
+                annoncer()
+                self.assertFalse(self.f._montrer_bulle.called, (gene, quoi))
+                self.assertEqual(self.suivant(), surveille.EN_JEU_MAJ_S)
+                self.assertFalse(self.f._montrer_bulle.called, (gene, quoi))
+                setattr(self, gene, False)
+                self.suivant()
+                self.assertEqual((self.f._montrer_bulle.call_count, self.plus_tard), (1, []))
+                self.assertIn(quoi, self.f._montrer_bulle.call_args.args[0])
+                self.f._montrer_bulle.reset_mock()
+
     def test_echecs_de_plus_en_plus_espaces(self):
         self.f._maj_prete({})
         for _ in range(8):
@@ -212,6 +260,17 @@ class TestReprise(unittest.TestCase):
             f = faux["Fenetre"].return_value
             self.assertEqual((faux["Ouverture"].called, f.entrer.called, faux["Fenetre"].call_args.kwargs), (animee, animee, {"transparente": transparente}), (mots, suite))
             self.assertEqual([x.args for x in f.reprendre.call_args_list], [(reprise,)] if reprise else [], (mots, suite))
+
+    def test_rouverte_sans_passer_devant(self):
+        """Tk active d'office sa première fenêtre, même invisible : un jeu en plein écran y perdait l'écran. Le verrou se lève toujours ensuite."""
+        for suite, discrete in (("cachee", True), ("disques|normal|1000x800+5+6|0", True), ("disques|normal|1000x800+5+6|1", False)):
+            faits = mock.MagicMock()
+            with mock.patch.object(sys, "argv", ["Vigie.exe"]), mock.patch.dict(surveille.os.environ, {surveille.maj.SUITE: suite}), mock.patch.object(sys, "setswitchinterval"), mock.patch.multiple(surveille, ctypes=faits.ctypes, Fenetre=faits.Fenetre, demarrage=mock.DEFAULT, plateau=mock.DEFAULT):
+                surveille.main()
+            suivis = {"ctypes.windll.user32.LockSetForegroundWindow": "verrou", "Fenetre": "naît", "Fenetre().reprendre": "se range", "ctypes.windll.user32.SetForegroundWindow": "rend"}
+            ordre = [(suivis[nom], *(args if nom.endswith("LockSetForegroundWindow") else ())) for nom, args, _ in faits.mock_calls if nom in suivis]
+            attendu = [("verrou", 1), ("naît",), ("se range",), ("verrou", 2)] if discrete else [("naît",), ("se range",)]
+            self.assertEqual(ordre, attendu + [("rend",)] * suite.endswith("|0"), suite)
 
     def test_ouverte_revient_au_meme_endroit(self):
         self.assertEqual(self.rouvrir("normal"), ["geometry", "aller"])

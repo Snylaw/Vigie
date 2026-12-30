@@ -289,6 +289,7 @@ class TestPleinEcran(unittest.TestCase):
 
             with mock.patch.object(surveille.ctypes.windll.shell32, "SHQueryUserNotificationState", repondre), mock.patch.object(surveille, "_couvre_tout", return_value="devant"):
                 self.assertEqual(surveille._plein_ecran(), voulu, etat)
+                self.assertEqual(surveille._plein_ecran(verrouille=False), etat != 1 and voulu, etat)  # verrouillé, une mise à jour ne gêne personne
 
     def couvre(self, place, style=0x14000000, fil=7, ecran=(-1920, 0, 0, 1080)):
         def mesurer(_, ou):
