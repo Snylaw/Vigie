@@ -11,6 +11,8 @@ import ctypes
 import gc
 from ctypes import POINTER, Structure, byref, c_int, c_size_t, c_ssize_t, c_void_p, wintypes
 
+import mouvement
+
 _u, _c, _s = (ctypes.WinDLL(x) for x in ("user32", "comctl32", "shell32"))
 _APPEL = ctypes.WINFUNCTYPE(c_ssize_t, c_void_p, wintypes.UINT, c_size_t, c_ssize_t, c_size_t, c_size_t)
 
@@ -165,6 +167,8 @@ class Cadre:
             return _u.DefWindowProcW(h, message, w, l)
         elif message == 0x86:  # WM_NCACTIVATE
             self._noter(actif=bool(w))
+        elif message in (0x231, 0x232):  # WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE
+            mouvement.EN_MAIN = message == 0x231
         elif message == 0x47:  # WM_WINDOWPOSCHANGED : Tk garde WM_SIZE pour lui
             agrandie = bool(_u.IsZoomed(h))
             if agrandie != self.agrandie or _u.IsIconic(h):  # les boutons ne sont plus sous la souris

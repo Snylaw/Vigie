@@ -66,6 +66,11 @@ def ecrans():
             trouves.append(Ecran(bool(a.etat & 4), *actuel, maximum, a.nom))
 
 
+def mode_actuel(nom):
+    """(largeur, hauteur, images par seconde) de l'écran de ce nom, ou None."""
+    return _mode(nom, 0xFFFFFFFF)
+
+
 def hz_autour(fenetre):
     """Images par seconde de l'écran où se trouve cette fenêtre Windows ; 0 si on ne sait pas."""
     fiche = ctypes.create_string_buffer(104)  # MONITORINFOEXW : son nom vient après 40 octets

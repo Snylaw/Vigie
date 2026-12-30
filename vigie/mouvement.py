@@ -19,6 +19,7 @@ from ctypes import byref, c_int, c_void_p, wintypes
 
 COUPE = False  # True : tout arrive tout de suite. Pour les tests.
 IMAGES = None  # par seconde, au choix de l'utilisateur ; None : autant que l'écran ; 0 : rien ne bouge
+EN_MAIN = False  # la fenêtre est tenue, pour la déplacer ou l'agrandir (cadre.py) : les animations attendent
 APPUI, VITE, NORMAL, LENT = 0.08, 0.15, 0.25, 0.35  # secondes : un appui ; un survol ; un choix ; un panneau ou un écran
 REPRISES = 3  # images laissées à la fenêtre pour se redessiner sous une Scene, avant de la photographier
 
@@ -130,6 +131,9 @@ class _Horloge:
             self.racine.after(0, self._battre)
 
     def _battre(self):
+        if EN_MAIN:  # chaque image attend celle de l'écran : autant de fois où la fenêtre ne suit pas la souris
+            self.racine.after(50, self._battre)
+            return
         maintenant, fins = time.perf_counter(), []
         for cle, a in list(self.cours.items()):
             if self.cours.get(cle) is not a:  # remplacée par une précédente, à l'instant

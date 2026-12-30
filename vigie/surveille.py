@@ -23,6 +23,7 @@ import demarrage
 import diagnostic
 import garde
 import maj
+import moniteurs
 import mouvement
 import plateau
 import rythme
@@ -31,7 +32,7 @@ from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from mascotte import Marque
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Journal, Surveillance, etat_memoire, nombre, ouvrir_dossier
-from mouvement import LENT, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
+from mouvement import LENT, NORMAL, VITE, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
 from ouverture import Ouverture
 from programmes import INCONNU
@@ -1317,6 +1318,7 @@ class Fenetre(tk.Tk):
 
     def cacher(self):
         """La surveillance continue, avec l'icône près de l'horloge."""
+        self._retenir_place()
         self._couper_visite()
         tout_finir(self)  # une photo de la fenêtre resterait un instant sur le bureau
         if self.plateau.present:
@@ -1327,16 +1329,82 @@ class Fenetre(tk.Tk):
             self.iconify()
 
     def _centrer(self):
-        """Au milieu de l'écran principal, barre des tâches exclue, dès sa première apparition."""
+        """Au milieu de l'écran choisi (le principal au départ), barre des tâches exclue, dès sa première apparition."""
         self.withdraw()  # sinon elle se montrerait d'abord ailleurs
         self.update_idletasks()
-        libre, ici, windows = ctypes.wintypes.RECT(), ctypes.wintypes.RECT(), ctypes.windll.user32
-        windows.SystemParametersInfoW(0x30, 0, ctypes.byref(libre), 0)  # SPI_GETWORKAREA
-        windows.GetWindowRect(windows.GetParent(self.winfo_id()), ctypes.byref(ici))
-        large, haut = ici.right - ici.left, ici.bottom - ici.top
-        self.geometry(f"+{max(libre.left, (libre.left + libre.right - large) // 2)}+{max(libre.top, (libre.top + libre.bottom - haut) // 2)}")
+        _, _, large, haut = self._ou_est()
+        x, y = moniteurs.coin(self.reglages(), (large, haut), moniteurs.liste(), moniteurs.souris())
+        self.geometry(f"+{x}+{y}")
         self.deiconify()
         self.update_idletasks()
+
+    def _ou_est(self):
+        """(x, y, large, haut) de la fenêtre, cadre compris."""
+        r, windows = ctypes.wintypes.RECT(), ctypes.windll.user32
+        windows.GetWindowRect(windows.GetParent(self.winfo_id()), ctypes.byref(r))
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+    def ecran_actuel(self, ecrans):
+        """L'écran qui montre le milieu de la fenêtre, ou None."""
+        x, y, large, haut = self._ou_est()
+        return moniteurs.sous((x + large // 2, y + haut // 2), ecrans)
+
+    def choisir_ecran(self, valeur):
+        """Un écran, « souris » ou « dernier ». Un autre écran choisi : la fenêtre y va tout de suite."""
+        self.regler("fenetre", valeur)
+        if valeur == moniteurs.DERNIER:
+            self._retenir_place()
+        elif valeur != moniteurs.SOURIS:
+            ecrans = moniteurs.liste()
+            cible = moniteurs.prevu(self.reglages(), ecrans, None)
+            if self.ecran_actuel(ecrans) != cible:
+                self._deplacer(cible, anime=True)
+
+    def _retenir_place(self):
+        """Pour « comme tu l'as laissée » : retenue quand la fenêtre se cache ou se ferme."""
+        if self.reglages().get("fenetre") == moniteurs.DERNIER and self.state() in ("normal", "zoomed"):
+            x, y, _, _ = self._ou_est()
+            self._retenir("fenetre_xy", f"{x} {y}")
+
+    def _replacer(self):
+        """Elle revient après avoir été cachée : sur l'écran choisi, ou sur celui de la souris. Déjà dessus, elle ne bouge pas."""
+        mode = self.reglages().get("fenetre", "")
+        if mode in ("", moniteurs.DERNIER):
+            return
+        ecrans = moniteurs.liste()
+        cible = moniteurs.prevu(self.reglages(), ecrans, moniteurs.souris())
+        if self.ecran_actuel(ecrans) != cible:
+            self._deplacer(cible)
+
+    def _deplacer(self, ecran, anime=False):
+        """Au milieu de cet écran. `anime` : elle s'efface, puis revient là-bas, sans traverser les vides entre deux écrans."""
+        self.vers_ecran = ecran  # un autre clic pendant qu'elle s'efface : c'est le dernier qui compte
+        if anime:
+            animer(self, "opacite", 0.0, self._voiler, VITE, self._y_aller)
+        else:
+            self._poser_sur(ecran)
+
+    def _voiler(self):
+        self.attributes("-alpha", self.opacite)
+
+    def _y_aller(self):
+        self._poser_sur(self.vers_ecran)
+        self.update_idletasks()
+        ctypes.windll.user32.RedrawWindow(ctypes.wintypes.HWND(ctypes.windll.user32.GetParent(self.winfo_id())), None, None, 0x181)  # tout repeint avant de revenir
+        animer(self, "opacite", 1.0, self._voiler, NORMAL)
+
+    def _poser_sur(self, ecran):
+        """Agrandie, elle est agrandie là-bas aussi."""
+        agrandie = self.state() == "zoomed" or ctypes.windll.user32.IsZoomed(ctypes.windll.user32.GetParent(self.winfo_id()))
+        if agrandie:
+            self.state("normal")
+            self.update_idletasks()
+        _, _, large, haut = self._ou_est()
+        x, y = moniteurs.centre(ecran.libre, (large, haut))
+        self.geometry(f"+{x}+{y}")
+        if agrandie:
+            self.update_idletasks()
+            self.state("zoomed")
 
     def entrer(self, ouverture):
         """Le logo dessiné au milieu de l'écran rejoint le menu, et la fenêtre apparaît autour de lui."""
@@ -1372,7 +1440,7 @@ class Fenetre(tk.Tk):
 
     def ouvrir(self):
         if self.state() == "withdrawn":
-            montrer_d_un_coup(self, self._montrer)
+            montrer_d_un_coup(self, lambda: (self._replacer(), self._montrer()))
         else:
             self.deiconify()
             self._montrer()
@@ -1390,6 +1458,7 @@ class Fenetre(tk.Tk):
     def quitter(self):
         if corrections := sys.modules.get("corrections"):  # un essai d'écran ne tient que tant que Vigie tourne
             corrections.rendre_les_essais()
+        self._retenir_place()
         self.plateau.retirer()
         self._couper_visite()
         tout_finir(self)
@@ -1771,7 +1840,8 @@ def main():
     ouverture = None
     mouvement.IMAGES = IMAGES.get(Journal(DOSSIER).reglages().get("images"))
     if not suite and mouvement.animations():
-        ouverture = Ouverture(ctypes.windll.user32.GetDpiForSystem() / 96)
+        ecran = moniteurs.prevu(Journal(DOSSIER).reglages(), moniteurs.liste(), moniteurs.souris())
+        ouverture = Ouverture(ctypes.windll.user32.GetDpiForSystem() / 96, ecran.zone)
         ouverture.start()
         ouverture.calme.wait(2)
     discrete = suite == "cachee" or suite.endswith("|0")

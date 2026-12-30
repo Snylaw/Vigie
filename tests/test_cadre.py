@@ -130,6 +130,12 @@ class TestCadre(unittest.TestCase):
             self.assertEqual(self.envoyer(0x84, 0, -30000, 0), 0)  # la réponse de Windows : rien ici
         self.assertEqual(self.toucher(300, 20), BARRE)
 
+    def test_tenue_les_animations_attendent(self):
+        """Pendant qu'on la déplace, rien ne doit la retenir."""
+        for message, tenue in ((0x231, True), (0x232, False)):
+            self.envoyer(message, 0, 0)
+            self.assertEqual(cadre.mouvement.EN_MAIN, tenue)
+
     def test_menage(self):
         """Python ne le fait plus de lui-même : jeter une image pendant un appel de Windows l'arrêterait net."""
         self.gc.disable.assert_called_once()

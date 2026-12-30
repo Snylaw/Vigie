@@ -238,8 +238,10 @@ class Ouverture(threading.Thread):
     """`calme` : il ne bouge plus, la fenêtre peut se préparer ; il attend `prete` pour continuer.
     `posee` : le logo est dessiné, la fenêtre peut s'ouvrir ; partir() l'y envoie. `arrivee` : il est à sa place, et s'efface."""
 
-    def __init__(self, echelle):
+    def __init__(self, echelle, zone=None):
+        """`zone` : (gauche, haut, droite, bas) de l'écran où il se montre ; le principal sinon."""
         super().__init__(daemon=True)
+        self.zone = zone
         self.taille = round(COTE * echelle * (1 + 2 * MARGE))
         self.calme, self.prete, self.posee, self.depart, self.arrivee = (threading.Event() for _ in range(5))
         self.cible = None
@@ -264,7 +266,8 @@ class Ouverture(threading.Thread):
         fenetre = _u.CreateWindowExW(0x80000 | 0x8000000 | 0x80 | 0x20 | 0x8, "Static", "", 0x80000000, 0, 0, 0, 0, None, None, None, None)
         dessin = Dessin(self.taille)
         try:
-            x, y = ((_u.GetSystemMetrics(i) - self.taille) / 2 for i in (0, 1))
+            gauche, haut, droite, bas = self.zone or (0, 0, _u.GetSystemMetrics(0), _u.GetSystemMetrics(1))
+            x, y = (gauche + droite - self.taille) / 2, (haut + bas - self.taille) / 2
             debut, montree = time.perf_counter(), False
             limite = debut + ATTENTE_S
             while (t := time.perf_counter() - debut) < POSE_S:
