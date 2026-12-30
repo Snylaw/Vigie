@@ -104,9 +104,11 @@ class TestCadre(unittest.TestCase):
         voile.geometry("1x1+-9000+0")
         voile.update()
         voile.grab_set()
+        cadre._u.SetCapture(voile.winfo_id())  # ce que Tk fait dès que la souris passe sur Vigie, hors de cette fenêtre
         self.envoyer(0x112, 0xF060)
         self.r.update()
         ferme.assert_called_once()
+        cadre._u.SetCapture(voile.winfo_id())
         self.envoyer(0x112, 0xF020)
         self.r.update()
         self.assertTrue(cadre._u.IsIconic(self.c.h))

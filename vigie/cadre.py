@@ -164,6 +164,7 @@ class Cadre:
                     _u.PostMessageW(h, 0x112, ordre, l)  # WM_SYSCOMMAND
                 return 0
         elif message == 0x112 and w & 0xFFF0 in _ORDRES:  # WM_SYSCOMMAND : pendant la visite guidée, qui garde les clics (grab_set), Tk le jetterait
+            _u.ReleaseCapture()  # et Windows aussi, tant qu'elle tient la souris
             return _u.DefWindowProcW(h, message, w, l)
         elif message == 0x86:  # WM_NCACTIVATE
             self._noter(actif=bool(w))
