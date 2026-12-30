@@ -111,7 +111,7 @@ class TestVisite(unittest.TestCase):
         """Pour qui a choisi que la croix arrête Vigie, l'étape qui dit le contraire est sautée."""
         self.journal.regler("croix", "quitter")
         f = self.ouvrir()
-        self.assertEqual(len(visite.etapes(f)), len(visite.ETAPES) - 1)
+        self.assertNotIn(visite._croix, [e.ou for e in visite.etapes(f)])
 
 
 if __name__ == "__main__":

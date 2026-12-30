@@ -16,6 +16,7 @@ from collections import namedtuple
 from ctypes import byref, wintypes
 
 import bruits
+import moniteurs
 import mouvement
 from dessin import COULEURS, RAYON, Menu
 from lisse import _F, _I, _P, _U, Planche, _g
@@ -111,6 +112,7 @@ ETAPES = (
     Etape((("Ton PC peut aller plus vite.\nUn clic suffit, et ça s'annule.", "clin"),), "optimiser", lambda app: _groupe(app, 1)),
     Etape((("Plantage, disque usé, vieux logiciel :\nje repère ce qui cloche.", ""), ("Un logiciel en trop ? Je l'enlève,\nrestes compris.", "clin")), "plantages", lambda app: _groupe(app, 2)),
     Etape((("Tu fermes ? Je veille encore,\nprès de l'horloge.", "veiller"),), "connexion", _croix),
+    Etape((("Plusieurs écrans ? Clique ici\npour m'envoyer sur l'autre.", "clin"),), "connexion", lambda app: _autour(app, app.bascule, marge=4) if app.bascule.winfo_ismapped() else None),
     Etape((("Couleurs, écran, sons, démarrage :\ntout se règle ici.", "clin"),), "parametres", lambda app: _ligne(app, app.pied, "parametres")),
     Etape((("Et voilà, tu sais tout !", "joie"), ("Je garde un œil sur ton PC.", "clin")), "connexion", suite="Terminer"),
 )
@@ -124,8 +126,9 @@ NOUVEAUTE = (
 
 
 def etapes(app):
-    """Sans celle de la croix, pour qui a choisi qu'elle arrête Vigie."""
-    return [e for e in ETAPES if e.ou is not _croix or app.reglages().get("croix") != "quitter"]
+    """Sans celle de la croix, pour qui a choisi qu'elle arrête Vigie, ni celle des écrans avec un seul."""
+    plusieurs = len(moniteurs.liste()) > 1
+    return [e for e in ETAPES if (e.ou is not _croix or app.reglages().get("croix") != "quitter") and ("écrans ?" not in e.texte[0][0] or plusieurs)]
 
 
 # ---------------------------------------------------------------- le voile

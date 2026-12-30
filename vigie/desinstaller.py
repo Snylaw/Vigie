@@ -139,6 +139,8 @@ def installes(tous=False):
 _fiches = {}  # ceux de la dernière vérification : il faut encore les connaître une fois désinstallés
 _trouves = {}  # {numéro: (sûrs, à vérifier)} de la dernière recherche
 etape = ""  # ce qui se passe, pour l'écran
+abandon = False  # « Arrêter d'attendre » : la file passe à la suite
+part = restant = None  # du dossier déjà vidé, de 0 à 1, et les secondes qu'il reste ; None : rien n'a commencé
 
 
 # ---------------------------------------------------------------- ce que pèse chacun, et ce qu'il coûte
@@ -475,16 +477,41 @@ def parti(numero):
     return numero in _fiches and not _present(_fiches[numero])
 
 
+def _note_de_steam(fiche):
+    """Le fichier que Steam tient sur ce jeu tant qu'il est installé, ou None."""
+    m, d = re.search(r"steam://uninstall/(\d+)", fiche.get("commande", "")), Path(fiche.get("dossier") or "")
+    note = d.parent.parent / f"appmanifest_{m[1]}.acf" if m and d.parent.name.lower() == "common" else None
+    return note if note and note.is_file() else None
+
+
 def _attendre_le_depart(fiche):
-    fin = time.monotonic() + ATTENTE_S * (3 if "steam://" in fiche.get("commande", "") else 1)  # Steam attend qu'on confirme chez lui
+    """Jusqu'à ce qu'il ne soit plus là. Aucun désinstallateur ne dit où il en est : le dossier qui se vide le montre."""
+    global abandon, part, restant
+    abandon, part, restant = False, None, None
+    note, dossier = _note_de_steam(fiche), fiche.get("dossier") or ""
+    dossier = dossier if os.path.isdir(dossier) and not _protege(dossier, []) else ""
+    patience = ATTENTE_S * (3 if "steam://" in fiche.get("commande", "") else 1)  # Steam attend qu'on confirme chez lui
+    total = _peser(dossier, time.monotonic() + MESURE_S) if dossier else 0
+    fin, debut = time.monotonic() + patience, None
     while _present(fiche):
-        if time.monotonic() > fin:
+        if note and not note.is_file():  # Steam l'a enlevé : certains jeux laissent quand même leur fiche Windows
+            return True
+        if total:
+            vide = 1 - _peser(dossier, time.monotonic() + 1) / total
+            if vide > (part or 0.01):  # ça avance : on lui laisse le temps
+                debut = debut or (time.monotonic(), vide)
+                part, fin = min(vide, 1.0), time.monotonic() + patience
+                depuis, deja = time.monotonic() - debut[0], vide - debut[1]
+                restant = depuis * (1 - part) / deja if deja > 0 else None
+        if abandon or time.monotonic() > fin:
             return False
         time.sleep(1)
     return True
 
 
-# ---------------------------------------------------------------- restes
+def duree(secondes):
+    m, s = divmod(int(secondes), 60)
+    return f"{m} min {s:02d} s" if m else f"{s} s"
 
 
 def _dans(chemin, parent):
@@ -1038,7 +1065,11 @@ def agir(demande):
                     return False, "Tu as annulé la désinstallation."
                 return False, "Son désinstallateur ne s'ouvre pas : il est peut-être abîmé.", ("Supprimer de force", f"faire:forcer\t{numero}")
             if not _attendre_le_depart(fiche):
+                if abandon:
+                    return False, "Tu as arrêté d'attendre, et il est toujours installé.", ("Réessayer", f"faire:desinstaller\t{numero}")
                 return False, "Toujours installé : la désinstallation n'a pas été confirmée, ou elle n'est pas finie.", ("Réessayer", f"faire:desinstaller\t{numero}")
+        if suite:  # plusieurs à la suite : une seule recherche, à la fin, pour tous
+            return True, f"{noms(numero)} est désinstallé. Je chercherai les restes de tous à la fin.", ("", "plus_tard")
         etape = "Désinstallé. Recherche des restes…"
         return _bilan(numero)
     voulus = set(suite[0].split(","))
