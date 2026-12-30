@@ -139,6 +139,24 @@ class TestRegler(Base):
         o.regler("Mon;jeu", "", self.journal)
         self.assertEqual(self.journal.reglages(), {})
 
+    def test_le_jeu_change_de_nom(self):
+        """D'abord trouvé par ses seuls réglages, puis par son programme : « Mes réglages » remet toujours tout."""
+        for ancien in (False, True):  # noté par une Vigie d'avant : sans le fichier, mais au même endroit
+            self.jeux.clear()
+            fichier = self.jeu("Star Wars Jedi", "unreal", UNREAL)
+            self.jeu("Autre", "unreal", UNREAL)
+            self.assertTrue(o.regler("Star Wars Jedi", IMAGES, self.journal)[0])
+            self.jeux[0] = self.jeux[0]._replace(nom="Jedi Survivor")
+            if ancien:
+                ((cle, note),) = self.journal.reglages().items()
+                self.journal.regler(cle, json.dumps(json.loads(note)[:3]))
+            else:
+                self.jeux[0] = self.jeux[0]._replace(ou="e:\\ailleurs\\")
+            vus = o.lignes(self.jeux, [], [], [], self.journal, [QHD]).lignes
+            self.assertEqual({x.titre: [nom for nom, _, pris in x.choix if pris] for x in vus}, {"Jedi Survivor": ["Fluidité max"], "Autre": ["Mes réglages"]})
+            self.assertTrue(o.regler("Jedi Survivor", "", self.journal)[0])
+            self.assertEqual((fichier.read_bytes(), self.journal.reglages()), (UNREAL.encode(), {}))
+
 
 class TestEcran(Base):
     def test_taille_limite_et_synchronisation(self):

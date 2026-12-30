@@ -170,12 +170,21 @@ def _baisser(valeur, plafond):
 
 def _souvenir(quoi, jeu, reglages):
     """(choix, {réglage: (valeur d'avant Vigie, valeur de Vigie)}) noté pour ce jeu."""
-    choix, _, changes = json.loads(reglages.get(_cle(quoi, jeu), '["", "", {}]'))
+    choix, _, changes, *_ = json.loads(reglages.get(_cle(quoi, jeu, reglages), '["", "", {}]'))
     return choix, changes
 
 
-def _cle(quoi, jeu):
-    return f"jeu_{quoi}_{re.sub('[;\r\n]', ' ', jeu.nom)}"
+def _cle(quoi, jeu, reglages):
+    """Celle de son nom, ou celle déjà notée pour le même fichier : un jeu sans boutique change de nom quand Windows finit par le connaître."""
+    debut = f"jeu_{quoi}_"
+    cle = debut + re.sub("[;\r\n]", " ", jeu.nom)
+    if cle not in reglages:
+        for ancienne, note in reglages.items():
+            if ancienne.startswith(debut):
+                _, ou, _, *fichier = json.loads(note)  # les plus vieilles notes ne le disent pas : le dossier d'un jeu Unreal n'est qu'à lui
+                if fichier[0].lower() == jeu.fichier.lower() if fichier else jeu.genre == "unreal" and ou == jeu.ou:
+                    return ancienne
+    return cle
 
 
 # `base` : les valeurs du joueur ; `ecrits` : celles de Vigie encore en place ; `remis` : n'en reste-t-il aucune ?
@@ -225,8 +234,8 @@ def _ecrire(quoi, choix, jeu, voulu, journal):
     if not os.access(jeu.fichier, os.W_OK):
         return PROTEGE  # mis exprès : beaucoup de joueurs d'Apex le font
     try:
-        fichier = Fichier(jeu)
-        etat = _etat(quoi, jeu, fichier, journal.reglages())
+        fichier, reglages = Fichier(jeu), journal.reglages()
+        etat = _etat(quoi, jeu, fichier, reglages)
         cible = voulu(etat.base)
         nouvelles = {x: v for x, v in {**{x: etat.base[x] for x in etat.ecrits}, **cible}.items() if fichier.lire(x) != v}
         if nouvelles:
@@ -235,7 +244,7 @@ def _ecrire(quoi, choix, jeu, voulu, journal):
             fichier.changer(nouvelles)
     except (OSError, ValueError):
         return ILLISIBLE
-    journal.regler(_cle(quoi, jeu), json.dumps([choix, jeu.ou, {x: [etat.base[x], v] for x, v in cible.items()}]) if cible else "")
+    journal.regler(_cle(quoi, jeu, reglages), json.dumps([choix, jeu.ou, {x: [etat.base[x], v] for x, v in cible.items()}, jeu.fichier]) if cible else "")
     return FAIT
 
 
@@ -293,7 +302,7 @@ def _suivis(jeux, journal):
     reglages = journal.reglages()
     for j in jeux:
         for quoi in ECRAN if j.genre else ():
-            if _cle(quoi, j) in reglages:
+            if _cle(quoi, j, reglages) in reglages:
                 try:
                     yield j, quoi, _etat(quoi, j, Fichier(j), reglages)
                 except OSError:
