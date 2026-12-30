@@ -142,6 +142,7 @@ class _Horloge:
                     continue
                 if a.debut is None:
                     a.debut = maintenant
+                a.vu = maintenant
                 part = min(1.0, (maintenant - a.debut) / a.duree)
                 a.avancer(part)
                 if part >= 1 and self.cours.get(cle) is a:  # peindre() a pu laisser passer un geste qui la relance
@@ -180,7 +181,7 @@ class _Horloge:
 
 class _Animation:
     def __init__(self, avancer, duree, fin):
-        self.avancer, self.duree, self.fin, self.debut = avancer, duree, fin, None
+        self.avancer, self.duree, self.fin, self.debut, self.vu = avancer, duree, fin, None, None
 
 
 def _horloge(x):
@@ -212,6 +213,8 @@ def animer(x, nom, cible, dessiner, duree=NORMAL, fin=None, allure=adoucir):
 
     a = _Animation(avancer, duree, fin)
     a.cible = cible
+    if en_route:  # relancée en route : elle avance dès la prochaine image, sans en sauter une
+        a.debut = en_route.vu
     horloge.lancer(cle, a)
 
 
@@ -247,6 +250,11 @@ def liberer(x, oui):
 
 def en_route(x, nom):
     return (x, nom) in _horloge(x).cours
+
+
+def defile(x):
+    """Une zone qui contient `x` est-elle en train de défiler ?"""
+    return any(nom == "haut" and str(x).startswith(f"{zone}.") for zone, nom in _horloge(x).cours)
 
 
 def arreter(x, nom):
@@ -538,13 +546,27 @@ def deplier(cadre, ouvert, poser, ranger):
     glisse = 0 <= haut < scene.h and deplie[4] == replie[4]  # sinon la page a défilé toute seule : un simple fondu
     long, large = min(long, scene.h - haut), min(large, scene.h - haut)  # sous la fenêtre, rien ne se voit : le mouvement durerait un clin d'œil
 
+    recul = replie[4] - deplie[4]  # en bas de page, refermer fait redescendre tout ce qui est au-dessus
+    retire = deplie[2] - replie[2]  # ce que refermer enlève ; ce qui suit remonte d'autant, moins ce recul
+
     def composer(part):
-        if not glisse:
+        if not glisse and (ouvert or recul <= 0):
             scene.montrer(1 - part)
             return
         if not apres:
             apres.append(scene.photographier())
             scene.toile = Image(scene.l, scene.h)
+        if not glisse:  # jamais un fondu de deux textes : le haut redescend, et le contenu passe sous ce qui suit
+            total = min(recul, scene.h)
+            d = round(total * part)
+            dessous = max(d, round(haut + retire + (recul - retire) * part))  # où commence ce qui suit le cadre
+            scene.toile.poser(apres[0], 0, 0, scene.l, d, 0, total - d, scene.l, d)
+            scene.toile.poser(avant, 0, d, scene.l, min(scene.h, dessous) - d, 0, 0, scene.l, min(scene.h, dessous) - d)
+            reste = min(scene.h - dessous, scene.h - haut - recul)
+            if reste > 0:
+                scene.toile.poser(apres[0], 0, dessous, scene.l, reste, 0, haut + recul, scene.l, reste)
+            scene.montrer()
+            return
         dedans, dehors = (apres[0], avant) if ouvert else (avant, apres[0])
         part = part if ouvert else 1 - part
         vu, coupe = haut + round(long * part), min(scene.h, bas + round(large * part))  # fin du cadre ; début de ce qui est sous la rangée
@@ -615,6 +637,46 @@ def remplacer(vue, cadre, changer, sens=1):
             image.fermer()
 
     jouer(vue, scene, composer, LENT, fin)
+
+
+def _bgr(x):
+    """Sa couleur de fond, comme Image.remplir() la veut."""
+    rouge, vert, bleu = (v >> 8 for v in x.winfo_rgb(x["bg"]))
+    return bleu << 16 | vert << 8 | rouge
+
+
+def succeder(x, changer, duree=LENT, monte=0, boite=None):
+    """Fait `changer()` : l'ancienne image de `x` s'efface dans son fond, puis la nouvelle arrive de `monte` points plus bas.
+
+    Jamais les deux à la fois : un fondu de l'une dans l'autre superpose deux textes qui ne sont pas à la même place.
+    `boite` : la partie de `x` qui change, sur l'écran."""
+    scene = _scene(x, boite)
+    if not scene:
+        changer()
+        return
+    _mettre_en_page(x, scene, changer)
+    images, fond = [scene.toile], _bgr(x)
+
+    def composer(part):
+        if len(images) == 1:
+            images.append(scene.photographier())
+            scene.toile = Image(scene.l, scene.h)
+        toile, l, h = scene.toile, scene.l, scene.h
+        toile.remplir(0, 0, l, h, fond)
+        sortie = 0.5  # l'allure part vite : la moitié du chemin est faite au début
+        if part < sortie:
+            toile.poser(images[0], 0, 0, l, h, 0, 0, l, h, 1 - part / sortie)
+        else:
+            arrivee = (part - sortie) / (1 - sortie)
+            dy = round(monte * (1 - arrivee))
+            toile.poser(images[1], 0, dy, l, h - dy, 0, 0, l, h - dy, arrivee)
+        scene.montrer()
+
+    def fin():
+        for image in images:
+            image.fermer()
+
+    jouer(x, scene, composer, duree, fin)
 
 
 def _releve(racine):
@@ -910,12 +972,12 @@ def poser_bulle(b, x, y, dx=0, dy=0, duree=LENT):
         b.geometry(f"+{round(b.ou[0] + dx * (1 - b.vue))}+{round(b.ou[1] + dy * (1 - b.vue))}")
 
     b.dessiner = dessiner
-    b.partir = lambda: animer(b, "vue", 0.0, dessiner, duree * 0.7, b.destroy)
+    b.partir = lambda: animer(b, "vue", 0.0, dessiner, duree * 0.7, b.destroy, regulier)
     dessiner()
     b.deiconify()
     b.update_idletasks()
     _dwm.DwmSetWindowAttribute(_P(int(b.frame(), 16)), 33, byref(c_int(2)), 4)
-    animer(b, "vue", 1.0, dessiner, duree)
+    animer(b, "vue", 1.0, dessiner, duree, allure=regulier)
 
 
 def retirer_bulle(b):

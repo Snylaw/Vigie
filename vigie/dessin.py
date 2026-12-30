@@ -80,7 +80,7 @@ def theme_de_windows():
 def _nuancer():
     """Ce qui est rempli, activé ou mesuré prend une nuance de l'accent. Écran Composants : ce qui sert, les images d'aujourd'hui ; écran Optimisation : une tuile activée."""
     c = COULEURS
-    c.update(rempli=melange(c["carte"], c["accent"], 0.3), avant=melange(c["carte"], c["accent"], 0.55), allumee=melange(c["fond"], c["accent"], 0.16), lu=melange(c["carte"], c["texte"], 0.78))
+    c.update(carte_gain=melange(c["carte"], c["ok"], 0.11), carte_critique=melange(c["carte"], c["panne"], 0.11), rempli=melange(c["carte"], c["accent"], 0.3), avant=melange(c["carte"], c["accent"], 0.55), allumee=melange(c["fond"], c["accent"], 0.16), lu=melange(c["carte"], c["texte"], 0.78))
 
 
 _nuancer()
@@ -320,14 +320,15 @@ class Flot(tk.Frame):
 class Saisie(tk.Canvas):
     """Où taper ou coller un texte. `exemple` se lit tant qu'il est vide ; `change` à chaque frappe, `valider` avec Entrée. `lecture` : il se copie, sans se changer."""
 
-    def __init__(self, parent, px, exemple="", change=lambda: None, valider=lambda: None, lecture=False):
-        super().__init__(parent, bg=FOND, width=1, height=px(38), highlightthickness=0, cursor="xterm")
+    def __init__(self, parent, px, exemple="", change=lambda: None, valider=lambda: None, lecture=False, hauteur=38):
+        super().__init__(parent, bg=FOND, width=1, height=px(hauteur), highlightthickness=0, cursor="xterm")
+        self.hauteur = hauteur
         c, self.px, self.photo, self.anneau = COULEURS, px, None, 0.0  # `anneau` : il a le clavier, de 0 à 1
         self.teinte = c["carte" if lecture else "survol"]
         self.create_image(0, 0, anchor="nw", tags="plaque")
         self.entree = tk.Entry(self, font=police(10), bg=self.teinte, readonlybackground=self.teinte, fg=c["texte"], insertbackground=c["texte"], selectbackground=c["accent"], selectforeground=c["sur_accent"], relief="flat", bd=0, highlightthickness=0, state="readonly" if lecture else "normal")
         self.exemple = tk.Label(self.entree, text=exemple, font=police(10), bg=self.teinte, fg=c["doux"], bd=0, padx=px(1), pady=0, cursor="xterm")
-        self.create_window(px(14), px(19), anchor="w", window=self.entree, tags="entree")
+        self.create_window(px(14), px(hauteur) // 2, anchor="w", window=self.entree, tags="entree")
         for x in (self, self.exemple):
             x.bind("<Button-1>", lambda _: self.entree.focus_set())
         self.entree.bind("<KeyRelease>", lambda _: (self._montrer_exemple(), change()))
@@ -358,8 +359,8 @@ class Saisie(tk.Canvas):
         animer(self, "anneau", float(self.focus_get() is self.entree), self.repeindre, VITE)
 
     def repeindre(self):
-        l, h, r = self.winfo_width(), self.px(38), self.px(RAYON)
-        if l < 40:
+        l, h, r = self.winfo_width(), self.px(self.hauteur), self.px(RAYON if self.hauteur > 32 else PETIT)
+        if l < h:
             return
         plan = Planche(l, h, FOND)
         plan.rectangle(0, 0, l, h, r, self.teinte)
@@ -395,22 +396,26 @@ class Coche(tk.Frame):
             animer(self, "part", float(coche), self.repeindre)
 
     def repeindre(self):
-        """La case se remplit depuis son centre, puis la coche se trace."""
-        px, c, part = self.px, COULEURS, self.part
-        cote = -(-px(16) // 4) * 4
-        plan = Planche(cote, cote, FOND)
-        if part < 1:
-            plan.contour(0, 0, cote, cote, cote * 0.3, melange(c["doux"], c["texte"], self.clair), cote * 0.09)
-        if part:
-            bord = cote * 0.25 * (1 - part)
-            plan.rectangle(bord, bord, cote - 2 * bord, cote - 2 * bord, cote * 0.3 - bord / 2, melange(c["accent"], c["texte"], 0.3 * self.clair))
-            (xa, ya), (xb, yb), (xc, yc) = ((cote * x, cote * y) for x, y in ((0.27, 0.52), (0.43, 0.68), (0.74, 0.34)))
-            trace = [(xa, ya), (melange(xa, xb, min(1, 3 * part)), melange(ya, yb, min(1, 3 * part)))]
-            if part > 1 / 3:
-                trace.append((melange(xb, xc, 1.5 * part - 0.5), melange(yb, yc, 1.5 * part - 0.5)))
-            plan.courbe(trace, c["sur_accent"], cote * 0.12)
-        self.photo = plan.vers(self.photo)
+        self.photo = case_a_cocher(self.px, self["bg"], self.part, self.clair).vers(self.photo)
         self.case.configure(image=self.photo)
+
+
+def case_a_cocher(px, fond, part, clair):
+    """La case se remplit depuis son centre, puis la coche se trace."""
+    c = COULEURS
+    cote = -(-px(16) // 4) * 4
+    plan = Planche(cote, cote, fond)
+    if part < 1:
+        plan.contour(0, 0, cote, cote, cote * 0.3, melange(c["doux"], c["texte"], clair), cote * 0.09)
+    if part:
+        bord = cote * 0.25 * (1 - part)
+        plan.rectangle(bord, bord, cote - 2 * bord, cote - 2 * bord, cote * 0.3 - bord / 2, melange(c["accent"], c["texte"], 0.3 * clair))
+        (xa, ya), (xb, yb), (xc, yc) = ((cote * x, cote * y) for x, y in ((0.27, 0.52), (0.43, 0.68), (0.74, 0.34)))
+        trace = [(xa, ya), (melange(xa, xb, min(1, 3 * part)), melange(ya, yb, min(1, 3 * part)))]
+        if part > 1 / 3:
+            trace.append((melange(xb, xc, 1.5 * part - 0.5), melange(yb, yc, 1.5 * part - 0.5)))
+        plan.courbe(trace, c["sur_accent"], cote * 0.12)
+    return plan
 
 
 class Interrupteur(tk.Frame):
@@ -1234,6 +1239,10 @@ class Panneau(tk.Frame):
             suivre(self)
 
     def _survoler(self):
+        if mouvement.defile(self):  # les cartes passent sous la souris : on attend qu'elles s'arrêtent
+            self.after_cancel(getattr(self, "attente", None) or "rien")
+            self.attente = self.after(100, self._survoler)
+            return
         sous = self.winfo_containing(*self.winfo_pointerxy())
         dessus = sous is not None and f"{sous}.".startswith(f"{self}.")
         animer(self, "vue", COULEURS["survol" if dessus else "carte"], lambda: self.teindre(self.vue), VITE)
@@ -1309,7 +1318,7 @@ class Infobulle:
         self.mot = tk.Label(b, text=texte, font=police(9), fg=c["fond"], bg=c["texte"], bd=0, justify="left", padx=px(10), pady=px(6))
         self.mot.pack()
         b.update_idletasks()
-        mouvement.poser_bulle(b, x, y - b.winfo_reqheight() // 2, -px(6), 0, VITE)
+        mouvement.poser_bulle(b, x, y - b.winfo_reqheight() // 2, -px(12), 0, NORMAL)
 
     def cacher(self):
         if self.minuteur:
@@ -1393,7 +1402,7 @@ class EnTete(tk.Canvas):
 class BoutonsFenetre(tk.Canvas):
     """Réduire, agrandir et fermer la fenêtre, en haut à droite. La souris, c'est cadre.py qui la suit."""
 
-    LARGEUR, COTE = 44, 34
+    LARGEUR, COTE = 40, 28  # avec EnTete.HAUTEUR, 6 points tout autour : la plaque rouge ne touche pas le coin arrondi
 
     def __init__(self, parent, px, cadre):
         super().__init__(parent, bg=parent["bg"], width=3 * cadre.bouton, height=cadre.haut, highlightthickness=0)
@@ -1441,12 +1450,16 @@ class Menu(tk.Canvas):
     LIGNE, ECART, GROUPE = 36, 2, 28
     VALIDE_MS = 1600  # la coche verte, avant de s'effacer
     TRACER = 0.6  # secondes : l'icône de l'écran qu'on ouvre se dessine
+    BATTRE_MS, BATTEMENT = 3600, 1.6  # entre deux ondulations de « New » ; ce que dure l'une d'elles, en secondes
 
     def __init__(self, parent, px, groupes, action):
         """`groupes` : [(titre ou "", [(clé, icône, nom)])]."""
         super().__init__(parent, bg=parent["bg"], width=1, highlightthickness=0, takefocus=True)
         self.px, self.action, self.infobulle = px, action, Infobulle(self)
         self.eteints = set()  # les clés dont l'icône est barrée
+        self.neufs = set()  # les clés marquées « New », jusqu'au premier clic
+        self.pouls, self.battement = 0.0, None  # de 0 à 1 pendant qu'elles gonflent ; l'attente avant le suivant
+        self.bind("<Destroy>", lambda _: self.battement and self.after_cancel(self.battement), add=True)
         self.analyses = {}  # clé : l'attente avant d'effacer sa coche, ou None tant que ça tourne. Leurs trois valeurs animées sont dans "vu:clé", "part:clé" et "coche:clé"
         self.lignes, self.titres = {}, []  # clé : [haut, icône, nom, couleur de l'icône ou None] ; (haut, numéro, numéro du trait) de chaque titre
         self.photos, self.montres = {}, {}  # ce qui est à l'écran : seul ce qui change est redessiné, même à 165 images par seconde
@@ -1537,6 +1550,65 @@ class Menu(tk.Canvas):
         for trait in ("vide", "barre"):
             self.itemconfigure(f"{trait}:{cle}", state="normal" if oui else "hidden")
         self.repeindre()
+
+    def nouveau(self, cle, oui):
+        """Une étiquette « New » au bout de la ligne ; menu réduit, un point sur l'icône."""
+        (self.neufs.add if oui else self.neufs.discard)(cle)
+        if not oui:
+            self.delete(f"new:{cle}", f"mot:{cle}")
+            for x in (self.photos, self.montres):
+                x.pop(f"new:{cle}", None)
+                x.pop(f"mot:{cle}", None)
+        if self.neufs and not self.battement:
+            self.battement = self.after(self.BATTRE_MS, self._battre)
+        elif not self.neufs and self.battement:
+            self.after_cancel(self.battement)
+            self.battement = None
+            mouvement.arreter(self, "pouls")
+        self.repeindre()
+
+    def _battre(self):
+        """Le contour de « New » moutonne un instant : je suis là. Rien ne tourne entre deux, ni quand on ne la voit pas."""
+        self.battement = self.after(self.BATTRE_MS, self._battre)
+        if mouvement.permis(self):
+            self.pouls = 0.0
+            animer(self, "pouls", 1.0, lambda: [self._etiqueter(x) for x in self.neufs], self.BATTEMENT, allure=lambda t: t)
+
+    def _etiqueter(self, cle):
+        c, px, haut, image, mot = COULEURS, self.px, self.lignes[cle][0], f"new:{cle}", f"mot:{cle}"
+        if not self.find_withtag(image):
+            self.create_image(0, 0, tags=image)
+            self.create_text(0, 0, text="New", font=police(8, True), tags=mot)
+        large, hauteur = (px(8), px(8)) if self.pli else (px(36), px(16))
+        ample = hauteur * 0.25  # ce que le contour s'écarte au plus
+        marge = math.ceil(ample) + 1  # l'image garde sa taille : seul le contour bouge
+        dessin = large, hauteur, self._derriere(haut), c["accent"], round(self.pouls, 3)
+        if self.montres.get(image) != dessin:
+            self.montres[image] = dessin
+            plan = Planche(large + 2 * marge, hauteur + 2 * marge, dessin[2])
+            plan.rectangle(marge, marge, large, hauteur, hauteur / 2, c["accent"])
+            self._moutonner(plan, marge, large, hauteur, ample, c["accent"])
+            self.photos[image] = plan.vers(self.photos.get(image))
+            self.itemconfigure(image, image=self.photos[image])
+        milieu = haut + px(self.LIGNE) // 2
+        x, y = (px(31), milieu - px(9)) if self.pli else (self.winfo_width() - px(28), milieu)
+        self.coords(image, x, y)
+        self.coords(mot, x, y)
+        self._ecrire(mot, fill=c["sur_accent"], state="hidden" if self.pli else "normal")
+
+    def _moutonner(self, plan, marge, large, hauteur, ample, couleur):
+        """Des bosses de nuage tout autour, chacune à son rythme. Au début et à la fin, elles restent dedans : la forme est nette."""
+        force = math.sin(math.pi * self.pouls) ** 2  # part et revient sans à-coup
+        if force < 0.001:
+            return
+        r, milieu = hauteur * 0.36, marge + hauteur / 2
+        gauche, droite = marge + hauteur / 2, marge + large - hauteur / 2  # les centres des deux bouts
+        pas = [gauche + (droite - gauche) * i / 3 for i in range(4)]
+        # (centre au repos, direction) : le dessus, le bout droit, le dessous, le bout gauche
+        bosses = [(x, marge + r, 0, -1) for x in pas] + [(marge + large - r, milieu, 1, 0)] + [(x, marge + hauteur - r, 0, 1) for x in reversed(pas)] + [(marge + r, milieu, -1, 0)]
+        for i, (x, y, dx, dy) in enumerate(bosses):
+            sortie = ample * force * (0.6 + 0.4 * math.sin(math.tau * 1.5 * self.pouls + i * 2.4))
+            plan.disque(x + dx * sortie, y + dy * sortie, r, couleur)
 
     # ---- ce qui tourne sur un écran qu'on ne regarde pas
 
@@ -1687,6 +1759,8 @@ class Menu(tk.Canvas):
                 self._ecrire(f"barre:{cle}", fill=ROUGE)
             self._ecrire(f"n:{cle}", text=nom, font=police(9 if "\n" in nom else 10, cle == self.choisi), fill=melange(c["doux"], c["texte"], clair))
             self._cercler(cle)
+            if cle in self.neufs:
+                self._etiqueter(cle)
 
 
 class Barre(tk.Canvas):
@@ -1782,13 +1856,18 @@ class Barre(tk.Canvas):
         self.coords("trait", 0, y0)
 
 
+DEFILEMENT = 0.28  # secondes, après le dernier cran de molette
+
+
 class Defilant(tk.Frame):
     """Zone qui défile à la molette ; ses textes suivent la largeur de la fenêtre. Sa barre se pose par-dessus, au bord droit de `page`, sans prendre de place."""
 
     def __init__(self, parent, px, c, page=None):
         super().__init__(parent, bg=c["fond"])
         self.toile = tk.Canvas(self, bg=c["fond"], highlightthickness=0)
-        self.haut = 0.0  # où en est un défilement en cours
+        self.haut, self.vitesse, self.pas = 0.0, 0.0, (0.0, 0.0)  # où en est un défilement, à quelle vitesse
+        self.couvert = 0  # ce que son bas a de caché : on doit pouvoir défiler d'autant plus loin
+        self.sens = None  # appelée avec le sens d'un défilement demandé : positif vers le bas
         self.page = page or parent
         self.barre = Barre(self.page, px, self._tirer, lambda sens: self.molette(-8 * sens))
         self.toile.configure(yscrollcommand=self.barre.set)
@@ -1798,7 +1877,7 @@ class Defilant(tk.Frame):
         self.toile.pack(side="left", fill="both", expand=True)
         self.contenu = tk.Frame(self.toile, bg=c["fond"])
         self.interieur = self.toile.create_window(0, 0, window=self.contenu, anchor="nw")
-        self.contenu.bind("<Configure>", lambda _: self.toile.configure(scrollregion=self.toile.bbox("all")))
+        self.contenu.bind("<Configure>", lambda _: self._region())
         self.toile.bind("<Configure>", self._elargir)
         self.textes = {}  # étiquette : (largeur prise par le reste, part de la largeur où elle tient)
 
@@ -1812,10 +1891,22 @@ class Defilant(tk.Frame):
             self.barre.place(relx=1, x=0, y=haut, anchor="ne", height=self.winfo_height())
             tk.Misc.lift(self.barre)
 
+    def _region(self):
+        x0, y0, x1, y1 = self.toile.bbox("all")
+        self.toile.configure(scrollregion=(x0, y0, x1, y1 + self.couvert))
+
+    def couvrir(self, points):
+        if points != self.couvert:
+            self.couvert = points
+            self._region()
+
     def _tirer(self, part):
         mouvement.arreter(self, "haut")
+        ici = self.toile.canvasy(0)
         self.toile.yview_moveto(part)
         mouvement.peindre(self.toile)
+        if self.sens and self.toile.canvasy(0) != ici:
+            self.sens(self.toile.canvasy(0) - ici)
 
     def _elargir(self, e):
         self.toile.itemconfigure(self.interieur, width=e.width)
@@ -1836,29 +1927,50 @@ class Defilant(tk.Frame):
         for x in self.contenu.winfo_children():
             x.destroy()
         self.toile.yview_moveto(0)
+        if self.sens:
+            self.sens(-1)
 
     def defiler(self, y):
         """Met ce point du contenu tout en haut, même si sa hauteur vient de changer."""
         self.update_idletasks()
-        haut = max(1, self.contenu.winfo_reqheight())
+        haut = max(1, self.contenu.winfo_reqheight() + self.couvert)
         self.toile.configure(scrollregion=(0, 0, self.toile.winfo_width(), haut))
         self.toile.yview_moveto(y / haut)
 
+    def hauteur_totale(self):
+        return self.contenu.winfo_height() + self.couvert
+
     def molette(self, crans):
         """`crans` : une fraction, avec un pavé tactile. Plusieurs crans de suite s'ajoutent."""
-        visible, total = self.toile.winfo_height(), max(1, self.contenu.winfo_height())
+        depart = self.vers if mouvement.en_route(self, "haut") else self.toile.canvasy(0)
+        self.mener(depart - crans * self.toile.winfo_height() / 8)
+
+    def mener(self, y):
+        """Fait défiler en douceur jusqu'à ce point."""
+        depart = self.vers if mouvement.en_route(self, "haut") else self.toile.canvasy(0)
+        if self.sens and y != depart:
+            self.sens(y - depart)  # avant : ce qui est couvert change, et avec lui le point le plus bas
+        visible, total = self.toile.winfo_height(), max(1, self.hauteur_totale())
         if total <= visible:
             return
         ici = self.toile.canvasy(0)
-        depart = self.vers if mouvement.en_route(self, "haut") else ici
-        self.haut, self.vers = ici, max(0, min(total - visible, depart - crans * visible / 8))
+        self.haut, self.vers = ici, max(0, min(total - visible, y))
         self.barre.montrer()
+        if not mouvement.en_route(self, "haut"):
+            self.pas = ici, time.perf_counter()
 
         def avancer():
+            maintenant = time.perf_counter()
+            avant, quand = self.pas
+            if maintenant > quand:
+                self.vitesse, self.pas = (self.haut - avant) / (maintenant - quand), (self.haut, maintenant)
             self.toile.yview_moveto(self.haut / total)
             mouvement.peindre(self.toile)
 
-        animer(self, "haut", self.vers, avancer, LENT)
+        # La courbe part à la vitesse où l'on allait : d'un cran au suivant, rien ne s'arrête ni ne bondit.
+        elan = self.vitesse if mouvement.en_route(self, "haut") else 0.0
+        pente = max(1.5, min(3.0, elan * DEFILEMENT / (self.vers - ici))) if self.vers != ici else 1.5
+        animer(self, "haut", self.vers, avancer, DEFILEMENT, allure=lambda t: pente * t + (3 - 2 * pente) * t * t + (pente - 2) * t**3)
 
 
 class Bandeau(Panneau):

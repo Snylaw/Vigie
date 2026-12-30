@@ -92,6 +92,12 @@ class Planche:
             _g.GdipDrawLine(self._g, crayon, x0, y0, x1, y1)
             _g.GdipDeletePen(crayon)
 
+    def polygone(self, points, couleur):
+        pinceau = _P()
+        _g.GdipCreateSolidFill(_argb(couleur), byref(pinceau))
+        _g.GdipFillPolygon(self._g, pinceau, (_F * (2 * len(points)))(*(v for p in points for v in p)), len(points), 0)
+        _g.GdipDeleteBrush(pinceau)
+
     def courbe(self, points, couleur, epaisseur, aire=None, sol=None):
         """`points` : (x, y) de gauche à droite ; `aire` : couleur de ce qui la sépare du `sol`, le bas de l'image par défaut."""
         n = len(points)

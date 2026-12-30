@@ -67,6 +67,28 @@ class TestDisques(Ecran):
         self.racine.update()
         return p
 
+    def test_le_haut_se_cache_quand_on_descend(self):
+        self.resultat = Resultat("Tes disques vont bien", IDEES + [Ligne(None, "Ce qui prend le plus de place sur C:"), *[Ligne(NEUTRE, f"Dossier {i} : 2,0 Go", "") for i in range(30)]], "")
+        p = self.finie()
+        for cran, cachee in ((-4, True), (1, False)):
+            p.zone.molette(cran)
+            mouvement.tout_finir(p)
+            self.racine.update()
+            self.assertEqual((p.entete_cachee, p.corps.winfo_y() == 0), (cachee, cachee))
+
+    def test_rien_ne_guette_hors_champ_ni_ecran_quitte(self):
+        self.resultat = Resultat("Tes disques vont bien", [Ligne(None, "Ce qui prend le plus de place sur C:"), *[Ligne(NEUTRE, f"Dossier {i} : 2,0 Go", "") for i in range(30)]], "")
+        mock.patch.object(page_disques, "animations", lambda: True).start()
+        p = self.finie()
+        self.attendre(lambda: p.guet is None)  # ce qui est en bas de page attend le défilement, sans minuterie
+        bas = list(p._montants())
+        self.assertFalse(all(x.venue for x in bas))
+        p.zone.toile.yview_moveto(1)
+        self.attendre(lambda: p.guet is None and any(x.venue for x in bas if x.winfo_rooty() > p.winfo_rooty() + p.winfo_height() // 2))
+        p.dessous = True
+        p.partir()
+        self.attendre(lambda: p.guet is None)
+
     def cartes(self, p):
         return self.dedans(p.bloc, CarteDisque)
 

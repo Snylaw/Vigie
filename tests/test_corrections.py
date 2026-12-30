@@ -191,6 +191,15 @@ class TestAdministrateur(Base):
         self.assertEqual(ordres, [("shutdown.exe", "/r", "/fw", "/t", "0")] * 2)
 
 
+class TestEssaiAFermer(unittest.TestCase):
+    def test_un_essai_non_confirme_revient_quand_vigie_se_ferme(self):
+        remis, minuteur = [], mock.Mock()
+        with mock.patch.dict(c._a_garder, {"ecran": ("avant", minuteur)}, clear=True), mock.patch.object(c, "_changer", lambda *x: remis.append(x)):
+            c.rendre_les_essais()
+            self.assertEqual((remis, c._a_garder), ([("ecran", "avant", 0)], {}))
+        minuteur.cancel.assert_called_once()
+
+
 class TestCorriger(Base):
     def test_corriger_puis_annuler(self):
         self.comme_administrateur()
@@ -313,7 +322,7 @@ class TestSansAdministrateur(Base):
             self.assertEqual(c.corriger(["processeur"], self.journal), (["processeur"], ""))
             self.assertEqual((modes[perso][c.PLAFOND], modes[perso][c.TURBO]), (100, 2))
             choisi[0] = c.NORMAL
-            c.CORRECTIONS["processeur"].mettre(self.journal.reglages()["avant_processeur"])
+            self.assertEqual(c.annuler(["processeur"], self.journal), (["processeur"], ""))  # un autre mode est choisi depuis
             self.assertEqual((modes[perso][c.PLAFOND], modes[perso][c.TURBO], modes[c.NORMAL][c.PLAFOND]), (99, 0, 100))
             c.CORRECTIONS["wifi_eco"].mettre(f"None@{perso}")  # un réglage que ce PC n'a pas
             self.assertIsNone(modes[perso][c.SOMMEIL_WIFI])
@@ -334,6 +343,30 @@ class TestSansAdministrateur(Base):
             self.assertEqual(lus(), {**valeurs, r"D:\a.exe": "SwapEffectUpgradeEnable=1;GpuPreference=2;"})
             c.annuler(["petite_carte"], self.journal)
             self.assertEqual(lus(), valeurs)
+
+    def test_petite_carte_deux_fois_puis_retiree(self):
+        """Annuler rend les deux corrections, même si Windows a oublié un des jeux entre-temps."""
+        jeux = {r"d:\a.exe", r"d:\b.exe"}
+        with mock.patch.object(c, "_CHOIX_CARTE", ESSAI + r"\Cartes"), mock.patch("services.jeux_connus", lambda: jeux):
+            self.ecrire("Cartes", r"D:\a.exe", "GpuPreference=1;", winreg.REG_SZ)
+            c.corriger(["petite_carte"], self.journal)
+            self.ecrire("Cartes", r"D:\b.exe", "GpuPreference=1;", winreg.REG_SZ)
+            c.corriger(["petite_carte"], self.journal)
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ESSAI + r"\Cartes", 0, winreg.KEY_SET_VALUE) as cle:
+                winreg.DeleteValue(cle, r"D:\a.exe")
+            self.assertEqual(c.annuler(["petite_carte"], self.journal), (["petite_carte"], ""))
+            self.assertEqual([self.lu("Cartes", x) for x in (r"D:\a.exe", r"D:\b.exe")], ["GpuPreference=1;"] * 2)
+
+    def test_fait_a_moitie(self):
+        etat = ["avant"]
+
+        def mettre(valeur):
+            etat[0] = "à moitié"
+            raise OSError("la suite a été refusée")
+
+        with mock.patch.dict(c.CORRECTIONS, {"essai": c.Correction("Essai", "voulu", lambda: etat[0], mettre)}):
+            self.assertEqual(c.corriger(["essai"], self.journal), ([], ""))
+            self.assertEqual(self.journal.reglages()["avant_essai"], "avant")
 
     def test_position(self):
         with mock.patch.object(c, "_POSITION", ESSAI + r"\Position"):

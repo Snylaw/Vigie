@@ -11,7 +11,7 @@ import icones
 from attente import Attente
 from dessin import COULEURS, Bandeau, Champ, Panneau, avancement, icone, lier, melange
 from lisse import Planche
-from mouvement import LENT, animer, fondre, occupe
+from mouvement import LENT, NORMAL, animer, fondre, occupe, peindre
 
 COTE = 24  # d'une icône de logiciel
 MARGE = 18  # entre le bord d'un panneau et ce qu'il contient
@@ -92,6 +92,75 @@ class Titre(tk.Frame):
             self.afficher(True)
 
 
+class TeteRepliable:
+    """Pour une PageListe : le titre et son bouton s'effacent quand on descend, et reviennent dès qu'on remonte.
+
+    Ce qui suit le titre est sur un même panneau (`self.corps`, à créer dans `_zone()`), qui glisse par-dessus lui : une seule
+    pièce bouge, rien n'est remis en page, donc rien ne traîne ni ne rame. `socle` : ce qui reste collé en bas, s'il y en a un.
+    """
+
+    socle = None
+
+    def _replier_la_tete(self):
+        """À appeler une fois tout construit."""
+        self.entete_cachee, self.cache = False, 0.0
+        self.zone.pack_configure(pady=(self.app.px(10), 0 if self.socle else self.app.px(16)))  # avec un socle, c'est lui qui donne l'air du bas
+        self.corps.place(x=0, y=0, relwidth=1)
+        self.corps.lift()
+        pieces = [self, self.champ]
+        if self.socle:
+            self.socle.lift()
+            pieces.append(self.socle)
+        for piece in pieces:
+            for evenement in ("<Configure>", "<Map>", "<Unmap>"):
+                piece.bind(evenement, lambda _: self._placer_le_corps(), add=True)
+        self.bouton.bind("<FocusIn>", lambda _: self._cacher_la_tete(False), add=True)
+        self.bind("<Configure>", lambda _: self._cacher_la_tete(False), add=True)  # fenêtre redimensionnée : il peut ne plus rien y avoir à faire défiler
+        self.zone.sens = self._suivre_le_sens
+
+    def _suivre_le_sens(self, sens):
+        if sens < 0:
+            self._cacher_la_tete(False)
+        elif self.zone.hauteur_totale() - self.zone.toile.winfo_height() > self.app.px(8):  # tout se voit déjà : rien à gagner
+            self._cacher_la_tete(True)
+
+    def _cacher_la_tete(self, cacher):
+        if cacher != self.entete_cachee:
+            self.entete_cachee = cacher
+            self._placer_le_corps()  # ce que la liste a de couvert change tout de suite : elle ne sautera pas à l'arrivée
+
+            def avancer():
+                self._placer_le_corps()
+                peindre(self.corps)  # la bande découverte en bas est peinte tout de suite, sinon elle traîne
+
+            animer(self, "cache", float(cacher), avancer, NORMAL)
+
+    def _placer_le_corps(self):
+        """Le panneau garde sa hauteur : descendu sous le titre, son bas passe sous le bord de la page."""
+        # caché, le panneau laisse de l'air à un bandeau, qui sinon colle au bord ; visible, il le reprend sur le vide sous le titre
+        marge = self.app.px(10) if self.bandeau and self.bandeau.winfo_manager() else 0
+        haut = self.champ.winfo_height() - marge
+        bas = self.socle.winfo_height() if self.socle and self.socle.winfo_ismapped() else 0
+        self.corps.place_configure(y=round(haut * (1 - self.cache)), height=max(1, self.winfo_height() - bas))
+        self.zone.couvrir(0 if self.entete_cachee else haut)
+        if self.progres and self.progres.winfo_exists():  # le titre change de hauteur pendant une vérification
+            self._sur_ce_qui_se_voit(self.app.px(10))
+
+    def lancer(self, cacher=False):
+        self._cacher_la_tete(False)  # une vérification s'annonce dans le titre
+        super().lancer(cacher)
+
+    def _montrer_progres(self):
+        self._cacher_la_tete(False)
+        super()._montrer_progres()
+        self._sur_ce_qui_se_voit(self.app.px(10))
+
+    def _sur_ce_qui_se_voit(self, haut):
+        """Le cercle se centre sur ce qui se voit de la zone, pas sur sa partie couverte."""
+        marge = 0 if self.socle else self.app.px(16)  # sous la zone : elle passe la première sous le bord
+        self.progres.place_configure(height=haut - max(0, self.zone.couvert - marge))
+
+
 class PageListe(tk.Frame):
     """`verifier()` tourne à part et renvoie un Resultat ; l'écran la relance si `refaire_s` est passé.
 
@@ -104,6 +173,7 @@ class PageListe(tk.Frame):
     """
 
     MONTE = 0  # de combien de points le résultat monte en arrivant
+    TRANSITION = staticmethod(fondre)  # d'un état de l'écran au suivant
 
     def __init__(self, parent, app, nom, verifier, refaire_s, agir=None, pendant="", manque=None, duree=10):
         super().__init__(parent, bg=app.c["fond"])
@@ -124,8 +194,11 @@ class PageListe(tk.Frame):
         self.bouton.pack()
         self.manque = manque
         self.bandeau = Bandeau(self, app, manque[1]) if manque else None
-        self.zone = app.defilant(self)
+        self.zone = self._zone()
         self.zone.pack(fill="both", expand=True, padx=px(28), pady=(px(10), px(16)))
+
+    def _zone(self):
+        return self.app.defilant(self)
 
     @property
     def occupee(self):
@@ -170,7 +243,7 @@ class PageListe(tk.Frame):
         if self.progres:  # relancée en cours de route
             self.progres.repartir(self.debut)
         elif cacher:
-            fondre(self, self._montrer_progres)
+            self.TRANSITION(self, self._montrer_progres)
         elif not self.zone.contenu.winfo_children():
             self._montrer_progres()
         else:
@@ -212,7 +285,7 @@ class PageListe(tk.Frame):
             return
         r = self.reponse.get()
         self.en_cours = False
-        fondre(self, lambda: self._recevoir(r), LENT, monte=self.MONTE)
+        self.TRANSITION(self, lambda: self._recevoir(r), LENT, monte=self.MONTE)
 
     def _recevoir(self, r):
         if self.progres:

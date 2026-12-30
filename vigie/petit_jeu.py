@@ -9,7 +9,7 @@ import tkinter as tk
 
 import bruits
 import mouvement
-from dessin import COULEURS, police
+from dessin import COULEURS, icone, police
 from mouvement import animer
 
 PAS_MS = 25  # entre deux images du jeu
@@ -46,20 +46,22 @@ def _paires():
 class Jeu(tk.Canvas):
     """La souris déplace le vaisseau, qui tire tout seul."""
 
-    def __init__(self, parent, px, large, haut, depart=None):
+    def __init__(self, parent, px, large, haut, depart=None, quitter=None):
         """`depart` : (x, y, demi-côté) du logo de Vigie, d'où le vaisseau prend forme ; None : il est déjà prêt."""
         super().__init__(parent, bg=parent["bg"], width=large, height=haut, highlightthickness=0, cursor="hand2")
         self.px, self.large, self.haut = px, large, haut
         self.depart, self.vol = depart, 0.0 if depart else 1.0
         self.x, self.sol = large / 2, haut - px(20)  # le milieu du vaisseau
         self.tableau = self.create_text(0, 0, anchor="nw", font=police(10, True), fill=COULEURS["texte"])
-        self.reste = self.create_text(large, 0, anchor="ne", font=police(10, True), fill=COULEURS["panne"])
+        self.quitter = quitter
+        self.croix = self.create_text(large - px(2), 0, anchor="ne", text="\ue8bb", font=icone(10), fill=COULEURS["doux"], state="normal" if quitter else "hidden")
+        self.reste = self.create_text(large - px(28) if quitter else large, 0, anchor="ne", font=police(10, True), fill=COULEURS["panne"])
         self.flamme = self.create_rectangle(0, 0, 0, 0, fill=COULEURS["alerte"], outline="")
         self.carres = [(self.create_rectangle(0, 0, 0, 0, fill="white" if blanc else COULEURS["accent"], outline=""), de, vers) for de, vers, blanc in _paires()]
         self.mot = self.create_text(large / 2, haut / 2, font=police(12, True), fill=COULEURS["texte"], justify="center")
         self.minuteur = None
-        self.bind("<Motion>", lambda e: self.viser(e.x))
-        self.bind("<Button-1>", lambda e: self.vies or self.recommencer())
+        self.bind("<Motion>", lambda e: (self.viser(e.x), self.itemconfigure(self.croix, fill=COULEURS["panne" if self._sur_la_croix(e) else "doux"])))
+        self.bind("<Button-1>", self._cliquer)
         self._dessiner()
         if self.vol < 1:
             bruits.jeu("envol")
@@ -73,6 +75,16 @@ class Jeu(tk.Canvas):
         self.itemconfigure(self.mot, text="")
         self._noter()
         self.pas()
+
+    def _sur_la_croix(self, e):
+        """Une zone un peu plus large que le signe : on la vise en jouant."""
+        return bool(self.quitter) and e.x >= self.large - self.px(24) and e.y <= self.px(24)
+
+    def _cliquer(self, e):
+        if self._sur_la_croix(e):
+            self.after_idle(self.quitter)  # pas pendant que le clic le traverse encore
+        elif not self.vies:
+            self.recommencer()
 
     def destroy(self):
         if self.minuteur:

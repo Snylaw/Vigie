@@ -132,8 +132,15 @@ class Attente(Progression):
         p = self.passant  # son logo est à gauche de sa bulle : l'avion en part
         logo = (large - p.large) // 2 + p.cote // 2, haut - p.cote // 2, self.px(p.LOGO) // 2
         p.place_forget()
-        self.jeu = Jeu(self, self.px, large, haut, logo)
+        self.jeu = Jeu(self, self.px, large, haut, logo, self.quitter_jeu)
         self.jeu.place(relx=0.5, rely=1, anchor="s")
+
+    def quitter_jeu(self):
+        """La croix : Vigie reprend sa place, et un clic relance une partie."""
+        if self.jeu:
+            self.jeu.destroy()
+            self.jeu = None
+            self._loger()
 
     def repartir(self, debut):
         if self.passant and self.fini:  # il était parti

@@ -48,6 +48,17 @@ class TestJeu(unittest.TestCase):
         x.pas()
         self.assertTrue(x.find_withtag("bug") and x.find_withtag("tir"))
 
+    def test_la_croix_quitte(self):
+        quitte = []
+        x = petit_jeu.Jeu(self.racine, lambda n: n, 400, 200, quitter=lambda: quitte.append(1))
+        x._cliquer(mock.Mock(x=100, y=100))
+        x.update_idletasks()
+        self.assertEqual(quitte, [])
+        x._cliquer(mock.Mock(x=395, y=5))
+        x.update_idletasks()
+        self.assertEqual(quitte, [1])
+        x.destroy()
+
     def test_perdre_puis_rejouer(self):
         x = self.jeu()
         for _ in range(2000):

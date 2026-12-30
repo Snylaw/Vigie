@@ -310,6 +310,8 @@ def _un_clic(cle, oui, surveillance):
         (bascules.activer if oui else bascules.annuler)(cle, s.journal)
         if oui and not bascules.bon(cle):
             return False, "Windows a refusé ce réglage. Rien n'a changé."
+        if not oui and s.journal.reglages().get(f"avant_{cle}"):
+            return False, "Windows a refusé de remettre ce réglage comme avant."
     if oui:
         return True, "C'est activé, dès ton prochain jeu." if cle in SANS_PERTE else "C'est activé."
     return True, "C'est coupé : tout est comme avant."
@@ -360,8 +362,10 @@ def _rester_en_5_ghz(active, aide):
 def _regler_bande(oui, surveillance):
     s = surveillance
     if not oui:
-        s.bande.annuler()
+        remis = s.bande.annuler()
         s.sorties.put(("essai", BANDE, False))
+        if not remis:
+            return True, "C'est coupé, mais Windows a refusé de remettre tes réseaux dans leur ordre d'avant."
         return True, "C'est coupé : Windows a retrouvé son ordre d'avant. Ton PC reste où il est jusqu'à la prochaine connexion."
     wifi = s.reseau["wifi"]
     vues = s.bande.voir(wifi)

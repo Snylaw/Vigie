@@ -4,6 +4,7 @@ import unittest
 import dessin
 import logiciels
 import lancements
+import mouvement
 import pilotes
 import plantages
 from page_cartes import Pastille, PageLogiciels, PagePilotes, Tiroir
@@ -58,6 +59,37 @@ class TestCartes(Ecran):
         self.attendre(lambda: not p.file)
         self.assertEqual(demandes, ["A", "B"])
 
+    def test_le_haut_se_cache_et_un_groupe_ouvert_se_montre(self):
+        arretes = [lancements.Ligne(3, f"Programme {i}", "Ne se lance plus.", "Réactiver", f"faire:{i}") for i in range(30)]
+        lignes = [lancements.Ligne(None, "Tu peux les arrêter")] + [lancements.Ligne(1, f"A{i}", "Utilise 90 Mo en ce moment. Avis.", "Ne plus lancer", f"faire:a{i}", "", 90) for i in range(30)]
+        p = self.page(PageDemarrage, lignes + [lancements.Ligne(None, "Déjà arrêtés"), *arretes])
+        p.zone.mener(600)
+        mouvement.tout_finir(p)
+        self.racine.update()
+        self.assertEqual((p.entete_cachee, p.corps.winfo_y(), p.zone.couvert), (True, 0, 0))
+        p.zone.mener(300)
+        mouvement.tout_finir(p)
+        self.racine.update()
+        self.assertEqual((p.entete_cachee, p.corps.winfo_y()), (False, p.champ.winfo_height()))
+        for reprendre in (lambda: p.pack_configure(pady=(0, 40)), p.lancer):  # fenêtre redimensionnée, vérification relancée : le haut revient
+            p.zone.molette(-1)
+            mouvement.tout_finir(p)
+            self.racine.update()
+            self.assertTrue(p.entete_cachee)
+            reprendre()
+            self.racine.update()
+            self.assertFalse(p.entete_cachee)
+        self.attendre(lambda: not p.en_cours)
+        mouvement.tout_finir(p)
+        p.zone.toile.yview_moveto(1)
+        avant = p.zone.toile.canvasy(0)
+        next(self.dedans(p.zone.contenu, Tiroir)).basculer()
+        for _ in range(100):  # la vue suit une fois le dépliage fini
+            self.racine.after(10)
+            self.racine.update()
+        mouvement.tout_finir(p)
+        self.assertGreater(p.zone.toile.canvasy(0), avant)
+
     def test_plantages(self):
         """Le nombre de jours tranquilles, la frise du mois et le rapport à copier."""
         lignes = [plantages.Ligne(plantages.GRAVE, "Écran bleu, 1 fois", "Le 20/12/2026. Cause. Conseil.", "Voir les pilotes", "ecran:pilotes")]
@@ -74,6 +106,21 @@ class TestCartes(Ecran):
         p.clipboard_clear, p.clipboard_append = lambda: None, copie.append
         self.boutons(p)["Copier le rapport"].invoke()
         self.assertIn("Écran bleu, 1 fois", copie[0])
+
+    def test_le_bandeau_ne_colle_pas_au_bord_quand_le_haut_se_cache(self):
+        lignes = [plantages.Ligne(plantages.GRAVE, "Écran bleu, 1 fois", f"{i}. Cause.") for i in range(30)]
+        self.app.acces_complet, self.app.debloquer = False, lambda: None
+        p = PagePlantages(self.racine, self.app, "Essai", lambda: pilotes.Resultat("Titre", lignes, "", (3, 3, 9)), 60, manque=("Écran bleu", "Il manque."))
+        p.pack(fill="both", expand=True)
+        p.lancer()
+        self.attendre(lambda: p.affiche is not None and not p.en_cours)
+        self.racine.update()
+        visible = p.bandeau.winfo_rooty()
+        self.assertGreaterEqual(visible, p.champ.winfo_rooty() + p.champ.winfo_height())  # sous le titre, pas dessus
+        p.zone.molette(-4)
+        mouvement.tout_finir(p)
+        self.racine.update()
+        self.assertEqual(p.bandeau.winfo_rooty() - p.winfo_rooty(), self.app.px(10))
 
     def test_logiciels(self):
         """Côte à côte ; « Tout mettre à jour » laisse les outils de développement."""

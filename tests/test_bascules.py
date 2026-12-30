@@ -76,6 +76,9 @@ class TestBascules(unittest.TestCase):
         bascules.activer("touches", self.journal)
         self.assertTrue(bascules.bon("touches"))
         self.assertEqual(etat, {0x3A: [8, 0x1FA], 0x34: [8, 0x3A], 0x32: [24, 0x7A, 1000, 500, 0, 0]})
+        with mock.patch.object(bascules, "_regler_touches", lambda voulus: None):  # Windows refuse sans le dire
+            bascules.annuler("touches", self.journal)
+        self.assertEqual(self.journal.reglages(), {"avant_touches": "1 0 1"})
         bascules.annuler("touches", self.journal)
         self.assertEqual((etat, self.journal.reglages()), (depart, {}))
 

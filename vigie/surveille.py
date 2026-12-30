@@ -373,9 +373,10 @@ class Fenetre(tk.Tk):
             ("Améliorer", (("optimiser", OPTIMISER, "Optimisation"), ("config", CONFIG, "Composants"), ("son", SON, "Son"))),
             ("Entretenir", (("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("desinstaller", DESINSTALLER, "Désinstaller"), ("pilotes", PILOTES, "Pilotes"))),
         )
-        self.menu = Menu(menu, px, groupes, self.aller)
+        self.menu = Menu(menu, px, groupes, self._choisir_au_menu)
         self.menu.pack(fill="x", padx=px(12))
         self.menu.eteindre("son", _son_eteint(self.dossier))
+        self.menu.nouveau("desinstaller", not self.reglages().get("desinstaller_vu"))
         self.pied = Menu(menu, px, (("", (("parametres", PARAMETRES, "Paramètres"),)),), self.aller)
         self.pied.pack(side="bottom", fill="x", padx=px(12), pady=(0, px(8)))
         self.bind("<Control-b>", self._plier_au_clavier)
@@ -451,9 +452,9 @@ class Fenetre(tk.Tk):
 
     def _creer_desinstaller(self):
         from desinstaller import agir, verifier
-        from page_liste import PageListe
+        from page_desinstaller import PageDesinstaller
 
-        return PageListe(self, self, "Désinstaller", verifier, 300, agir, "Termine la désinstallation dans la fenêtre qui s'est ouverte.", duree=3)
+        return PageDesinstaller(self, self, "Désinstaller", verifier, 300, agir, "Termine la désinstallation dans la fenêtre qui s'est ouverte.", duree=3)
 
     def _creer_demarrage(self):
         from lancements import regler, verifier
@@ -635,6 +636,25 @@ class Fenetre(tk.Tk):
         self.bind("<MouseWheel>", self._molette)
 
     # ------------------------------------------------------------ actions
+
+    def _choisir_au_menu(self, cle):
+        """Un clic dans le menu. Le premier sur un écran marqué « New » retire l'étiquette, et Vigie montre en deux mots ce qu'il fait."""
+        self.aller(cle)
+        if cle in self.menu.neufs:
+            self.menu.nouveau(cle, False)
+            self._retenir(f"{cle}_vu", "oui")  # tout de suite : ni l'étiquette ni la présentation ne reviennent
+            self.after(round(1000 * LENT) + 200, self._presenter)  # l'écran arrivé
+
+    def _presenter(self):
+        if self.visite or self.ecran != "desinstaller" or self.state() not in ("normal", "zoomed"):
+            return
+        from visite import NOUVEAUTE, Visite
+
+        self.visite = Visite(self, self._finir_presentation, courte=NOUVEAUTE)
+
+    def _finir_presentation(self):
+        self.visite = None
+        self.focus_force()
 
     def aller(self, cle):
         """Affiche un des écrans du menu de gauche."""
@@ -823,8 +843,9 @@ class Fenetre(tk.Tk):
     def _couper_visite(self):
         """Fenêtre fermée ou réduite : la visite reprendra à la même étape."""
         if self.visite:
-            visite, self.visite, self.visite_coupee = self.visite, None, True
-            self.rang_visite = visite.rang
+            visite, self.visite = self.visite, None
+            if not visite.courte:  # la présentation d'une nouveauté ne reprend pas
+                self.visite_coupee, self.rang_visite = True, visite.rang
             visite.fermer()
 
     def _reprendre_visite(self):
@@ -1367,6 +1388,8 @@ class Fenetre(tk.Tk):
         self.after(ACCES_MS, self._accueillir)
 
     def quitter(self):
+        if corrections := sys.modules.get("corrections"):  # un essai d'écran ne tient que tant que Vigie tourne
+            corrections.rendre_les_essais()
         self.plateau.retirer()
         self._couper_visite()
         tout_finir(self)

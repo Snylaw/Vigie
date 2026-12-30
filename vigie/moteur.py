@@ -574,20 +574,21 @@ class Journal:
             pass
 
     def _ecrire(self, nom, entete, ligne):
-        self.attente.append((nom, entete, ligne))
-        restent = []
-        for nom, entete, ligne in self.attente:
-            chemin = self.dossier / nom
-            try:
-                nouveau = not chemin.exists()
-                with chemin.open("a", newline="", encoding="utf-8-sig" if nouveau else "utf-8") as f:
-                    sortie = csv.writer(f, delimiter=";")
-                    if nouveau:
-                        sortie.writerow(entete)
-                    sortie.writerow(ligne)
-            except OSError:
-                restent.append((nom, entete, ligne))
-        self.attente = restent[-5000:]
+        with self.verrou:  # le fil des mesures et celui de la fenêtre écrivent tous les deux
+            self.attente.append((nom, entete, ligne))
+            restent = []
+            for nom, entete, ligne in self.attente:
+                chemin = self.dossier / nom
+                try:
+                    nouveau = not chemin.exists()
+                    with chemin.open("a", newline="", encoding="utf-8-sig" if nouveau else "utf-8") as f:
+                        sortie = csv.writer(f, delimiter=";")
+                        if nouveau:
+                            sortie.writerow(entete)
+                        sortie.writerow(ligne)
+                except OSError:
+                    restent.append((nom, entete, ligne))
+            self.attente = restent[-5000:]
 
     def incident(self, i):
         self._ecrire("incidents.csv", self.ENTETE_INCIDENTS, list(self.fiche(i).values()))
