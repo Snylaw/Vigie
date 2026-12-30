@@ -355,7 +355,7 @@ class TestSansAdministrateur(Base):
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ESSAI + r"\Cartes", 0, winreg.KEY_SET_VALUE) as cle:
                 winreg.DeleteValue(cle, r"D:\a.exe")
             self.assertEqual(c.annuler(["petite_carte"], self.journal), (["petite_carte"], ""))
-            self.assertEqual([self.lu("Cartes", x) for x in (r"D:\a.exe", r"D:\b.exe")], ["GpuPreference=1;"] * 2)
+            self.assertEqual([self.lu("Cartes", x) for x in (r"D:\a.exe", r"D:\b.exe")], [None, "GpuPreference=1;"])  # ce qui a été retiré le reste
 
     def test_fait_a_moitie(self):
         etat = ["avant"]

@@ -235,8 +235,8 @@ def _mettre_petite_carte(valeur):
         for chemin in {*voulus, *jeux_sur_la_petite_carte()}:
             try:
                 actuel = str(winreg.QueryValueEx(cle, chemin)[0])
-            except FileNotFoundError:  # retiré des préférences graphiques depuis
-                actuel = ""
+            except FileNotFoundError:  # retiré des préférences graphiques depuis : ce choix-là reste
+                continue
             choix = _ECONOME if chemin in voulus else _PUISSANTE
             neuf = re.sub(r"GpuPreference=\d;", choix, actuel) if "GpuPreference=" in actuel else actuel + choix
             winreg.SetValueEx(cle, chemin, 0, winreg.REG_SZ, neuf)
