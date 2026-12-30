@@ -230,6 +230,9 @@ class Flottante(tk.Toplevel):
     def _suivre(self):
         if self.finie or not self.winfo_exists():
             return
+        if not self.page.winfo_viewable():  # Vigie s'est cachée, ou on est passé à un autre écran : elle resterait seule sur le bureau
+            self.fermer()
+            return
         ou = list(self.place_voulue())
         if ou != self.ou:  # la fenêtre a bougé ou changé de taille
             self.ou = ou
@@ -281,11 +284,6 @@ class Confirmation(Flottante):
     def _vider(self):
         y, bout = self.px(2), self.px(2)
         self.trait.coords("reste", bout, y, bout + max(0, self.trait.winfo_width() - 2 * bout) * self.reste, y)
-
-    def _suivre(self):
-        if not self.page.winfo_viewable():  # on est passé à un autre écran
-            self.fermer()
-        super()._suivre()
 
 
 class GardeFou(Flottante):
