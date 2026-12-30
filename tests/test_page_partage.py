@@ -172,13 +172,12 @@ class TestPagePartage(Base):
 
 
 class TestFenetre(Base):
-    """La vraie fenêtre, sans l'ouvrir : quitter Vigie ne laisse pas un jeu muet."""
+    """La vraie fenêtre, sans l'ouvrir."""
 
     def setUp(self):
         super().setUp()
-        self.f = types.SimpleNamespace(partage=None, averti=[], _montrer_bulle=mock.Mock(), quitter=mock.Mock(), ouvrir=None)
-        for nom in ("_peut_quitter", "_suivre_plateau"):
-            setattr(self.f, nom, types.MethodType(getattr(surveille.Fenetre, nom), self.f))
+        self.f = types.SimpleNamespace(partage=None, _montrer_bulle=mock.Mock(), quitter=mock.Mock(), ouvrir=None)
+        self.f._suivre_plateau = types.MethodType(surveille.Fenetre._suivre_plateau, self.f)
         for nom in ("_signaler_lag", "_relancer"):
             setattr(self.f, nom, None)
 
@@ -187,12 +186,12 @@ class TestFenetre(Base):
         self.f.partage = FauxPartage()
         self.assertFalse(self.f._suivre_plateau("quitter"))
         self.f.partage.en_attente = ["Essai"]
-        self.assertTrue(self.f._suivre_plateau("quitter"))  # un avertissement, une fois
-        self.assertIn("Essai", self.f._montrer_bulle.call_args[0][0])
-        self.assertEqual(self.f.quitter.call_count, 2)
-        self.assertEqual(self.f.partage.ordres[-1], "demarrer")  # et sa sortie l'attend toujours
+        self.assertFalse(self.f._suivre_plateau("quitter"))  # une appli attend encore sa sortie : ni refus, ni avertissement
+        self.f.partage.en_cours = True
         self.assertFalse(self.f._suivre_plateau("quitter"))
-        self.assertEqual((self.f.quitter.call_count, self.f._montrer_bulle.call_count), (3, 1))
+        self.f.reglages = lambda: {"croix": "quitter"}
+        surveille.Fenetre.fermer(self.f)
+        self.assertEqual((self.f.quitter.call_count, self.f._montrer_bulle.called), (5, False))
 
     def test_une_mise_a_jour_n_attend_pas(self):
         self.f.partage = FauxPartage()
