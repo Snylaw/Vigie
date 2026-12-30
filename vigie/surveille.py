@@ -37,11 +37,12 @@ from orbite import Orbite, Semaine
 from ouverture import Ouverture
 from plan_ecrans import BoutonsEcrans, Pousseur
 from programmes import INCONNU
+from veille import Veille
 
 DOSSIER = demarrage.JOURNAUX
 NOM = "Vigie"
 # Icônes de la police « Segoe MDL2 Assets », fournie avec Windows 10 et 11.
-WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON, DESINSTALLER = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6", "\ue74d"
+WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON, DESINSTALLER, CENTRE = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6", "\ue74d", "\ue9d9"
 PREPARER_MS, PAUSE_MS = 700, 120  # sans toucher au PC avant de construire les écrans d'avance ; entre deux
 DEPLIE, REDUIT = 224, 64  # largeur du menu
 PARAMETRES = "\ue713"
@@ -182,6 +183,7 @@ class Fenetre(tk.Tk):
         self.geometry(f"{px(1160)}x{px(800) + titre}")
         self.minsize(px(1160), px(800) + titre)  # sa taille d'ouverture : elle s'agrandit, sans rapetisser
         self.dossier = dossier
+        self.incident_grave = False  # un incident grave vient d'arriver, et le Centre des incidents n'a pas été ouvert depuis
         self.points = deque(maxlen=600)  # None : trou dans les mesures (PC en veille)
         self.reseau, self.voisins, self.test = {}, [], None
         self.constats = None
@@ -195,6 +197,7 @@ class Fenetre(tk.Tk):
         self.accord_demande = False  # celui de compter les images, une fois pour toutes
         self.telechargement = None  # la barre, quand il y a une mise à jour
         self.surveillance = Surveillance(dossier, self.droits)
+        self.veille = self.surveillance.veille = Veille(dossier, lambda graves: self.surveillance.sorties.put(("incidents", graves)), self.droits, self.surveillance.journal.erreur)
         choix = self.surveillance.journal.reglages()
         self._appliquer(choix)
         self.choix_theme, self.replie = choix.get("theme", "auto"), "menu_replie" in choix
@@ -212,6 +215,7 @@ class Fenetre(tk.Tk):
         self.plateau = plateau.Plateau(self.surveillance.sorties, icones, NOM, self.surveillance.arreter)
         self.plateau.sombre, self.plateau.cherche = self.theme == "sombre", demarrage.INSTALLE
         self.surveillance.demarrer()
+        self.veille.demarrer()
         self.partage = None  # le son à deux volumes, chargé la première fois qu'il sert
         separe = _separe(dossier)
         if separe or (dossier / DETOURS).exists():  # activé une fois pour toutes ; ou une appli attend encore qu'on lui rende sa sortie
@@ -339,7 +343,7 @@ class Fenetre(tk.Tk):
         self.coins = arrondir(self, self.corps, px(18), c["fond"], c["menu"])
         connexion = tk.Frame(self, bg=c["fond"])
         # Un écran par fonction. Une fonction : pour ne la charger qu'à sa première ouverture.
-        self.ecrans = {"connexion": lambda: connexion, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "desinstaller": self._creer_desinstaller, "pilotes": self._creer_pilotes, "acces": self._creer_acces, "parametres": self._creer_parametres}
+        self.ecrans = {"connexion": lambda: connexion, "centre": self._creer_centre, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "desinstaller": self._creer_desinstaller, "pilotes": self._creer_pilotes, "acces": self._creer_acces, "parametres": self._creer_parametres}
         self._construire_tete(connexion)
         self.zone_onglets = tk.Frame(connexion, bg=c["fond"])
         self.zone_onglets.pack(fill="both", expand=True)
@@ -374,14 +378,15 @@ class Fenetre(tk.Tk):
             self.boutons_fenetre = BoutonsFenetre(self, px, self.cadre)
             self.boutons_fenetre.place(relx=1, y=0, anchor="ne")
         groupes = (
-            ("Surveiller", (("connexion", WIFI, "Connexion"), ("performances", PERFORMANCES, "Performances"))),
+            ("Surveiller", (("connexion", WIFI, "Connexion"), ("centre", CENTRE, "Centre des incidents"), ("performances", PERFORMANCES, "Performances"))),
             ("Améliorer", (("optimiser", OPTIMISER, "Optimisation"), ("config", CONFIG, "Composants"), ("son", SON, "Son"))),
             ("Entretenir", (("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("desinstaller", DESINSTALLER, "Désinstaller"), ("pilotes", PILOTES, "Pilotes"))),
         )
         self.menu = Menu(menu, px, groupes, self._choisir_au_menu)
         self.menu.pack(fill="x", padx=px(12))
         self.menu.eteindre("son", _son_eteint(self.dossier))
-        self.menu.nouveau("desinstaller", not self.reglages().get("desinstaller_vu"))
+        for cle in ("centre", "desinstaller"):
+            self.menu.nouveau(cle, not self.reglages().get(f"{cle}_vu"))
         self.pied = Menu(menu, px, (("", (("parametres", PARAMETRES, "Paramètres"),)),), self.aller)
         self.pied.pack(side="bottom", fill="x", padx=px(12), pady=(0, px(8)))
         self.bascule = BoutonsEcrans(self, px, self.aller_sur)  # à gauche des boutons de la fenêtre, s'il y a plusieurs écrans
@@ -494,6 +499,12 @@ class Fenetre(tk.Tk):
         from page_acces import PageAcces
 
         return PageAcces(self, self)
+
+    def _creer_centre(self):
+        from page_incidents import PageIncidents
+        from reparer import agir
+
+        return PageIncidents(self, self, self.veille, agir)
 
     def _creer_plantages(self):
         from page_suivi import PagePlantages
@@ -653,11 +664,11 @@ class Fenetre(tk.Tk):
             self.after(round(1000 * LENT) + 200, self._presenter)  # l'écran arrivé
 
     def _presenter(self):
-        if self.visite or self.ecran != "desinstaller" or self.state() not in ("normal", "zoomed"):
-            return
-        from visite import NOUVEAUTE, Visite
+        from visite import NOUVEAUTES, Visite
 
-        self.visite = Visite(self, self._finir_presentation, courte=NOUVEAUTE)
+        if self.visite or self.ecran not in NOUVEAUTES or self.state() not in ("normal", "zoomed"):
+            return
+        self.visite = Visite(self, self._finir_presentation, courte=NOUVEAUTES[self.ecran])
 
     def _finir_presentation(self):
         self.visite = None
@@ -666,6 +677,8 @@ class Fenetre(tk.Tk):
     def aller(self, cle):
         """Affiche un des écrans du menu de gauche."""
         avant, self.ecran = getattr(self, "ecran", None), cle
+        if cle == "centre":  # il va les voir
+            self.incident_grave = False
         self.colorer_menu()
         if cle == avant == "connexion" and self.onglet != "direct":  # déjà là, mais dans un détail : en sortir
             self.choisir("direct")
@@ -872,6 +885,7 @@ class Fenetre(tk.Tk):
     def _disques_lus(self, alertes):
         """`alertes` : None si la lecture n'a rien donné."""
         if alertes is not None:
+            self.veille.disques(alertes)
             self.alertes = garde.a_voir(self.dossier, alertes)
             self.colorer_menu()
             if not self.alerte_attend:
@@ -932,6 +946,29 @@ class Fenetre(tk.Tk):
     def _ouvrir_disques(self):
         self.aller("disques")
         self.ouvrir()
+
+    # ------------------------------------------------------------ centre des incidents
+
+    def _incidents_changes(self, graves):
+        """La base a changé. `graves` : les fiches qui méritent d'être dites tout de suite, souvent aucune."""
+        page = self.ecrans["centre"]
+        ouvert = self.ecran == "centre" and self.state() in ("normal", "zoomed")
+        if ouvert and isinstance(page, tk.Widget):
+            page.relire()
+        if graves and not ouvert:
+            self.incident_grave = True
+            self.colorer_menu()
+            if "messages" not in self.reglages():
+                self._au_calme(lambda: self._dire_l_incident(graves))
+
+    def _dire_l_incident(self, graves):
+        pire = min(graves, key=lambda f: f.gravite)
+        autres = f"\n\nEt {len(graves) - 1} autre{'s' * (len(graves) > 2)}." if graves[1:] else ""
+        self._montrer_bulle(pire.titre, f"{pire.cause}{autres}\n\nClique ici pour voir ce que Vigie a trouvé.", lambda: self._ouvrir_incident_grave(pire.numero), 30, "alerte")
+
+    def _ouvrir_incident_grave(self, numero):
+        self._ouvrir_sur("centre")
+        self._construire_ecran("centre").voir_bientot(numero)
 
     def _disques_regardes(self, fiches):
         if self.ecran != "disques" or self.state() not in ("normal", "zoomed"):  # fermé entre-temps : personne ne les a vus
@@ -1114,7 +1151,7 @@ class Fenetre(tk.Tk):
         self.menu.choisir(self.ecran)
         self.pied.choisir("parametres" if self.ecran == "acces" else self.ecran)  # on y arrive par là
         # Un problème de connexion ou de disque se voit aussi depuis les autres écrans.
-        for nom, malade in (("connexion", self.en_panne), ("disques", bool(self.alertes))):
+        for nom, malade in (("connexion", self.en_panne), ("disques", bool(self.alertes)), ("centre", self.incident_grave)):
             self.menu.changer(nom, couleur="alerte" if malade else None)
 
     def choisir(self, cle):
@@ -1515,7 +1552,7 @@ class Fenetre(tk.Tk):
 
     def _montrer(self):
         self._montrer_mesure()
-        if self.ecran in ("config", "son", "parametres", "disques"):  # les premiers se sont vidés quand la fenêtre s'est cachée, le dernier montrerait une vieille santé
+        if self.ecran in ("config", "son", "parametres", "disques", "centre"):  # les premiers se sont vidés quand la fenêtre s'est cachée, le dernier montrerait une vieille santé
             self.ecran_affiche.montrer()
         self.deja_vus.add(self.ecran)
         self._preparer(PREPARER_MS)
@@ -1528,7 +1565,7 @@ class Fenetre(tk.Tk):
             etapes.append(corrections.rendre_les_essais)
         if self.partage:  # une appli fermée pendant un partage attend encore sa sortie : detours.json la garde pour la prochaine ouverture
             etapes.append(self.partage.fermer)
-        for etape in (*etapes, self.surveillance.arreter, self.droits.fermer):
+        for etape in (*etapes, self.veille.arreter, self.surveillance.arreter, self.droits.fermer):
             try:
                 etape()
             except Exception:
@@ -1645,6 +1682,8 @@ class Fenetre(tk.Tk):
                     self._pilote_trouve(reste[0])
                 elif genre == "disques":
                     self._disques_lus(reste[0])
+                elif genre == "incidents":
+                    self._incidents_changes(reste[0])
                 elif genre == "son":
                     if self.ecran == "son":
                         self.ecran_affiche.jeu_change(*reste)

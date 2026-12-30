@@ -109,6 +109,7 @@ ETAPES = (
     Etape((("Ta connexion, en direct.\nUn grand trait ? Ça ralentit !", "tour"),), "connexion", _cercle),
     Etape((("Ça rame ? Clique ici,\nje te dis d'où ça vient.", "clin"),), "connexion", lambda app: _autour(app, app.bouton_lag)),
     Etape((("Après chaque partie, je te dis\nce qui a freiné ton PC.", "joie"),), "performances", lambda app: _ligne(app, app.menu, "performances")),
+    Etape((("Tout ce qui cloche est noté ici :\ncause, gravité, solution.", ""), ("Même un écran bleu : je le\nreconstitue au redémarrage.", "joie")), "centre", lambda app: _ligne(app, app.menu, "centre")),
     Etape((("Ton PC peut aller plus vite.\nUn clic suffit, et ça s'annule.", "clin"),), "optimiser", lambda app: _groupe(app, 1)),
     Etape((("Plantage, disque usé, vieux logiciel :\nje repère ce qui cloche.", ""), ("Un logiciel en trop ? Je l'enlève,\nrestes compris.", "clin")), "plantages", lambda app: _groupe(app, 2)),
     Etape((("Tu fermes ? Je veille encore,\nprès de l'horloge.", "veiller"),), "connexion", _croix),
@@ -118,11 +119,17 @@ ETAPES = (
 )
 
 
-# Au premier clic sur « Désinstaller », tant que son étiquette « New » est là.
-NOUVEAUTE = (
-    Etape((("Nouveau : j'enlève un logiciel,\nrestes compris.", "joie"),), "desinstaller", lambda app: _ligne(app, app.menu, "desinstaller")),
-    Etape((("Clique « Désinstaller », puis\ncoche ce que je dois nettoyer.", "clin"),), "desinstaller", lambda app: _autour(app, app.pile.devant, marge=0), suite="Compris"),
-)
+# Au premier clic sur un écran, tant que son étiquette « New » est là.
+NOUVEAUTES = {
+    "centre": (
+        Etape((("Nouveau : je note tout\nce qui plante, rame ou casse.", "joie"),), "centre", lambda app: _ligne(app, app.menu, "centre")),
+        Etape((("Ouvre une fiche : la cause,\nla solution, et si ça revient.", "clin"), ("Je ne répare jamais rien\nsans ton accord.", "")), "centre", lambda app: _autour(app, app.pile.devant, marge=0), suite="Compris"),
+    ),
+    "desinstaller": (
+        Etape((("Nouveau : j'enlève un logiciel,\nrestes compris.", "joie"),), "desinstaller", lambda app: _ligne(app, app.menu, "desinstaller")),
+        Etape((("Clique « Désinstaller », puis\ncoche ce que je dois nettoyer.", "clin"),), "desinstaller", lambda app: _autour(app, app.pile.devant, marge=0), suite="Compris"),
+    ),
+}
 
 
 def etapes(app):

@@ -14,7 +14,7 @@ import visite
 
 
 class TestVisite(unittest.TestCase):
-    setUp_, fausse, ouvrir = (getattr(test_interface.TestFenetre, x) for x in ("setUp", "fausse", "ouvrir"))
+    setUp_, fausse, fausse_veille, ouvrir = (getattr(test_interface.TestFenetre, x) for x in ("setUp", "fausse", "fausse_veille", "ouvrir"))
 
     def setUp(self):
         avant, mouvement.COUPE = mouvement.COUPE, True

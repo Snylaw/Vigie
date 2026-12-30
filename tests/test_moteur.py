@@ -344,6 +344,17 @@ class Parties(unittest.TestCase):
             s._boucle_mesures()
             s.droits.images_de.assert_called_once_with(None)
 
+    def test_la_veille_suit_chaque_mesure(self):
+        """Chaque mesure va à la veille du PC, avec le jeu et la mémoire ; et chaque incident de connexion, une fois fini."""
+        with tempfile.TemporaryDirectory() as d:
+            s = Surveillance(d, None)
+            s.veille = mock.Mock(mesurer=mock.Mock(side_effect=lambda m: s.arret.set()))
+            with mock.patch.multiple(moteur, en_meme_temps=lambda _, demandes, __: [10] * len(demandes)), mock.patch.object(s, "_mesurer_pc", lambda m: setattr(m, "jeu", "Essai")), mock.patch.object(s, "liaison", lambda: "Câble"), mock.patch.object(s, "signal", lambda: None):
+                s._boucle_mesures()
+            (m,) = s.veille.mesurer.call_args.args
+            self.assertEqual(m.jeu, "Essai")
+            self.assertGreater(m.memoire, 0)
+
     def test_colonnes_ajoutees_sans_perdre_les_anciennes_parties(self):
         from performances import Parties as P
 

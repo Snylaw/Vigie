@@ -308,7 +308,7 @@ class TestOptimiser(unittest.TestCase):
     def setUp(self):
         dossier = tempfile.TemporaryDirectory()
         self.addCleanup(dossier.cleanup)
-        self.s = types.SimpleNamespace(carte=FausseCarte(), journal=Journal(dossier.name), sorties=queue.Queue(), priorites=Priorites(()), energie=types.SimpleNamespace(choix="", lire=lambda: bytes(16), dire=lambda: ""))
+        self.s = types.SimpleNamespace(veille=None, carte=FausseCarte(), journal=Journal(dossier.name), sorties=queue.Queue(), priorites=Priorites(()), energie=types.SimpleNamespace(choix="", lire=lambda: bytes(16), dire=lambda: ""))
 
     def test_ecran(self):
         c = FausseCarte()
