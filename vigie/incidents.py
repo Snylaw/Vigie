@@ -7,7 +7,7 @@ chaque appel ouvre la base, fait une seule chose, et la referme.
 import sqlite3
 from collections import namedtuple
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 FICHIER, ABIMEE = "incidents.db", "incidents-abimee.db"
@@ -16,6 +16,7 @@ GRAVITES = ("Critique", "Élevée", "Moyenne", "Mineure")
 NOUVEAU, EN_COURS, DE_RETOUR, RESOLU, IGNORE = "Nouveau", "En cours", "De retour", "Résolu", "Ignoré"
 OUVERTS = (NOUVEAU, EN_COURS, DE_RETOUR)
 ROUVERT = "Rouvert à la main"
+EN_CAUSE = "Pilote sans doute en cause : "
 
 # Les types de bugs, et la famille qui les réunit dans les filtres.
 BLEU, ARRET, PLANTAGE, ERREUR_APPLI, BLOCAGE, LENTEUR = "Écran bleu", "Arrêt brutal du PC", "Plantage d'application", "Erreur d'application", "Blocage", "Ralentissement"
@@ -27,6 +28,8 @@ FAMILLES = {
     "Réseau": (RESEAU,),
     "Windows": (WINDOWS, SERVICE, MAJ, SECURITE),
 }
+
+PLANTAGES = (BLEU, ARRET, PLANTAGE, BLOCAGE)  # ce que compte « jours sans plantage »
 
 MEME_FOIS = timedelta(minutes=10)  # une panne écrit souvent plusieurs lignes d'affilée
 RECENT = timedelta(days=30)
@@ -237,6 +240,18 @@ class Registre:
         with closing(self._ouvrir()) as base:
             return {x["cle"] for x in base.execute("select cle from incidents where statut=?", (EN_COURS,)) if x["cle"].startswith(debut)}
 
+    def donner_les_pilotes(self, pilotes):
+        """L'accès complet est arrivé après coup : les écrans bleus déjà notés disent enfin quel pilote. `pilotes` : {fichier d'écran bleu: pilote}."""
+
+        def faire(base):
+            for f in [x for x in self._fiches(base, "where genre=?", BLEU) if sans_pilote(x)]:
+                marques = base.execute("select marque from passages where incident=? order by quand desc", (f.numero,))
+                pilote = next((pilotes[x["marque"]] for x in marques if pilotes.get(x["marque"])), "")
+                if pilote:
+                    base.execute("update incidents set cause=?, composant=? where numero=?", (f"{EN_CAUSE}{pilote}. {f.cause}", pilote, f.numero))
+
+        self._ecrire(faire)
+
     # ------------------------------------------------------------ ce que décide la personne
 
     def decider(self, numero, statut, maintenant=None):
@@ -284,6 +299,16 @@ class Registre:
                 for x in base.execute("select p.quand, i.genre, i.titre from passages p join incidents i on i.numero=p.incident where p.quand between ? and ? order by p.quand", (ecrire_date(debut), ecrire_date(fin)))
             ]
 
+    def ages(self, maintenant=None):
+        """Pour chaque plantage de l'année, combien de jours ont passé depuis. Ce qu'elle a choisi d'ignorer ne compte pas."""
+        jour = (maintenant or datetime.now()).date()
+        with closing(self._ouvrir()) as base:
+            lus = base.execute(
+                f"select substr(p.quand,1,10) as jour from passages p join incidents i on i.numero=p.incident where i.genre in ({','.join('?' * len(PLANTAGES))}) and i.statut<>? and p.quand>=? order by p.quand desc",
+                (*PLANTAGES, IGNORE, (jour - timedelta(days=365)).isoformat()),
+            )
+            return tuple(max(0, (jour - date.fromisoformat(x["jour"])).days) for x in lus)
+
     def signature(self):
         """Change dès que la base change : la page ne relit que quand il le faut."""
         try:
@@ -291,6 +316,11 @@ class Registre:
             return etat.st_mtime_ns, etat.st_size
         except OSError:
             return None
+
+
+def sans_pilote(fiche):
+    """Un écran bleu dont on ne sait pas encore quel pilote l'a causé."""
+    return fiche.genre == BLEU and EN_CAUSE not in fiche.cause
 
 
 def recurrent(fiche):

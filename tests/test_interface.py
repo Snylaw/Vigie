@@ -233,7 +233,7 @@ class TestFenetre(unittest.TestCase):
     def test_chaque_page_porte_son_nom(self):
         """Le même que dans le menu, puis ce qui s'y passe, en dessous."""
         f = self.ouvrir()
-        for cle, nom in (("centre", "Centre des incidents"), ("performances", "Performances"), ("optimiser", "Optimisation"), ("config", "Composants"), ("son", "Son"), ("plantages", "Plantages"), ("demarrage", "Démarrage"), ("disques", "Disques"), ("logiciels", "Logiciels"), ("desinstaller", "Désinstaller"), ("pilotes", "Pilotes")):
+        for cle, nom in (("centre", "Centre des incidents"), ("performances", "Performances"), ("optimiser", "Optimisation"), ("config", "Composants"), ("son", "Son"), ("demarrage", "Démarrage"), ("disques", "Disques"), ("logiciels", "Logiciels"), ("desinstaller", "Désinstaller"), ("pilotes", "Pilotes")):
             champ = f._construire_ecran(cle).champ  # Vigie a pu le préparer d'avance
             self.assertEqual(champ.nom["text"], nom)
             for etat in ("ok", "alerte", "panne"):
@@ -245,7 +245,7 @@ class TestFenetre(unittest.TestCase):
         self.assertLessEqual({"Performances", "Composants", "Pilotes"}, set(noms))
 
     def test_le_menu_tient_dans_la_plus_petite_fenetre(self):
-        """Douze écrans au-dessus des Paramètres, menu déplié ou réduit."""
+        """Onze écrans au-dessus des Paramètres, menu déplié ou réduit."""
         f = self.ouvrir()
         f.geometry("{}x{}".format(*f.minsize()))
         for _ in range(2):
@@ -322,7 +322,7 @@ class TestFenetre(unittest.TestCase):
     def test_le_son_de_fin(self):
         """Pour la première analyse de chaque écran, et celles qu'on demande ; pas quand il se relit tout seul au retour."""
         f = self.ouvrir()
-        essais = [(cle, cle, None, False, 1) for cle in ("optimiser", "config", "plantages", "disques", "logiciels", "demarrage")]
+        essais = [(cle, cle, None, False, 1) for cle in ("optimiser", "config", "disques", "logiciels", "demarrage")]
         essais += [("config", "config", None, False, 0), ("config", "pilotes", None, False, 0), ("disques", "disques", True, False, 1)]
         essais += [("pilotes", "pilotes", True, True, 0), ("pilotes", "config", None, False, 1), ("pilotes", "pilotes", None, False, 0)]
         for cle, ecran, progres, ratee, voulu in essais:

@@ -48,7 +48,7 @@ def apport(notes, jeux=()):
 def suspects(journaux, installe, maintenant=None):
     """La phrase à dire si les plantages se sont multipliés depuis que ce pilote est là, sinon "".
 
-    `journaux` : les lignes lues pour l'écran Plantages ; `installe` : « 2026-12-01T18:04:00 ».
+    `journaux` : les lignes lues par plantages._JOURNAUX ; `installe` : « 2026-12-01T18:04:00 ».
     """
     from plantages import BLEU, GRAPHIQUE, lire
 

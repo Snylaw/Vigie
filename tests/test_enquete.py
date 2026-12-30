@@ -5,11 +5,13 @@ import sys
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "vigie"))
 
 import enquete
+import plantages
 import reparer
 from evenements import Evenement
 from incidents import ARRET, BLEU, BLOCAGE, CRITIQUE, ELEVEE, FAMILLES, GRAVITES, MINEURE, PLANTAGE, SERVICE
@@ -49,6 +51,17 @@ class TestRegles(unittest.TestCase):
         source = Path(enquete.__file__).read_text("utf-8") + Path(enquete.plantages.__file__).read_text("utf-8")
         self.assertLessEqual(set(re.findall(r'"faire:(\w+)', source)), {"windows", "disque"})
         self.assertTrue(callable(reparer.windows) and callable(reparer.disques))
+
+    def test_la_piste_de_la_memoire(self):
+        """Trois programmes sans rapport, pas trois fois le même, ni des erreurs d'une autre sorte, ni des vieilles."""
+        def fiche(nom, code="c0000005", recents=1, quand=T):
+            return SimpleNamespace(genre=PLANTAGE, recents=recents, cause=f"Windows ne sait pas. Code {code}.", composant=nom, derniere=quand)
+
+        c = enquete.piste_memoire([fiche("A"), fiche("B", "c0000374", quand=T + MIN), fiche("C")])
+        self.assertEqual((c.cle, c.quand, c.lien, c.marque), ("memoire:piste", T + MIN, plantages._MEMOIRE[2][1], (T + MIN).isoformat()))
+        self.assertIn("A, B, C", c.description)
+        for autres in ([fiche("A")], [fiche("C", "c0000409")], [fiche("C", recents=0)]):
+            self.assertIsNone(enquete.piste_memoire([fiche("A"), fiche("B"), *autres]))
 
     def test_un_service(self):
         c = enquete._evenement(ev("Service Control Manager", 7034, ["Impression", "3"]))

@@ -14,11 +14,10 @@ from pathlib import Path
 
 import plantages
 from incidents import (
-    ARRET, BLEU, BLOCAGE, CRITIQUE, ELEVEE, ERREUR_APPLI, LENTEUR, MAJ, MATERIEL, MINEURE, MOYENNE, PILOTE, PLANTAGE, RESEAU, SECURITE, SERVICE, WINDOWS, Constat,
+    ARRET, BLEU, BLOCAGE, CRITIQUE, ELEVEE, EN_CAUSE, ERREUR_APPLI, LENTEUR, MAJ, MATERIEL, MINEURE, MOYENNE, PILOTE, PLANTAGE, RESEAU, SECURITE, SERVICE, WINDOWS, Constat,
 )  # fmt: skip
-from plantages import PILOTES, RIEN, VERIFIER
+from plantages import PILOTES, REPARER, RIEN, VERIFIER
 
-REPARER = ("Réparer Windows", "faire:windows\t")
 MISES_A_JOUR = ("Voir les mises à jour", "ms-settings:windowsupdate")
 PROTECTION = ("Ouvrir Sécurité Windows", "windowsdefender://threat")
 RESEAUX = ("Ouvrir les réglages réseau", "ms-settings:network")
@@ -353,8 +352,6 @@ def _appli(e, nom, exe, code="", module="", windows=False, fige=False, marque=""
         conseil, bouton = ("Si ça revient, fais réparer Windows.", REPARER) if windows else ("Si ça revient, mets-le à jour ou réinstalle-le.", RIEN)
         return Constat(f"figé:{exe}", BLOCAGE, nom, f"{nom} s'est figé", "Il ne répondait plus et a dû être fermé.", cause, MINEURE, conseil, *bouton, quand or e.quand, technique(e), rapports, marque, MOYENNE, ajout)
     cause, conseil, bouton = plantages.expliquer_appli(exe, code, module, windows)
-    if conseil == plantages._REPARABLE:
-        conseil, bouton = "Une seule fois : rien à faire. Si ça se répète, fais réparer Windows.", REPARER
     detail = "".join((f" L'erreur vient de {module}." if module and module != exe else "", f" Code {code}." if code else ""))
     return Constat(f"plantage:{exe}", PLANTAGE, nom, f"{nom} a planté", "Il s'est fermé tout seul, sur une erreur.", cause + detail, MOYENNE, conseil, *bouton, quand or e.quand, technique(e), rapports, marque, ELEVEE, ajout, False, False)
 
@@ -508,7 +505,7 @@ def reconstituer(groupe, autres=(), releves=(), pilotes=None):
         texte = next((x[1:] for x in plantages._BLEUS if code in x[0].split()), plantages._BLEU_INCONNU)
         cause, solution, lien = f"{texte[0]} Code {code.upper()}.", texte[1], texte[2]
         if pilote:
-            cause = f"Pilote sans doute en cause : {pilote}. {cause}"
+            cause = f"{EN_CAUSE}{pilote}. {cause}"
         cle, genre, composant, titre = f"bleu:{code}", BLEU, pilote or "Windows", f"Écran bleu ({code.upper()})"
         description, gravite, repete = "Windows s'est arrêté d'un coup et le PC a redémarré. Ce qui n'était pas enregistré est perdu.", CRITIQUE, CRITIQUE
     elif bouton:
@@ -537,6 +534,18 @@ def reconstituer(groupe, autres=(), releves=(), pilotes=None):
         joints = f"Aucun rapport nommé par Windows. S'il existe, il est dans {RAPPORTS_WINDOWS}."
     texte = recit + "\n\nCE QUE WINDOWS A NOTÉ\n" + "\n\n".join(technique(e) for e in groupe)
     return Constat(cle, genre, composant, titre, description, cause, gravite, solution, *lien, quand, texte, joints, fichier.lower(), repete, seul_rapport)
+
+
+def piste_memoire(fiches):
+    """Des programmes sans rapport qui plantent pareil, en 30 jours : la cause est peut-être commune. Un Constat, ou None."""
+    touchees = [f for f in fiches if f.genre == PLANTAGE and f.recents and re.search(rf"Code ({'|'.join(plantages._MEMOIRE_ABIMEE)})\b", f.cause)]
+    noms = list(dict.fromkeys(f.composant for f in touchees))
+    if len(noms) < 3:
+        return None
+    quand = max(f.derniere for f in touchees)
+    dits = ", ".join(noms[:5]) + (f" et {len(noms) - 5} autre{'s' * (len(noms) > 6)}" if len(noms) > 5 else "")
+    # La date en marque : relue sans rien de neuf, cette piste ne compte pas une fois de plus.
+    return Constat("memoire:piste", MATERIEL, "Mémoire", "Piste : la mémoire du PC", f"En 30 jours, {len(noms)} programmes sans rapport ont planté sur une erreur de mémoire : {dits}.", "Peut-être une cause commune : une barrette défectueuse, ou un réglage trop poussé. C'est une piste, pas une certitude.", ELEVEE, plantages._MEMOIRE[1], *plantages._MEMOIRE[2], quand, f"Programmes concernés : {', '.join(noms)}.", "", quand.isoformat())
 
 
 # ---------------------------------------------------------------- tout ensemble
