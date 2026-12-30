@@ -353,7 +353,7 @@ class Saisie(tk.Canvas):
         if self.entree.get():
             self.exemple.place_forget()
         else:
-            self.exemple.place(x=self.px(2), rely=0.5, anchor="w")
+            self.exemple.place(x=self.px(6), rely=0.5, anchor="w")
 
     def _viser(self):
         animer(self, "anneau", float(self.focus_get() is self.entree), self.repeindre, VITE)
@@ -376,7 +376,7 @@ class Coche(tk.Frame):
 
     def __init__(self, parent, px, action):
         super().__init__(parent, bg=FOND, cursor="hand2", takefocus=True, highlightthickness=1, highlightbackground=FOND, highlightcolor=COULEURS["accent"])
-        self.px, self.coche, self.photo = px, False, None
+        self.px, self.coche, self.photo, self.moins = px, False, None, False
         self.part = self.clair = 0.0  # cochée ; sous la souris
         self.case = tk.Label(self, bg=FOND, bd=0, padx=0, pady=0)
         self.case.pack(side="left", anchor="n", padx=(px(1), px(9)), pady=px(3))
@@ -389,18 +389,24 @@ class Coche(tk.Frame):
             self.bind(evenement, lambda _, dessus=dessus: animer(self, "clair", float(dessus), self.repeindre, VITE))
         self.repeindre()
 
-    def montrer(self, coche, texte):
+    def montrer(self, coche, texte, moins=False):
+        """`moins` : une partie seulement est cochée."""
         self.texte.configure(text=texte)
+        if moins != self.moins:
+            self.moins = moins
+            self.part = 0.0 if moins else self.part
+            self.coche = None
+        coche = coche or moins
         if coche != self.coche:
             self.coche = coche
             animer(self, "part", float(coche), self.repeindre)
 
     def repeindre(self):
-        self.photo = case_a_cocher(self.px, self["bg"], self.part, self.clair).vers(self.photo)
+        self.photo = case_a_cocher(self.px, self["bg"], self.part, self.clair, self.moins).vers(self.photo)
         self.case.configure(image=self.photo)
 
 
-def case_a_cocher(px, fond, part, clair):
+def case_a_cocher(px, fond, part, clair, moins=False):
     """La case se remplit depuis son centre, puis la coche se trace."""
     c = COULEURS
     cote = -(-px(16) // 4) * 4
@@ -410,6 +416,9 @@ def case_a_cocher(px, fond, part, clair):
     if part:
         bord = cote * 0.25 * (1 - part)
         plan.rectangle(bord, bord, cote - 2 * bord, cote - 2 * bord, cote * 0.3 - bord / 2, melange(c["accent"], c["texte"], 0.3 * clair))
+        if moins:
+            plan.traits([(cote * 0.28, cote / 2, cote * 0.72, cote / 2, c["sur_accent"], part)], cote * 0.13)
+            return plan
         (xa, ya), (xb, yb), (xc, yc) = ((cote * x, cote * y) for x, y in ((0.27, 0.52), (0.43, 0.68), (0.74, 0.34)))
         trace = [(xa, ya), (melange(xa, xb, min(1, 3 * part)), melange(ya, yb, min(1, 3 * part)))]
         if part > 1 / 3:

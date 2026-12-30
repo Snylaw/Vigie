@@ -32,7 +32,7 @@ from droits import ABSENT, ECHEC, OUVERT, Droits
 from droits import ATTENTE as EN_ATTENTE
 from mascotte import Marque
 from moteur import ACCES, CAUSES, DNS, LIGNE, LOCAL, LOIN, OPERATEUR, SERVICE, Journal, Surveillance, etat_memoire, nombre, ouvrir_dossier
-from mouvement import LENT, NORMAL, VITE, Pile, animer, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
+from mouvement import LENT, NORMAL, VITE, Pile, animer, finir_les_scenes, fondre, montrer_d_un_coup, occupe, oublier_le_pli, permis, plier, poser_bulle, prevoir_le_pli, retenir, retirer_bulle, sauter_les_dessous, tout_finir
 from orbite import Orbite, Semaine
 from ouverture import Ouverture
 from programmes import INCONNU
@@ -203,6 +203,8 @@ class Fenetre(tk.Tk):
         self.choisir("direct")
         self.aller("connexion")
         self._centrer()
+        self.taille_vue, self.fige = None, None
+        self.bind("<Configure>", self._retaille, add=True)
         self._teinter_cadre(self.c["menu"])
         icones = {"ok": demarrage.ICONE, "panne": demarrage.ICONE_PANNE}
         self.plateau = plateau.Plateau(self.surveillance.sorties, icones, NOM, self.surveillance.arreter)
@@ -1337,6 +1339,25 @@ class Fenetre(tk.Tk):
         self.geometry(f"+{x}+{y}")
         self.deiconify()
         self.update_idletasks()
+
+    def _retaille(self, e):
+        """Tirée par un bord, la page garde sa taille jusqu'au relâchement : la refaire à chaque pas la ferait traîner derrière la souris."""
+        if e.widget is not self or (e.width, e.height) == self.taille_vue:
+            return
+        avant, self.taille_vue = self.taille_vue, (e.width, e.height)
+        finir_les_scenes(self)
+        if avant and mouvement.EN_MAIN and not self.fige:
+            place = self.corps.place_info()
+            self.fige = {k: place[k] for k in ("width", "height", "relwidth", "relheight")}
+            self.corps.place_configure(width=self.corps.winfo_width(), height=self.corps.winfo_height(), relwidth="", relheight="")
+            self.after(30, self._defiger)
+
+    def _defiger(self):
+        if mouvement.EN_MAIN:
+            self.after(30, self._defiger)
+            return
+        self.corps.place_configure(**self.fige)
+        self.fige = None
 
     def _ou_est(self):
         """(x, y, large, haut) de la fenêtre, cadre compris."""

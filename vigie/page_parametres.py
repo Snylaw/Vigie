@@ -472,9 +472,12 @@ class PageParametres(tk.Frame):
         self.a_choisir = tk.Frame(rangee, bg=FOND)  # caché s'il n'y a qu'un écran
         self.a_choisir.grid(row=0, column=1, sticky="n", padx=(px(12), px(8)))
         self.modes = {}
-        for cle, dessin, titre, detail in (("fixe", toujours_le_meme, "Toujours le même", "Clique un écran"), (moniteurs.SOURIS, avec_la_souris, "Avec ta souris", "Là où elle est"), (moniteurs.DERNIER, comme_laissee, "Comme laissée", "Même place")):
+        for cle, dessin, titre, detail in (("fixe", toujours_le_meme, "Toujours le même", "Vigie s'ouvre sur l'écran\nque tu cliques sur le plan"), (moniteurs.SOURIS, avec_la_souris, "Avec ta souris", "Vigie s'ouvre sur l'écran\noù est ta souris"), (moniteurs.DERNIER, comme_laissee, "Là où tu l'as laissée", "Vigie se rouvre à l'endroit\noù tu l'as fermée")):
             x = self.modes[cle] = Choix(self.a_choisir, px, dessin, titre, lambda cle=cle: self._changer_mode(cle))
-            x.configure(width=px(290))
+            x.HAUT = 68  # deux lignes d'explication
+            x.configure(width=px(320), height=px(x.HAUT))
+            x.coords("titre", px(x.DESSIN + 16), px(17))
+            x.coords("detail", px(x.DESSIN + 16), px(45))
             x.pack(fill="x", pady=(0, px(6)))
             x.dire(detail)
         dessous = tk.Frame(self.zone.contenu, bg=FOND)

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -173,7 +174,7 @@ class Restes(unittest.TestCase):
             (self.donnees / "MonJeu" / "j.exe").write_bytes(b"x" * 1000)
             a, = desinstaller.verifier().lignes
         self.assertEqual((a.taille, a.memoire), (1000, 300_000_000))
-        self.assertIn("environ 300 Mo de mémoire libérés", a.detail)
+        self.assertIn("occupe 300 Mo de mémoire vive (RAM)", a.detail)
 
     def test_traces_de_windows_installer(self):
         self.assertEqual(desinstaller._compresse("{12345678-ABCD-EF01-2345-6789ABCDEF01}"), "87654321DCBA10FE325476 98BADCFE10".replace(" ", ""))
@@ -188,9 +189,10 @@ class Restes(unittest.TestCase):
 
     def test_export(self):
         a = desinstaller.Appli(3, "<Jeu>", "", "", "", "", 5_000_000, desinstaller.JEUX, 0, False, "20261203")
-        page = desinstaller.exporter([a]).read_text("utf-8")
-        self.assertIn("&lt;Jeu&gt;", page)
-        self.assertIn("03/12/2026", page)
+        fichier = desinstaller.exporter([a])
+        self.assertEqual(fichier.suffix, ".json")
+        lu, = json.loads(fichier.read_text("utf-8"))
+        self.assertEqual((lu["nom"], lu["octets"], lu["installe_le"]), ("<Jeu>", 5_000_000, "03/12/2026"))
 
     def test_plusieurs_a_la_fois(self):
         creer(rf"{ESSAI}\Uninstall\Autre", DisplayName="MonJeuPlus", UninstallString="u.exe")
@@ -234,7 +236,30 @@ class Restes(unittest.TestCase):
             desinstaller.verifier()
             reussi, phrase, _ = desinstaller.agir(f"desinstaller\t{next(iter(desinstaller._fiches))}")
         self.assertFalse(reussi)
-        self.assertIn("toujours installé", phrase)
+        self.assertIn("Toujours installé", phrase)
+
+    def test_le_dossier_d_un_jeu_steam_n_est_jamais_celui_de_steam(self):
+        steam = self.racine / "Steam"
+        (steam / "steamapps" / "common" / "Z1").mkdir(parents=True)
+        (steam / "steamapps" / "appmanifest_7.acf").write_text('"installdir"  "Z1"', "utf-8")
+        x = {"commande": "steam.exe steam://uninstall/7", "dossier": str(steam)}
+        desinstaller._chez_steam(x)
+        self.assertEqual(x["dossier"], str(steam / "steamapps" / "common" / "Z1"))
+        x = {"commande": "steam.exe steam://uninstall/8", "dossier": str(steam)}  # aucune note
+        desinstaller._chez_steam(x)
+        self.assertEqual(x["dossier"], "")
+
+    def test_un_jeu_hors_boutique_se_reconnait(self):
+        x = {"nom": "PokéPath TD 1.0.0", "editeur": "Khydra", "dossier": "", "commande": ""}
+        self.assertEqual(desinstaller.categorie(x), desinstaller.JEUX)
+        (self.donnees / "MonJeu" / "UnityPlayer.dll").touch()
+        self.assertEqual(desinstaller.categorie({**x, "nom": "Autre", "dossier": str(self.donnees / "MonJeu")}), desinstaller.JEUX)
+        self.assertEqual(desinstaller.categorie({**x, "nom": "7-Zip"}), desinstaller.LOGICIELS_)
+
+    def test_les_restes_de_plusieurs_se_reunissent(self):
+        with mock.patch.dict(desinstaller._trouves, {"a": ([("service", "a")], []), "b": ([("service", "a")], [("service", "b")])}):
+            numero = desinstaller.reunir(["a", "b"])
+            self.assertEqual(desinstaller.trouves(numero), ([("service", "a")], [("service", "b")]))
 
 
 if __name__ == "__main__":

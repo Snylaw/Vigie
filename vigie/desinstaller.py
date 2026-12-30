@@ -175,6 +175,8 @@ def categorie(x, jeux=()):
     d = x["dossier"]
     if "steam://" in x["commande"] or _DOSSIERS_DE_JEUX.search(d + "\\") or d and not _protege(d, []) and any(j and _dans(j, d) for j in jeux):
         return JEUX
+    if not _PILOTE.search(nom) and _jeu_hors_boutique(x):
+        return JEUX
     if _PILOTE.search(nom) or _MATERIEL.search(x["editeur"]):
         return PILOTES
     return LOGICIELS_
@@ -199,6 +201,39 @@ def _peser(dossier, fin):
         except OSError:
             pass
     return total
+
+
+def _chez_steam(x):
+    """Certains jeux Steam notent le dossier de Steam comme le leur : retrouver le vrai par la note que Steam tient, sinon n'en retenir aucun."""
+    m, d = re.search(r"steam://uninstall/(\d+)", x["commande"]), x["dossier"]
+    if not m or not d or "\\steamapps\\" in d.lower():
+        return
+    bibliotheques = [d]
+    try:
+        liste = (Path(d) / "steamapps" / "libraryfolders.vdf").read_text("utf-8", "replace")
+        bibliotheques += [p.replace("\\\\", "\\") for p in re.findall(r'"path"\s+"([^"]+)"', liste)]
+    except OSError:
+        pass
+    x["dossier"] = ""  # jamais celui de Steam : « Supprimer de force » l'emporterait
+    for bibliotheque in bibliotheques:
+        try:
+            note = (Path(bibliotheque) / "steamapps" / f"appmanifest_{m[1]}.acf").read_text("utf-8", "replace")
+        except OSError:
+            continue
+        nom = re.search(r'"installdir"\s+"([^"]+)"', note)
+        if nom and os.path.isdir(dossier := os.path.join(bibliotheque, "steamapps", "common", nom[1])):
+            x["dossier"] = dossier
+            return
+
+
+# Les moteurs de jeu laissent leurs fichiers à côté du programme.
+_FICHIERS_DE_JEU = "unityplayer.dll", "data.win", "engine\\binaries", "rpg_rt.exe"
+_NOM_DE_JEU = re.compile(r"\bTD\b|tower defense|\bthe game\b")
+
+
+def _jeu_hors_boutique(x):
+    d = x["dossier"]
+    return bool(_NOM_DE_JEU.search(x["nom"]) or d and not _protege(d, []) and any(os.path.exists(os.path.join(d, f)) for f in _FICHIERS_DE_JEU))
 
 
 def _taille_steam(x):
@@ -293,8 +328,13 @@ def pourquoi(nom, categorie):
 def _gain(x):
     if x.categorie in CONSEILS:
         return pourquoi(x.titre, x.categorie)
-    quoi = ["il ne démarrera plus avec Windows"] * x.demarre + [f"environ {taille(x.memoire)} de mémoire libérés"] * (x.memoire > 0)
-    return "Gain de performances : " + ", ".join(quoi) + "." if quoi else "Il ne tourne pas en fond : tu gagnes surtout de la place."
+    if x.memoire and x.demarre:
+        return f"Il tourne en ce moment, même sans fenêtre, et se relance à chaque démarrage du PC. Il occupe {taille(x.memoire)} de mémoire vive (RAM) : le désinstaller la libère."
+    if x.memoire:
+        return f"Il tourne en ce moment, même sans fenêtre : il occupe {taille(x.memoire)} de mémoire vive (RAM). Le désinstaller la libère."
+    if x.demarre:
+        return "Il se lance tout seul à chaque démarrage du PC. Sans lui, ton PC démarre avec un programme de moins."
+    return "Il ne tourne pas en fond : tu gagnes surtout de la place."
 
 
 def taille(octets):
@@ -336,11 +376,11 @@ def _date(x):
 
 
 def exporter(lignes):
-    """La liste dans une page web, à garder avant de réinstaller un PC. Renvoie son chemin."""
-    rangs = "".join(f"<tr><td>{html.escape(a.titre)}</td><td>{a.categorie}</td><td>{taille(a.taille) if a.taille else ''}</td><td>{_date(a.date)}</td><td>{html.escape(a.dossier)}</td></tr>" for a in lignes)
-    fichier = SAUVEGARDES.parent / "logiciels.html"
+    """La liste en JSON, à garder avant de réinstaller un PC. Renvoie son chemin."""
+    fichier = SAUVEGARDES.parent / "logiciels.json"
     fichier.parent.mkdir(parents=True, exist_ok=True)
-    fichier.write_text(f"<!DOCTYPE html><meta charset=utf-8><title>Logiciels installés</title><style>body{{font:14px Segoe UI}}td,th{{padding:4px 12px;text-align:left}}</style><h1>{len(lignes)} logiciels</h1><table><tr><th>Nom</th><th>Catégorie</th><th>Taille</th><th>Installé le</th><th>Dossier</th></tr>{rangs}</table>", "utf-8")
+    liste = [{"nom": a.titre, "categorie": a.categorie, "octets": a.taille, "taille": taille(a.taille) if a.taille else "", "installe_le": _date(a.date), "dossier": a.dossier} for a in lignes]
+    fichier.write_text(json.dumps(liste, ensure_ascii=False, indent=2), "utf-8")
     return fichier
 
 
@@ -355,11 +395,18 @@ def ouvrir_le_registre(numero):
     os.startfile("regedit.exe")
 
 
+def titre(lignes):
+    n = len(lignes)
+    return f"{n} logiciel{'s' * (n > 1)} installé{'s' * (n > 1)}, {taille(sum(a.taille for a in lignes))}"
+
+
 def verifier():
     global _fiches
     _fiches = {**installes(), **_du_store()}  # d'un seul coup : l'écran peut les lire pendant ce temps
     jeux, memoire, demarrage_ = _jeux_de_windows(), _en_memoire(), _au_demarrage()
     fin, lignes = time.monotonic() + MESURE_S, []
+    for x in _fiches.values():
+        _chez_steam(x)
     for numero, x in _fiches.items():
         d = x["dossier"]
         a_lui = d and not _protege(d, [y for n, y in _fiches.items() if n != numero])
@@ -369,9 +416,8 @@ def verifier():
                   x["icone"] or icones.PAQUET + x["nom"], pese, categorie(x, jeux), octets if octets >= 20e6 else 0, bool(a_lui and any(_dans(c, d) for c in demarrage_)), x["date"], x["site"], d)
         lignes.append(a._replace(detail=f"{a.detail}\n{_gain(a)}" if a.detail else _gain(a)))
     lignes.sort(key=lambda a: (CATEGORIES.index(a.categorie), -a.taille, a.titre.lower()))
-    n, total = len(lignes), sum(a.taille for a in lignes)
     fond = sum(a.demarre or a.memoire > 0 for a in lignes if a.categorie not in CONSEILS)
-    return Resultat(f"{n} logiciel{'s' * (n > 1)} installé{'s' * (n > 1)}, {taille(total)}", lignes, f"{fond} tourne{'nt' * (fond > 1)} en arrière-plan : les enlever rend ton PC plus léger. Les autres ne prennent que de la place.")
+    return Resultat(titre(lignes), lignes, f"{fond} tourne{'nt' * (fond > 1)} en arrière-plan : les enlever rend ton PC plus léger. Les autres ne prennent que de la place.")
 
 
 # ---------------------------------------------------------------- désinstallation
@@ -401,6 +447,7 @@ def _lancer(fiche):
             raise OSError("Windows a refusé") from erreur
         return
     programme, options = decouper(fiche["commande"])
+    ctypes.windll.user32.AllowSetForegroundWindow(-1)  # sinon sa fenêtre peut s'ouvrir derrière Vigie, sans qu'on la voie
     x = droits._Lancement(taille=ctypes.sizeof(droits._Lancement), masque=0x40 | 0x100 | 0x400, fichier=programme, options=options, montrer=1)
     if not ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteExW(ctypes.byref(x)):
         raise OSError(ctypes.get_last_error(), "le désinstallateur ne s'est pas ouvert")
@@ -423,8 +470,13 @@ def _present(fiche):
     return _existe(fiche["ruche"], fiche["cle"])
 
 
+def parti(numero):
+    """Il n'est plus installé : sa carte n'a plus rien à faire dans la liste."""
+    return numero in _fiches and not _present(_fiches[numero])
+
+
 def _attendre_le_depart(fiche):
-    fin = time.monotonic() + ATTENTE_S
+    fin = time.monotonic() + ATTENTE_S * (3 if "steam://" in fiche.get("commande", "") else 1)  # Steam attend qu'on confirme chez lui
     while _present(fiche):
         if time.monotonic() > fin:
             return False
@@ -894,6 +946,19 @@ def trouves(numero):
     return _trouves.get(numero, ([], []))
 
 
+def reunir(numeros):
+    """Les restes déjà cherchés de plusieurs logiciels, en une seule liste à cocher. Renvoie son numéro."""
+    numero, vus, listes = SEPARE.join(numeros), set(), ([], [])
+    for n in numeros:
+        for liste, restants in zip(listes, trouves(n)):
+            for x in restants:
+                if numeroter(x) not in vus:
+                    vus.add(numeroter(x))
+                    liste.append(x)
+    _trouves[numero] = listes
+    return numero
+
+
 def noms(numero):
     return ", ".join(_fiches[n]["nom"] for n in numero.split(SEPARE))
 
@@ -932,8 +997,17 @@ def _bilan(numero):
     sur, doute = chercher(numero)
     n = len(sur) + len(doute)
     if not n:
-        return True, "Désinstallé. Nouvelle recherche : plus aucune trace."
-    return None, f"Désinstallé, mais il a laissé {n} élément{'s' * (n > 1)}.", ("Voir les restes", f"voir:{numero}")
+        return True, f"{noms(numero)} est désinstallé, sans rien laisser."
+    return None, f"{noms(numero)} est désinstallé, mais il reste {n} élément{'s' * (n > 1)} à toi de choisir.", ("Voir les restes", f"voir:{numero}")
+
+
+def _consigne(fiche):
+    """Ce qu'on a à faire pendant que ça désinstalle : il n'y a pas toujours de fenêtre."""
+    if fiche["commande"].startswith("appx:"):
+        return "Windows le retire, sans ouvrir de fenêtre. Rien à faire."
+    if "steam://" in fiche["commande"]:
+        return "Clique « Désinstaller » dans la fenêtre de Steam. Rien à l'écran ? Ouvre Steam dans la barre des tâches."
+    return "S'il ouvre une fenêtre, suis-la (regarde aussi la barre des tâches). Sinon il travaille sans rien montrer."
 
 
 def agir(demande):
@@ -956,7 +1030,7 @@ def agir(demande):
     if action == "desinstaller":
         if _present(fiche):
             fiche["exes"] = _programmes_de(fiche)
-            etape = "Termine la désinstallation dans la fenêtre qui s'est ouverte."
+            etape = _consigne(fiche)
             try:
                 _lancer(fiche)
             except OSError as erreur:
@@ -964,7 +1038,7 @@ def agir(demande):
                     return False, "Tu as annulé la désinstallation."
                 return False, "Son désinstallateur ne s'ouvre pas : il est peut-être abîmé.", ("Supprimer de force", f"faire:forcer\t{numero}")
             if not _attendre_le_depart(fiche):
-                return False, "Il est toujours installé : la désinstallation a été annulée, ou elle n'est pas finie.", ("Supprimer de force", f"faire:forcer\t{numero}")
+                return False, "Toujours installé : la désinstallation n'a pas été confirmée, ou elle n'est pas finie.", ("Réessayer", f"faire:desinstaller\t{numero}")
         etape = "Désinstallé. Recherche des restes…"
         return _bilan(numero)
     voulus = set(suite[0].split(","))
