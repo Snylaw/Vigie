@@ -1,5 +1,6 @@
 """L'écran Désinstaller : la recherche, puis les restes à cocher."""
 
+import time
 import unittest
 from unittest import mock
 
@@ -98,6 +99,23 @@ class Recherche(Ecran):
             page._suite()
         ouvrir.assert_called_once()
         self.assertEqual(ouvrir.call_args.args[1], f"faire:forcer\tx{desinstaller.SEPARE}y")
+
+    def test_vigie_se_cache_la_question_aussi(self):
+        """Fermée par la barre des tâches : ni la question ni son voile ne restent sur le bureau, et rien n'est désinstallé."""
+        page = self.page()
+        page._choisir_celui("x")
+        with mock.patch.object(page, "ouvrir") as ouvrir:
+            page._confirmer_la_desinstallation()
+            garde, = [x for x in page.winfo_children() if isinstance(x, GardeFou)]
+            page.update()
+            self.assertTrue(garde.winfo_exists())
+            self.racine.withdraw()
+            fin = time.time() + 3
+            while garde.winfo_exists() and time.time() < fin:
+                page.update()
+        self.assertFalse(garde.winfo_exists())
+        self.assertIsNone(self.racine.grab_current())
+        ouvrir.assert_not_called()
 
     def test_desinstalle_il_quitte_la_liste(self):
         page = self.page()
@@ -253,7 +271,23 @@ class Recherche(Ecran):
             self.assertEqual(page.restes.coches, set())
             page.restes.fermer()
 
-    def test_retour_previent_qu_il_reste_des_choses(self):
+    def test_vigie_reduite_les_restes_attendent_son_retour(self):
+        page = self.page()
+        with mock.patch.dict(desinstaller._fiches, {"n": {"nom": "X"}}), mock.patch.dict(desinstaller._trouves, {"n": ([("service", "a")], [])}):
+            page.voir("n")
+            page.update()
+            self.racine.withdraw()
+            fin = time.time() + 3
+            while not page.restes.cachee and time.time() < fin:
+                page.update()
+            self.assertEqual((page.restes.finie, page.restes.state()), (False, "withdrawn"))
+            self.racine.deiconify()
+            fin = time.time() + 3
+            while page.restes.cachee and time.time() < fin:
+                page.update()
+            self.assertEqual((page.restes.finie, page.restes.cachee), (False, False))
+            page.restes.fermer()
+
         page = self.page()
         with mock.patch.dict(desinstaller._fiches, {"n": {"nom": "X"}}), mock.patch.dict(desinstaller._trouves, {"n": ([("service", "a")], [])}):
             page.voir("n")

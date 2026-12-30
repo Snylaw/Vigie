@@ -246,6 +246,9 @@ class Flottante(tk.Toplevel):
     def _suivre(self):
         if self.finie or not self.winfo_exists():
             return
+        if not self.page.winfo_viewable():  # Vigie s'est cachée, ou on est passé à un autre écran : elle resterait seule sur le bureau
+            self.fermer()
+            return
         ou = list(self.place_voulue())
         if ou != self.ou:  # la fenêtre a bougé ou changé de taille
             self.ou = ou
@@ -297,11 +300,6 @@ class Confirmation(Flottante):
     def _vider(self):
         y, bout = self.px(2), self.px(2)
         self.trait.coords("reste", bout, y, bout + max(0, self.trait.winfo_width() - 2 * bout) * self.reste, y)
-
-    def _suivre(self):
-        if not self.page.winfo_viewable():  # on est passé à un autre écran
-            self.fermer()
-        super()._suivre()
 
 
 class Defilant(tk.Frame):
@@ -480,6 +478,27 @@ class Restes(Modale):
     """Ce qu'un logiciel a laissé, rangé par genre, à cocher. On n'en sort que par « Effacer » ou « Retour à la liste », qui prévient."""
 
     LARGE, HAUT_MAX = 760, 620
+    cachee = False
+
+    def _suivre(self):
+        """Vigie réduite : la carte se cache avec elle et revient, au lieu de partir comme les autres."""
+        if self.finie or not self.winfo_exists():
+            return
+        if not self.page.winfo_viewable():
+            if not self.cachee:
+                self.cachee = True
+                self.grab_release()
+                self.withdraw()
+                self.voile.withdraw()
+            self.after(200, self._suivre)
+            return
+        if self.cachee:
+            self.cachee = False
+            for fenetre in (self.voile, self):
+                fenetre.deiconify()
+                fenetre.lift()
+            self.grab_set()
+        super()._suivre()
 
     def __init__(self, page, numero, effacer, quitter, phrase=""):
         c = COULEURS
