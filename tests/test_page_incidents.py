@@ -12,6 +12,7 @@ from unittest import mock
 import liste_dessinee
 import mouvement
 import page_incidents
+from frise import Frise
 from incidents import BLEU, CRITIQUE, DE_RETOUR, ELEVEE, IGNORE, MINEURE, MOYENNE, NOUVEAU, PLANTAGE, RESEAU, RESOLU, WINDOWS, Constat, Registre
 from page_incidents import A_TRAITER, RECURRENTS, RESOLUS, TOUS, Actions, Carte, PageIncidents, Rubriques, dire_date, en_texte, rubriques
 from test_page_liste import Ecran, FausseApp
@@ -41,7 +42,7 @@ class TestPage(Ecran):
         self.r = Registre(dossier)
         self.r.noter(
             [
-                constat("bleu", "Écran bleu (139)", BLEU, CRITIQUE, bouton="Réparer Windows", lien="faire:windows\t", rapports=r"C:\essai\a.dmp"),
+                constat("bleu", "Écran bleu (139)", BLEU, CRITIQUE, bouton="Réparer Windows", lien="faire:windows\t", rapports=r"C:\essai\a.dmp", marque="a.dmp"),
                 constat("jeu", "Jeu a planté", PLANTAGE, MOYENNE),
                 *(constat("wifi", "Wi-Fi perdu", RESEAU, MINEURE, T - timedelta(days=i)) for i in range(4)),
                 constat("vieux", "Vieille erreur", WINDOWS, ELEVEE, T - timedelta(days=90)),
@@ -50,7 +51,9 @@ class TestPage(Ecran):
         )
         self.agir = mock.Mock(return_value=(True, "Windows est réparé."))
         self.veille = mock.Mock(registre=self.r)
-        self.page = PageIncidents(self.racine, FausseApp(), self.veille, self.agir)
+        app = FausseApp()
+        app.debloquer = lambda: None
+        self.page = PageIncidents(self.racine, app, self.veille, self.agir)
         self.page.pack(fill="both", expand=True)
 
     def ouvrir(self):
@@ -79,6 +82,74 @@ class TestPage(Ecran):
         p._replier(MINEURE)
         self.assertIn("Wi-Fi perdu", self.titres())
         self.veille.lire.assert_called_once()
+        self.veille.chercher_les_pilotes.assert_called_once()
+
+    def test_les_jours_sans_plantage(self):
+        """Le chiffre et la frise du mois, en tête ; ni une recherche ni un filtre ne les gardent."""
+        p, ici = self.ouvrir(), (datetime.now().date() - T.date()).days
+        self.assertIs(p.zone.blocs[0], p.bilan)
+        self.assertEqual(p.bilan.ages, (ici, ici))  # l'écran bleu et le jeu ; ni le Wi-Fi, ni l'erreur de Windows
+        self.assertIn("jour sans plantage", self.ecrit())
+        (frise,) = self.dedans(p.zone.toile, Frise)
+        self.assertEqual((frise.jours[-1 - ici], sum(frise.jours)), (2, 2))
+        frise.viser(len(frise.jours) - 1 - ici)
+        self.assertIn("2 plantages", frise.dit())
+        p.saisie.mettre("jeu")
+        p._chercher()
+        self.assertNotIn(p.bilan, p.zone.blocs)
+        self.r.decider(self.numero("Jeu a planté"), IGNORE)
+        p.saisie.mettre("")
+        p.relire()
+        self.assertEqual((p.bilan.ages, sum(frise.jours)), ((ici,), 1))  # la même frise suit
+
+    def test_copier_le_rapport(self):
+        """Ce que la page montre, un problème par ligne, et un mot pour le relire."""
+        p = self.ouvrir()
+        p._choisir_la_vue(TOUS)
+        p._choisir_un_filtre("Applications")
+        with mock.patch.object(p, "clipboard_clear"), mock.patch.object(p, "clipboard_append") as copie, mock.patch.object(p.filtres, "montrer") as puces:
+            p._choisir_un_filtre("copier")
+        texte = copie.call_args.args[0]
+        self.assertIn("Jeu a planté (moyenne, nouveau). Une seule fois", texte)
+        self.assertNotIn("Wi-Fi", texte)
+        self.assertIn("relis-le", puces.call_args.args[0][-1][1])
+
+    def test_le_pilote_d_un_ecran_bleu(self):
+        """Donner l'accès n'est proposé que s'il apprendrait quelque chose, et la page relit dès qu'il est là."""
+        p, bleu, jeu = self.ouvrir(), self.numero("Écran bleu (139)"), self.numero("Jeu a planté")
+        montre = lambda: bool(p.bandeau.winfo_manager())
+        self.assertTrue(montre())
+        p.voir(jeu)
+        self.assertFalse(montre())
+        p.voir(bleu)
+        self.assertTrue(montre())
+        p.revenir()
+        self.veille.chercher_les_pilotes.side_effect = lambda: self.r.donner_les_pilotes({"a.dmp": "Essai (essai.sys)"})
+        p.app.acces_complet, p.app.ecran_affiche = True, p
+        p.droits_changes("ouvert")
+        self.attendre(lambda: not p.occupee and p.verifie)
+        self.assertFalse(montre())
+        self.assertIn("Pilote sans doute en cause : Essai (essai.sys). Une cause.", self.ecrit().replace("\xa0", " "))
+
+    def test_reparer_windows_apres_un_ecran_bleu(self):
+        """Proposé en plus de ce que dit la fiche, et jamais deux fois ; pas pour un jeu."""
+        p = self.ouvrir()
+        for titre, combien in (("Écran bleu (139)", 1), ("Jeu a planté", 0)):
+            p.voir(self.numero(titre))
+            self.assertEqual(self.ecrit().count("Réparer Windows"), combien, titre)
+        self.r.noter([constat("bleu2", "Écran bleu (9F)", BLEU, CRITIQUE, bouton="Voir les pilotes", lien="ecran:pilotes")])
+        p.voir(self.numero("Écran bleu (9F)"))
+        self.assertIn("Voir les pilotes", self.ecrit())
+        self.assertEqual(self.ecrit().count("Réparer Windows"), 1)
+
+    def test_plante_des_l_ouverture(self):
+        heure = lambda quand: f"0x{int((quand.timestamp() + 11644473600) * 1e7):x}"
+        dates = [T - timedelta(hours=i) for i in range(2)]
+        self.r.noter([constat("vite", "Vite planté", PLANTAGE, MOYENNE, q, texte=heure(q - timedelta(seconds=20)), groupe=False) for q in dates])
+        f = self.r.fiche(self.numero("Vite planté"))
+        self.assertIn("À chaque fois, c'était dans la minute", dict((a, b) for a, b, _ in rubriques(f, (), self.r.passages(f.numero)))["Récidives"])
+        self.r.noter([constat("vite", "Vite planté", PLANTAGE, MOYENNE, T + timedelta(hours=1), texte=heure(T), groupe=False)])
+        self.assertEqual(page_incidents.des_l_ouverture(self.r.fiche(f.numero), self.r.passages(f.numero)), "")
 
     def test_les_vues_et_les_filtres(self):
         p = self.ouvrir()

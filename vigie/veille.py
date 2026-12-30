@@ -17,7 +17,7 @@ from pathlib import Path
 
 import apart
 import evenements
-from incidents import ARRET, BLEU, BLOCAGE, CRITIQUE, ELEVEE, LENTEUR, MATERIEL, MINEURE, MOYENNE, OUVERTS, PILOTE, RESEAU, Constat, Registre
+from incidents import ARRET, BLEU, BLOCAGE, CRITIQUE, ELEVEE, LENTEUR, MATERIEL, MINEURE, MOYENNE, OUVERTS, PILOTE, RESEAU, Constat, Registre, sans_pilote
 
 DEPART_S = 20  # laisser le PC finir de démarrer
 PAS_S = 5  # entre deux coups d'œil de ce fil
@@ -468,8 +468,20 @@ class Veille:
             touchees = reponse["fiches"]
             if touchees is None:
                 return False
+        if touchees:
+            from enquete import piste_memoire
+
+            piste = piste_memoire(self.registre.lister())
+            touchees = touchees + (self.registre.noter([piste]) if piste else [])
         self._annoncer(touchees)
         return True
+
+    def chercher_les_pilotes(self):
+        """Pour les écrans bleus déjà notés : l'accès complet a pu être donné après."""
+        if self.droits and any(map(sans_pilote, self.registre.lister())):
+            pilotes = self.droits.lire_pannes()
+            if pilotes:
+                self.registre.donner_les_pilotes(pilotes)
 
     def _verifier(self):
         constats, vus = [], set()

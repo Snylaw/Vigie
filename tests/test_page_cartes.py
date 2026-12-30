@@ -6,10 +6,9 @@ import logiciels
 import lancements
 import mouvement
 import pilotes
-import plantages
 from page_cartes import Pastille, PageLogiciels, PagePilotes, Tiroir
 from page_disques import Puce
-from page_suivi import Frise, PageDemarrage, PagePlantages
+from page_suivi import PageDemarrage
 
 from test_page_liste import Ecran
 
@@ -90,27 +89,10 @@ class TestCartes(Ecran):
         mouvement.tout_finir(p)
         self.assertGreater(p.zone.toile.canvasy(0), avant)
 
-    def test_plantages(self):
-        """Le nombre de jours tranquilles, la frise du mois et le rapport à copier."""
-        lignes = [plantages.Ligne(plantages.GRAVE, "Écran bleu, 1 fois", "Le 20/12/2026. Cause. Conseil.", "Voir les pilotes", "ecran:pilotes")]
-        p = PagePlantages(self.racine, self.app, "Essai", lambda: pilotes.Resultat("Titre", lignes, "", (3, 3, 9)), 60)
-        p.pack(fill="both", expand=True)
-        p.lancer()
-        self.attendre(lambda: p.affiche is not None and not p.en_cours)
-        self.racine.update()
-        frise = next(self.dedans(p.zone.contenu, Frise))
-        self.assertEqual((frise.jours[-4], frise.jours[-10], sum(frise.jours)), (2, 1, 3))
-        frise.viser(len(frise.jours) - 4)
-        self.assertIn("2 plantages", frise.dit())
-        copie = []  # le presse-papiers de la personne ne se touche pas
-        p.clipboard_clear, p.clipboard_append = lambda: None, copie.append
-        self.boutons(p)["Copier le rapport"].invoke()
-        self.assertIn("Écran bleu, 1 fois", copie[0])
-
     def test_le_bandeau_ne_colle_pas_au_bord_quand_le_haut_se_cache(self):
-        lignes = [plantages.Ligne(plantages.GRAVE, "Écran bleu, 1 fois", f"{i}. Cause.") for i in range(30)]
+        lignes = [pilotes.Ligne(pilotes.MAJ, f"Carte {i}", "X", "1", "Installé : 1, du 02/01/2026. NVIDIA propose la 2.", "Voir", "https://x") for i in range(30)]
         self.app.acces_complet, self.app.debloquer = False, lambda: None
-        p = PagePlantages(self.racine, self.app, "Essai", lambda: pilotes.Resultat("Titre", lignes, "", (3, 3, 9)), 60, manque=("Écran bleu", "Il manque."))
+        p = PagePilotes(self.racine, self.app, "Essai", lambda: pilotes.Resultat("Titre", lignes, ""), 60, manque=("Carte", "Il manque."))
         p.pack(fill="both", expand=True)
         p.lancer()
         self.attendre(lambda: p.affiche is not None and not p.en_cours)
@@ -151,8 +133,8 @@ class TestCartes(Ecran):
 
     def test_un_texte_n_elargit_pas_sa_colonne(self):
         """Sinon le texte et sa colonne se remesurent sans fin, et la fenêtre reste figée."""
-        lignes = [plantages.Ligne(1, nom, f"Le 04/10/2026 à 11:24. {nom}", "", "") for nom in ("A", "L'explorateur Windows : figé 1 fois " * 6)]
-        p = self.page(PagePlantages, lignes)
+        lignes = [lancements.Ligne(None, "Tu peux les arrêter")] + [lancements.Ligne(1, nom, f"Utilise 90 Mo en ce moment. {nom}", mo=90) for nom in ("A", "L'explorateur Windows : figé 1 fois " * 6)]
+        p = self.page(PageDemarrage, lignes)
         court, long = (x.corps for x in self.dedans(p.zone.contenu, dessin.Panneau) if hasattr(x, "corps"))
         self.assertEqual(court.winfo_reqwidth(), long.winfo_reqwidth())
         self.assertGreater(long.winfo_reqheight(), court.winfo_reqheight())  # il passe à la ligne

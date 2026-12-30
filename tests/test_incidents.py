@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "vigie"))
 
 import incidents
-from incidents import DE_RETOUR, ELEVEE, EN_COURS, IGNORE, MINEURE, MOYENNE, NOUVEAU, PLANTAGE, RESOLU, Constat, Registre, recurrent
+from incidents import BLEU, DE_RETOUR, ELEVEE, EN_COURS, IGNORE, MINEURE, MOYENNE, NOUVEAU, PLANTAGE, RESEAU, RESOLU, Constat, Registre, recurrent, sans_pilote
 
 T = datetime(2026, 3, 4, 12, 0)
 JOUR = timedelta(days=1)
@@ -125,6 +125,25 @@ class TestRegistre(Base):
         self.r.noter([constat()], maintenant=T)
         self.assertEqual(len(self.r.lister()), 1)
         self.assertTrue((self.dossier / incidents.ABIMEE).exists())
+
+    def test_les_jours_sans_plantage(self):
+        """Un par plantage de l'année ; ni les autres erreurs, ni ce qui est ignoré."""
+        self.r.noter([constat(), constat(T - 3 * JOUR), constat(T - 400 * JOUR), constat(cle="b", genre=RESEAU), constat(T - JOUR, cle="c")], maintenant=T)
+        self.assertEqual(self.r.ages(T), (0, 1, 3))
+        self.r.decider(self.r.lister()[-1].numero, IGNORE)
+        self.r.decider(next(f.numero for f in self.r.lister() if f.cle == "c"), IGNORE)
+        self.assertNotIn(1, self.r.ages(T))
+
+    def test_le_pilote_trouve_apres_coup(self):
+        """Le plus récent dont le fichier est lisible ; dit une seule fois, et seulement sur un écran bleu."""
+        self.r.noter([constat(T - i * JOUR, cle="bleu:9f", genre=BLEU, marque=f"{i}.dmp") for i in range(3)] + [constat(marque="1.dmp")], maintenant=T)
+        f = self.r.lister
+        self.assertEqual([sans_pilote(x) for x in f()].count(True), 1)
+        for _ in range(2):
+            self.r.donner_les_pilotes({"1.dmp": "Essai (essai.sys)", "2.dmp": "Autre"})
+        (bleu,), (jeu,) = ([x for x in f() if (x.genre == BLEU) == vrai] for vrai in (True, False))
+        self.assertEqual((bleu.cause, bleu.composant, sans_pilote(bleu)), ("Pilote sans doute en cause : Essai (essai.sys). Inconnue.", "Essai (essai.sys)", False))
+        self.assertEqual(jeu.cause, "Inconnue.")
 
 
 if __name__ == "__main__":

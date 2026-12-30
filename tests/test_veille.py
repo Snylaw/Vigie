@@ -231,6 +231,29 @@ class TestFil(Essai):
         analyser(self.dossier, maintenant=T + 61 * MIN)
         self.assertEqual(self.v.registre.fiche(1).statut, DE_RETOUR)
 
+    def test_la_piste_de_la_memoire_ne_compte_pas_double(self):
+        def plante(numero, exe, quand):
+            return Evenement("System", numero, "Application Error", 1000, 2, quand, [exe, "1", "0", "ntdll.dll", "1", "0", "c0000005", "0", "1", "0", rf"C:\Jeux\{exe}", "", f"r{numero}"], "", 0, "")
+
+        ici = datetime.now().replace(microsecond=0) - timedelta(hours=5)
+        self.v.registre.noter([], {"System": 0})
+        self.journal += [plante(i, f"{nom}.exe", ici + i * 20 * MIN) for i, nom in enumerate("abc", 1)]
+        self.v.lire()
+        self.assertEqual(self.fiches()["memoire:piste"].fois, 1)
+        self.journal.append(service(4, ici + 90 * MIN))
+        self.v.lire()  # rien de neuf pour elle
+        self.assertEqual((self.fiches()["memoire:piste"].fois, self.v.registre.passages(self.fiches()["memoire:piste"].numero)[0].lignes), (1, 1))
+
+    def test_les_pilotes_ne_se_cherchent_que_s_il_en_manque(self):
+        self.v.droits = mock.Mock(lire_pannes=mock.Mock(return_value={"a.dmp": "Essai"}))
+        self.v.chercher_les_pilotes()
+        self.v.droits.lire_pannes.assert_not_called()
+        self.v.registre.noter([veille._constat("bleu:9f", veille.BLEU, "Windows", "Écran bleu (9F)", "", "Une cause.", CRITIQUE, "")._replace(marque="a.dmp")])
+        for _ in range(2):
+            self.v.chercher_les_pilotes()
+        self.v.droits.lire_pannes.assert_called_once()
+        self.assertIn("Essai. Une cause.", self.fiches()["bleu:9f"].cause)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,13 +28,13 @@ L'onglet Son règle ton casque et ton micro : des réglages tout prêts, tes pro
 
 ## Le Centre des incidents
 
-Vigie surveille ton PC en continu : écrans bleus, coupures, plantages, programmes figés, ralentissements, pilotes, services, mises à jour, réseau, disques, mémoire, chaleur de la carte graphique. Elle lit ce que Windows note dans ses journaux, et regarde elle-même ce qu'il ne note pas. Chaque problème a sa fiche : un numéro, ses dates, sa cause probable, sa gravité, les journaux et rapports de Windows, une solution, et son statut. Un problème qui revient est signalé, et un problème passé se referme tout seul.
+Vigie surveille ton PC en continu : écrans bleus, coupures, plantages, programmes figés, ralentissements, pilotes, services, mises à jour, réseau, disques, mémoire, chaleur de la carte graphique. Elle lit ce que Windows note dans ses journaux, et regarde elle-même ce qu'il ne note pas. Chaque problème a sa fiche : un numéro, ses dates, sa cause probable, sa gravité, les journaux et rapports de Windows, une solution, et son statut. Un problème qui revient est signalé, et un problème passé se referme tout seul. En haut, une frise montre les plantages du mois.
 
 Après un écran bleu ou une coupure, elle reconstitue ce qui s'est passé au redémarrage. Quand Windows ne dit pas d'où vient une erreur, elle l'écrit au lieu d'inventer une cause. Elle ne répare jamais rien sans ton accord.
 
 ## Tes données
 
-Les mesures et les incidents restent sur ton PC. Vigie ne les envoie à personne. Une fiche que tu copies peut contenir le nom de ton compte Windows ou de ton Wi-Fi : relis-la avant de l'envoyer. Quand tu testes ton micro, l'enregistrement reste en mémoire, puis il est effacé.
+Les mesures et les incidents restent sur ton PC. Vigie ne les envoie à personne. Une fiche ou un rapport que tu copies peut contenir le nom de ton compte Windows ou de ton Wi-Fi : relis avant d'envoyer. Quand tu testes ton micro, l'enregistrement reste en mémoire, puis il est effacé.
 
 ## Le code
 
@@ -54,8 +54,8 @@ Dans `vigie/`, on s'y retrouve ainsi :
 - **La connexion :** `moteur`, `debit`, `diagnostic`, `bande`, `wifi`, `liaisons`, `rythme`, `services`, `programmes`.
 - **Les jeux et les performances :** `performances`, `comparaison`, `photo`, `jeu`, `reglages_jeux`, `optimiser_jeux`, `priorites`.
 - **Les réglages à corriger :** `optimiser`, `controle`, `corrections`, `bascules`, `oublis`, `navigateurs`, `lancements`.
-- **L'état du PC :** `materiel`, `pilotes`, `plantages`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`, `desinstaller`, `page_desinstaller`, `liste_dessinee`.
-- **Le Centre des incidents :** `veille` (la surveillance), `evenements` (lit les journaux de Windows), `enquete` (explique une erreur, reconstitue un plantage du PC), `incidents` (la base), `page_incidents`.
+- **L'état du PC :** `materiel`, `pilotes`, `logiciels`, `reparer`, `sante`, `garde`, `espace`, `menage`, `desinstaller`, `page_desinstaller`, `liste_dessinee`.
+- **Le Centre des incidents :** `veille` (la surveillance), `evenements` (lit les journaux de Windows), `enquete` (explique une erreur, reconstitue un plantage du PC), `plantages` (ce qu'on sait de leurs causes), `incidents` (la base), `page_incidents`, `frise`.
 - **L'onglet Composants :** `atelier`, `composants`, `configurateur`, `pieces`.
 - **L'onglet Son :** `egaliseur` (réglages et codes), `apo` (le moteur), `son` (la démo et l'essai du micro). Pour le partage à deux volumes : `direct` (voit quand Discord partage), `partage`, `renvoi` (le programme à part qui rejoue le son), `detours` (la sortie de chaque appli), `wasapi`.
 - **Le reste :** `demarrage` (emplacements et raccourcis), `droits` et `acces` (accès administrateur), `apart` (programmes à part), `maj` (mises à jour).

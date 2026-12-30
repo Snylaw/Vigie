@@ -12,7 +12,6 @@ from unittest import mock
 import droits
 from droits import ABSENT, ADMINISTRATEURS, ATTENTE, BIENTOT, DONNE, ECHEC, FERME, JOURNAL, OUVERT, REFUSE, SANS_EFFET, Droits, pannes, suspects
 from performances import Etat, Resume
-from plantages import analyser
 from programmes import Programmes
 
 NOYAU, CARTE, BUS = 0xFFFFF80000000000, 0xFFFFF80010000000, 0xFFFFF80020000000
@@ -67,10 +66,6 @@ class EcransBleus(unittest.TestCase):
             fabricant = {"carte.sys": "NVIDIA Corporation", "ntoskrnl.exe": "Microsoft Corporation"}.get
             self.assertEqual(pannes(d, fabricant), {"a.dmp": "NVIDIA Corporation (carte.sys)"})
         self.assertEqual(pannes(r"C:\nulle\part"), {})
-
-    def test_dans_l_ecran_plantages(self):
-        x = ["plantage", "2026-12-20T10:00:00", "Microsoft-Windows-WER-SystemErrorReporting", "1001", "0x0000009f (0x3)", r"C:\Windows\Minidump\122026-1-01.dmp"]
-        self.assertIn("en cause : NVIDIA (x.sys)", analyser([x], pilotes={"122026-1-01.dmp": "NVIDIA (x.sys)"}, maintenant=__import__("datetime").datetime(2026, 12, 23)).lignes[0].detail)
 
 
 class Tube(unittest.TestCase):

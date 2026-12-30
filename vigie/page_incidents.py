@@ -7,9 +7,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import incidents
+import plantages
 from acces import annonce
 from dessin import COULEURS, RAYON, icone, lier, melange, police
-from incidents import CRITIQUE, DE_RETOUR, ELEVEE, EN_COURS, FAMILLES, GRAVITES, IGNORE, MINEURE, MOYENNE, NOUVEAU, OUVERTS, RESOLU, nommer, recurrent
+from frise import Bilan
+from incidents import BLEU, CRITIQUE, DE_RETOUR, ELEVEE, EN_COURS, FAMILLES, GRAVITES, IGNORE, MINEURE, MOYENNE, NOUVEAU, OUVERTS, PLANTAGE, RESOLU, nommer, recurrent, sans_pilote
 from liste_dessinee import Bloc, Liste, Phrase, Piece, Puces, Rangee, Titre
 from mascotte import Mascotte
 from mouvement import succeder
@@ -34,6 +36,7 @@ MOIS = "janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc.".split
 FOIS_MONTREES = 10
 ILLISIBLE = "Microsoft-Windows-Diagnostics-Performance/Operational"
 LARGE_NOM = 190  # la colonne des rubriques d'une fiche
+MANQUE = "Écran bleu", "Vigie ne peut pas lire quel pilote a causé l'écran bleu. Windows réserve ces fichiers à l'administrateur."
 
 # Ce qu'une réparation fait vraiment : dit avant, et rien ne part sans un oui.
 ACCORDS = {
@@ -66,9 +69,17 @@ def _chercher(texte):
     return " ".join(texte.lower().split())
 
 
-def rubriques(f, suivi=()):
+def des_l_ouverture(f, passages):
+    """La phrase à dire si ce programme plante toujours juste après son ouverture, sinon ""."""
+    vies = [plantages.ouvert_depuis(p.texte, p.quand) for p in passages if p.texte] if f.genre == PLANTAGE else []
+    if len(vies) < 2 or any(v is None or v >= 60 for v in vies):
+        return ""
+    return f" {'À chaque fois' if len(vies) >= f.fois else f'Les {len(vies)} dernières fois'}, c'était dans la minute après son ouverture."
+
+
+def rubriques(f, suivi=(), passages=()):
     """[(rubrique, texte, couleur)] : tout ce que dit une fiche, dans l'ordre."""
-    recidive = dire_fois(f) + "."
+    recidive = dire_fois(f) + "." + des_l_ouverture(f, passages)
     if recurrent(f):
         recidive += f" Problème récurrent : il est arrivé sur {f.jours} jour{'s' * (f.jours > 1)} différent{'s' * (f.jours > 1)} ces 30 derniers jours." if f.recents else ""
     if f.retours:
@@ -90,7 +101,7 @@ def rubriques(f, suivi=()):
 
 def en_texte(f, passages, suivi=()):
     """La fiche entière, à coller dans un message."""
-    lignes = [f"{nommer(f.numero)} — {f.titre}", ""] + [f"{nom} : {texte}" for nom, texte, _ in rubriques(f, suivi)]
+    lignes = [f"{nommer(f.numero)} — {f.titre}", ""] + [f"{nom} : {texte}" for nom, texte, _ in rubriques(f, suivi, passages)]
     lignes += ["", f"Dates ({len(passages)} dernières)"] + [f"- {p.quand:%d/%m/%Y %H:%M:%S}" + (f" ({p.lignes} lignes)" if p.lignes > 1 else "") for p in passages[:30]]
     detail = next((p for p in passages if p.texte), None)
     if detail:
@@ -98,6 +109,12 @@ def en_texte(f, passages, suivi=()):
         if detail.rapports:
             lignes += ["", "Fichiers de rapport", detail.rapports]
     return "\n".join(lignes)
+
+
+def liste_en_texte(titre, note, fiches):
+    """Le rapport à coller dans un message : ce que la page montre, un problème par ligne."""
+    lignes = [f"{nommer(f.numero)} — {f.titre} ({GRAVITES[f.gravite].lower()}, {f.statut.lower()}). {dire_fois(f)}, la dernière le {f.derniere:%d/%m/%Y à %H:%M}. {f.cause}" for f in fiches]
+    return "\n".join([titre, note, "", *lignes])
 
 
 # ---------------------------------------------------------------- ce qui se dessine
@@ -202,6 +219,8 @@ class Actions(Bloc):
         if self.lien:
             texte, lien = self.lien
             boutons.append((texte, lambda: page.ouvrir(lien, self), True, not self.occupe))
+        if f.genre == BLEU and self.lien != plantages.REPARER:  # quel que soit le pilote, des fichiers de Windows ont pu s'abîmer
+            boutons.append((plantages.REPARER[0], lambda: page.ouvrir(plantages.REPARER[1], self), False, not self.occupe))
         if f.statut in OUVERTS:
             boutons += [("Marquer comme résolu", lambda: page.decider(f.numero, RESOLU), not self.lien, True), ("Ignorer", lambda: page.decider(f.numero, IGNORE), False, True)]
         else:
@@ -269,7 +288,7 @@ class PageIncidents(PageListe):
     def __init__(self, parent, app, veille, agir):
         """`veille` : celle qui surveille le PC ; `agir(demande)` : une réparation, jamais lancée sans un oui."""
         self.veille, self.registre = veille, veille.registre
-        super().__init__(parent, app, NOM, self._verifier, 0, agir, "C'est en cours, et ça peut prendre 20 minutes. Tu peux continuer à utiliser ton PC : ne l'éteins pas, c'est tout.", duree=4)
+        super().__init__(parent, app, NOM, self._verifier, 0, agir, "C'est en cours, et ça peut prendre 20 minutes. Tu peux continuer à utiliser ton PC : ne l'éteins pas, c'est tout.", MANQUE, duree=4)
         px = app.px
         self.fiches, self.cartes = [], {}
         self.vue, self.familles, self.tri = A_TRAITER, set(), GRAVE
@@ -280,6 +299,7 @@ class PageIncidents(PageListe):
         self.a_ouvrir = None  # une fiche demandée par une bulle, avant que la base ne soit lue
         self.retour_a = 0  # où en était la liste avant d'ouvrir une fiche
         self.actions = None
+        self.bilan, self.copiee = Bilan(app), None  # `copiee` : le temps de dire que la liste est copiée
         self.puces = Puces(self, px, self._choisir_la_vue)
         self.saisie = Loupe(self.puces, px, "Problème, logiciel, numéro", self._chercher, lambda large: self.puces.avancer(large + px(8)))
         self.puces.create_window(0, 0, anchor="nw", window=self.saisie)
@@ -300,6 +320,7 @@ class PageIncidents(PageListe):
     def _verifier(self):
         """À part : range d'abord ce que Windows a noté depuis la dernière fois."""
         self.veille.lire()
+        self.veille.chercher_les_pilotes()
         self.lue = self.registre.signature()  # avant de lire : ce qui s'ajoute pendant la lecture sera relu
         fiches = self.registre.lister()
         return Resultat(self._titre(fiches), fiches, self._note(fiches))
@@ -344,6 +365,15 @@ class PageIncidents(PageListe):
         self.champ.dire(self._titre(fiches), self._note(fiches), self._etat(fiches))
         self.affiche = fiches
         self._remplir(fiches)
+        self._montrer_bandeau()
+
+    def _montrer_bandeau(self):
+        """Seulement si donner l'accès apprendrait quelque chose : un écran bleu à traiter, ou celui qu'on regarde."""
+        fiches = [self.cartes[self.ouverte].f] if self.ouverte in self.cartes else [f for f in self.fiches if f.statut in OUVERTS]
+        if any(map(sans_pilote, fiches)) and not self.app.acces_complet:
+            self.bandeau.pack(fill="x", padx=self.app.px(28), pady=(0, self.app.px(8)), after=self.champ)
+        else:
+            self.bandeau.pack_forget()
 
     def _recevoir(self, r):
         super()._recevoir(r)
@@ -364,6 +394,7 @@ class PageIncidents(PageListe):
     def _remplir(self, fiches):
         self.fiches = fiches
         self.cartes = {f.numero: Carte(self, f) for f in fiches}
+        self.bilan.compter(self.registre.ages())
         if self.ouverte and self.ouverte in self.cartes:
             self._dessiner_la_fiche()
         else:
@@ -387,7 +418,7 @@ class PageIncidents(PageListe):
         self.puces.montrer([(vue, f"{vue} ({sum(map(garde, self.fiches))})", vue == self.vue) for vue, garde in VUES.items() if vue in (A_TRAITER, TOUS, self.vue) or any(map(garde, self.fiches))])
         dedans = [f for f in self.fiches if VUES[self.vue](f)]
         familles = [(nom, f"{nom} ({n})", nom in self.familles) for nom, genres in FAMILLES.items() if (n := sum(f.genre in genres for f in dedans)) or nom in self.familles]
-        self.filtres.montrer(familles + [("trier", TRIS[self.tri], False)])
+        self.filtres.montrer(familles + [("trier", TRIS[self.tri], False), ("copier", "Copié : relis-le avant de l'envoyer" if self.copiee else "Copier le rapport", False)])
 
     def _choisir_la_vue(self, vue):
         self.vue = vue
@@ -395,6 +426,9 @@ class PageIncidents(PageListe):
         self.filtrer(en_haut=True)
 
     def _choisir_un_filtre(self, cle):
+        if cle == "copier":
+            self.copier_la_liste()
+            return
         if cle == "trier":
             self.tri = list(TRIS)[(list(TRIS).index(self.tri) + 1) % len(TRIS)]
         else:
@@ -447,11 +481,11 @@ class PageIncidents(PageListe):
 
     def filtrer(self, en_haut=False):
         voulues = self.choisies()
-        if not voulues:
-            self.zone.poser(self._rien(), en_haut=True)
-            return
         cherche = bool(self.saisie.entree.get().strip())
-        blocs = []
+        blocs = [self.bilan] if self.bilan.ages and self.vue in (A_TRAITER, TOUS) and not self.familles and not cherche else []
+        if not voulues:
+            self.zone.poser(blocs + self._rien(), en_haut=True)
+            return
         if self.tri == GRAVE:
             for gravite in range(len(GRAVITES)):
                 groupe = [f for f in voulues if f.gravite == gravite]
@@ -461,7 +495,7 @@ class PageIncidents(PageListe):
                     titre.ouvert = gravite not in self.replies or cherche or len(groupe) == len(voulues)
                     blocs += [titre] + ([self.cartes[f.numero] for f in groupe] if titre.ouvert else [])
         else:
-            blocs = [self.cartes[f.numero] for f in voulues]
+            blocs += [self.cartes[f.numero] for f in voulues]
         if ILLISIBLE not in self.registre.journaux():
             blocs.append(Phrase("Le journal des démarrages lents n'est pas lu : Windows le réserve à l'administrateur."))
         self.zone.poser(blocs, en_haut=en_haut)
@@ -494,6 +528,7 @@ class PageIncidents(PageListe):
         self.a_ouvrir = None
         self.ouverte, self.depliees, self.combien, self.actions = numero, {0}, FOIS_MONTREES, None
         self._cacher_les_filtres()
+        self._montrer_bandeau()
         self._dessiner_la_fiche(en_haut=True)
 
     def voir_bientot(self, numero):
@@ -505,6 +540,7 @@ class PageIncidents(PageListe):
 
     def revenir(self):
         self.ouverte = self.actions = None
+        self._montrer_bandeau()
         self._montrer_les_filtres()
         self.filtrer()
         self.zone.finir_de_dessiner()
@@ -520,7 +556,7 @@ class PageIncidents(PageListe):
         blocs = [
             Rangee([("‹  Retour à la liste", self.revenir, False)], avant=0),
             Titre(f.titre, taille=16, avant=16, apres=12),
-            Rubriques(rubriques(f, self.suivi)),
+            Rubriques(rubriques(f, self.suivi, self.passages)),
             self.actions,
             Titre("Journaux et rapports", avant=14, apres=2),
             Phrase("Chaque fois que c'est arrivé, et ce que Windows a noté. Tout reste sur ton PC.", apres=6),
@@ -565,6 +601,19 @@ class PageIncidents(PageListe):
         self.clipboard_clear()
         self.clipboard_append(en_texte(f, self.passages, self.suivi))
         self.actions._dire("Fiche copiée. Relis-la avant de l'envoyer : elle peut contenir le nom de ton compte Windows ou de ton Wi-Fi.")
+
+    def copier_la_liste(self):
+        self.clipboard_clear()
+        self.clipboard_append(liste_en_texte(self._titre(self.fiches), self._note(self.fiches), self.choisies()))
+        if self.copiee:
+            self.after_cancel(self.copiee)
+
+        def oublier():
+            self.copiee = None
+            self._montrer_les_puces()
+
+        self.copiee = self.after(3000, oublier)
+        self._montrer_les_puces()
 
     def decider(self, numero, statut):
         """Résolu, ignoré ou rouvert : c'est la personne qui le dit."""

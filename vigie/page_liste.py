@@ -1,4 +1,4 @@
-"""Écran qui lance une vérification et en montre le résultat : Pilotes, Plantages, Logiciels, Démarrage. Disques et Optimisation en héritent."""
+"""Écran qui lance une vérification et en montre le résultat : Pilotes, Logiciels, Démarrage, Centre des incidents. Disques et Optimisation en héritent."""
 
 import os
 import queue

@@ -42,7 +42,7 @@ from veille import Veille
 DOSSIER = demarrage.JOURNAUX
 NOM = "Vigie"
 # Icônes de la police « Segoe MDL2 Assets », fournie avec Windows 10 et 11.
-WIFI, PERFORMANCES, PLANTAGES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON, DESINSTALLER, CENTRE = "\ue701", "\uec4a", "\uebe8", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6", "\ue74d", "\ue9d9"
+WIFI, PERFORMANCES, DEMARRAGE, DISQUES, LOGICIELS, PILOTES, OPTIMISER, CONFIG, SON, DESINSTALLER, CENTRE = "\ue701", "\uec4a", "\ue7e8", "\ueda2", "\ue71d", "\ue950", "\ue945", "\ue977", "\ue7f6", "\ue74d", "\ue9d9"
 PREPARER_MS, PAUSE_MS = 700, 120  # sans toucher au PC avant de construire les écrans d'avance ; entre deux
 DEPLIE, REDUIT = 224, 64  # largeur du menu
 PARAMETRES = "\ue713"
@@ -343,7 +343,7 @@ class Fenetre(tk.Tk):
         self.coins = arrondir(self, self.corps, px(18), c["fond"], c["menu"])
         connexion = tk.Frame(self, bg=c["fond"])
         # Un écran par fonction. Une fonction : pour ne la charger qu'à sa première ouverture.
-        self.ecrans = {"connexion": lambda: connexion, "centre": self._creer_centre, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "plantages": self._creer_plantages, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "desinstaller": self._creer_desinstaller, "pilotes": self._creer_pilotes, "acces": self._creer_acces, "parametres": self._creer_parametres}
+        self.ecrans = {"connexion": lambda: connexion, "centre": self._creer_centre, "performances": self._creer_performances, "optimiser": self._creer_optimiser, "config": self._creer_config, "son": self._creer_son, "demarrage": self._creer_demarrage, "disques": self._creer_disques, "logiciels": self._creer_logiciels, "desinstaller": self._creer_desinstaller, "pilotes": self._creer_pilotes, "acces": self._creer_acces, "parametres": self._creer_parametres}
         self._construire_tete(connexion)
         self.zone_onglets = tk.Frame(connexion, bg=c["fond"])
         self.zone_onglets.pack(fill="both", expand=True)
@@ -380,7 +380,7 @@ class Fenetre(tk.Tk):
         groupes = (
             ("Surveiller", (("connexion", WIFI, "Connexion"), ("centre", CENTRE, "Centre des incidents"), ("performances", PERFORMANCES, "Performances"))),
             ("Améliorer", (("optimiser", OPTIMISER, "Optimisation"), ("config", CONFIG, "Composants"), ("son", SON, "Son"))),
-            ("Entretenir", (("plantages", PLANTAGES, "Plantages"), ("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("desinstaller", DESINSTALLER, "Désinstaller"), ("pilotes", PILOTES, "Pilotes"))),
+            ("Entretenir", (("demarrage", DEMARRAGE, "Démarrage"), ("disques", DISQUES, "Disques"), ("logiciels", LOGICIELS, "Logiciels"), ("desinstaller", DESINSTALLER, "Désinstaller"), ("pilotes", PILOTES, "Pilotes"))),
         )
         self.menu = Menu(menu, px, groupes, self._choisir_au_menu)
         self.menu.pack(fill="x", padx=px(12))
@@ -505,19 +505,6 @@ class Fenetre(tk.Tk):
         from reparer import agir
 
         return PageIncidents(self, self, self.veille, agir)
-
-    def _creer_plantages(self):
-        from page_suivi import PagePlantages
-        from plantages import verifier
-
-        def reparer(demande):
-            from reparer import agir
-
-            return agir(demande)
-
-        manque = ("Écran bleu", "Vigie ne peut pas lire quel pilote a causé l'écran bleu. Windows réserve ces fichiers à l'administrateur.")
-        attente = "C'est en cours, et ça peut prendre 20 minutes. Tu peux continuer à utiliser ton PC : ne l'éteins pas, c'est tout."
-        return PagePlantages(self, self, "Plantages", lambda: verifier(self.droits.lire_pannes()), 300, reparer, attente, manque, duree=7)
 
     def _construire_tete(self, connexion):
         """Où on est et ce qui s'y passe ; à droite, ce qui sert partout. Un détail ouvert a sa flèche de retour."""
