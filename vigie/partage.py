@@ -98,7 +98,7 @@ class Partage:
         self.reveil.set()
 
     def fermer(self):
-        """Rend le son comme il était, avant de revenir. Les applis fermées, qui attendent encore le leur, sont dans `en_attente`."""
+        """Rend le son comme il était, avant de revenir. Les applis fermées retrouveront le leur à la prochaine ouverture de Vigie."""
         self.ferme = True
         self.couper()
         if self.fil:
