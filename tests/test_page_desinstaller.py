@@ -70,6 +70,21 @@ class Recherche(Ecran):
         page._choisir_celui("x")
         self.assertEqual((page.tout.coche, page.tout.moins), (True, True))  # une partie : le « moins »
 
+    def test_un_simple_dossier(self):
+        """Un seul bouton pour le supprimer, rien à voir dans le registre, et jamais envoyé à un désinstallateur."""
+        page = self.page([Appli(3, "Outil", "D:\\Outil\nPas installé", "Supprimer…", "faire:forcer\td", "", 5, desinstaller.PORTABLES, 0, False, "", "", "D:\\Outil"),
+                          Appli(3, "7-Zip", "Igor\nplace", "Désinstaller", "faire:desinstaller\tx", "", 5, LOGICIELS_, 0, False)])
+        carte = next(f for _, f in page.cartes if f.numero == "d")
+        zones = {cle.partition(":")[2] for cle in page.zone.zones if cle.startswith(f"{carte.tag}:")}
+        self.assertIn("Dossier", zones)
+        self.assertFalse({"Registre", "Supprimer de force"} & zones)
+        page._cocher_tout()
+        self.assertIn(("forcer", "Supprimer de force (2)", False), page.actions.voulus)
+        self.assertIn(("desinstaller", "Désinstaller (1)", True), page.actions.voulus)
+        with mock.patch("page_desinstaller.GardeFou") as garde:
+            page._confirmer_la_desinstallation()
+        self.assertEqual([f.numero for f in garde.call_args.args[3]], ["x"])
+
     def test_rien_ne_part_sans_confirmation(self):
         lignes = [Appli(3, f"Logiciel {i}", "x\nplace", "Désinstaller", "faire:desinstaller\t%d" % i, "", 5, LOGICIELS_, 0, False) for i in range(6)]
         page = self.page(lignes)
