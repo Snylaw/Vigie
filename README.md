@@ -2,7 +2,7 @@
 
 # Vigie
 
-Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il désinstalle aussi un logiciel et nettoie ses restes (dossiers, registre, raccourcis, services, tâches), après ton accord, en gardant tes sauvegardes de jeu. Les applications du Microsoft Store y sont aussi, et la liste s'exporte. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Son Centre des incidents note tout seul ce qui plante, rame ou casse, dit pourquoi, et quoi faire. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
+Un outil Windows gratuit qui surveille ta connexion en continu et te dit d'où vient le problème quand ça rame : ta box, ton Wi-Fi, ton opérateur ou le jeu. Il désinstalle aussi un logiciel et nettoie ses restes (dossiers, registre, raccourcis, services, tâches), après ton accord, en gardant tes sauvegardes de jeu. Les applications du Microsoft Store y sont aussi, comme les programmes lancés avec Windows qui n'ont jamais été installés, et la liste s'exporte. Il vérifie aussi ton PC : optimisation pour les jeux, performances, plantages, pilotes, logiciels, démarrage et disques. Son Centre des incidents note tout seul ce qui plante, rame ou casse, dit pourquoi, et quoi faire. Et il te montre quelle pièce changer pour mieux jouer, avec celles qui vont sur ton PC et leur prix approximatif. Il règle enfin ton casque et ton micro, avec des réglages à partager entre potes.
 
 ## Installer
 

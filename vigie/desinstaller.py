@@ -3,6 +3,8 @@
 Rien n'est effacé sans une liste à cocher. Les fichiers vont à la corbeille et chaque clé est d'abord copiée dans un fichier .reg.
 Un reste est « sûr » (coché) s'il porte exactement le nom du logiciel ou s'il mène dans son dossier. « À vérifier » (décoché) :
 son nom ne fait que ressembler. Ce qui contient des sauvegardes de jeu n'est jamais coché, et c'est écrit à côté.
+
+Un programme jamais installé, juste un dossier, n'est connu de Windows que s'il se lance avec lui : voir `non_installes`.
 """
 
 import base64
@@ -19,14 +21,17 @@ import time
 import winreg
 import zlib
 from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 from pathlib import Path
 
 import demarrage
 import droits
 import icones
+import lancements
 from logiciels import nom_court
 from pilotes import Resultat
+from programmes import fiche_du_fichier
 
 HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
 RUCHES = {HKLM: "HKLM", HKCU: "HKCU"}
@@ -136,6 +141,40 @@ def installes(tous=False):
     return trouves
 
 
+# Chez la personne, ce qui n'est jamais le dossier d'un seul programme.
+_PERSONNELS = "Downloads", "Pictures", "Music", "Videos", "OneDrive"
+
+
+def _a_son_dossier(fiche, connus):
+    """Faux si le dossier noté est celui où la personne range tous ses logiciels : certains installateurs s'y posent sans sous-dossier."""
+    return _ressemble(fiche) or not _protege(fiche["dossier"], [x for x in connus if cle(x["nom"]) != cle(fiche["nom"])])
+
+
+def non_installes(connus, lances):
+    """{numéro: fiche} des programmes lancés avec Windows qui ne sont qu'un dossier : Windows n'a rien pour les désinstaller.
+
+    `connus` : toutes les fiches de Windows ; `lances` : les Lancement de l'écran Démarrage, arrêtés compris.
+    Seulement un dossier qui porte le nom du programme : ailleurs, l'enlever emporterait peut-être autre chose.
+    """
+    trouves = {}
+    for x in lances:
+        nom, d = lancements.avis(x)[0], os.path.dirname(x.chemin)
+        if not re.match(r"[A-Za-z]:\\", x.chemin) or cle(nom) == "vigie" or ctypes.windll.kernel32.GetDriveTypeW(x.chemin[:3]) != 3 or not os.path.isfile(x.chemin):  # 3 : un disque du PC, qui a une corbeille
+            continue
+        # Là où les installateurs rangent, c'est un morceau d'un logiciel ou d'un pilote, pas un dossier posé là par la personne.
+        if any(_dans(d, r) for r in dossiers_de_donnees()) or _DOSSIERS_DE_JEUX.search(d + "\\") or any(_dans(os.path.join(_env("USERPROFILE"), p), d) for p in _PERSONNELS):
+            continue
+        if any(cle(y["nom"]) == cle(nom) or y["dossier"] and _dans(d, y["dossier"]) and _a_son_dossier(y, connus) for y in connus):
+            continue
+        fiche = {
+            "nom": nom, "editeur": fiche_du_fichier(x.chemin, "CompanyName"), "version": fiche_du_fichier(x.chemin, "ProductVersion"), "commande": "", "dossier": d, "note": False,
+            "icone": x.chemin, "ruche": HKCU, "cle": "", "date": "", "site": "", "poids": 0, "portable": True,
+        }
+        if _dossier_propre(fiche, connus):
+            trouves.setdefault(f"dossier:{os.path.normcase(d)}", fiche)
+    return trouves
+
+
 _fiches = {}  # ceux de la dernière vérification : il faut encore les connaître une fois désinstallés
 _trouves = {}  # {numéro: (sûrs, à vérifier)} de la dernière recherche
 etape = ""  # ce qui se passe, pour l'écran
@@ -150,7 +189,8 @@ Appli = namedtuple("Appli", "etat titre detail bouton lien icone taille categori
 
 JEUX, LANCEURS, LOGICIELS_, PILOTES, COMPOSANTS = "Jeux", "Lanceurs de jeux", "Logiciels", "Pilotes et matériel", "Composants de Windows et des jeux"
 STORE = "Applications du Store"
-CATEGORIES = (JEUX, LOGICIELS_, STORE, LANCEURS, PILOTES, COMPOSANTS)
+PORTABLES = "Pas installés, juste un dossier"
+CATEGORIES = (JEUX, LOGICIELS_, PORTABLES, STORE, LANCEURS, PILOTES, COMPOSANTS)
 CONSEILS = {PILOTES: "Garde-le : ton matériel en a besoin.", COMPOSANTS: "Garde-le : des jeux et des logiciels s'en servent."}
 _COMPOSANT = re.compile(r"visual c\+\+|redistributable|(?<!\w)\.net\b|\bruntime\b|webview|directx|\bsdk\b|vulkan|openal|physx|\bxna\b|gameinput", re.I)
 _LANCEUR = re.compile(r"^(steam|epic games|battle\.net|riot client|ankama launcher|gog galaxy|ea app|ubisoft connect|rockstar games)", re.I)
@@ -168,6 +208,8 @@ def _jeux_de_windows():
 
 def categorie(x, jeux=()):
     nom = x["nom"]
+    if x.get("portable"):
+        return PORTABLES
     if _COMPOSANT.search(nom):
         return COMPOSANTS
     if _LANCEUR.match(nom):
@@ -331,9 +373,9 @@ def _gain(x):
     if x.categorie in CONSEILS:
         return pourquoi(x.titre, x.categorie)
     if x.memoire and x.demarre:
-        return f"Il tourne en ce moment, même sans fenêtre, et se relance à chaque démarrage du PC. Il occupe {taille(x.memoire)} de mémoire vive (RAM) : le désinstaller la libère."
+        return f"Il tourne en ce moment, même sans fenêtre, et se relance à chaque démarrage du PC. Il occupe {taille(x.memoire)} de mémoire vive (RAM) : l'enlever la libère."
     if x.memoire:
-        return f"Il tourne en ce moment, même sans fenêtre : il occupe {taille(x.memoire)} de mémoire vive (RAM). Le désinstaller la libère."
+        return f"Il tourne en ce moment, même sans fenêtre : il occupe {taille(x.memoire)} de mémoire vive (RAM). L'enlever la libère."
     if x.demarre:
         return "Il se lance tout seul à chaque démarrage du PC. Sans lui, ton PC démarre avec un programme de moins."
     return "Il ne tourne pas en fond : tu gagnes surtout de la place."
@@ -389,7 +431,7 @@ def exporter(lignes):
 def ouvrir_le_registre(numero):
     """Regedit, sur la fiche de ce logiciel : il rouvre toujours là où on l'avait laissé."""
     x = _fiches.get(numero)
-    if not x:  # désinstallé depuis que la liste est affichée
+    if not x or x.get("portable"):  # jamais inscrit, ou désinstallé depuis que la liste est affichée
         return
     ruche = "HKEY_LOCAL_MACHINE" if x["ruche"] == HKLM else "HKEY_CURRENT_USER"
     with winreg.CreateKey(HKCU, rf"Software\Microsoft\Windows\CurrentVersion\Applets\Regedit") as k:
@@ -398,17 +440,23 @@ def ouvrir_le_registre(numero):
 
 
 def titre(lignes):
-    n = len(lignes)
-    return f"{n} logiciel{'s' * (n > 1)} installé{'s' * (n > 1)}, {taille(sum(a.taille for a in lignes))}"
+    hors = sum(a.categorie == PORTABLES for a in lignes)
+    n = len(lignes) - hors
+    return f"{n} logiciel{'s' * (n > 1)} installé{'s' * (n > 1)}{f' et {hors} juste en dossier' if hors else ''}, {taille(sum(a.taille for a in lignes))}"
 
 
 def verifier():
     global _fiches
-    _fiches = {**installes(), **_du_store()}  # d'un seul coup : l'écran peut les lire pendant ce temps
+    with ThreadPoolExecutor(1) as a_cote:  # PowerShell met quelques secondes dans les deux cas
+        lances = a_cote.submit(lancements.lire)
+        fiches = {**installes(), **_du_store()}
+        lances, _ = lances.result()
+    connus = installes(tous=True)  # aussi ceux sans désinstallateur : Windows les connaît
+    for x in (*fiches.values(), *connus.values()):
+        _chez_steam(x)
+    _fiches = {**fiches, **non_installes([*connus.values(), *fiches.values()], lances)}  # d'un seul coup : l'écran peut les lire pendant ce temps
     jeux, memoire, demarrage_ = _jeux_de_windows(), _en_memoire(), _au_demarrage()
     fin, lignes = time.monotonic() + MESURE_S, []
-    for x in _fiches.values():
-        _chez_steam(x)
     for numero, x in _fiches.items():
         d = x["dossier"]
         a_lui = d and not _protege(d, [y for n, y in _fiches.items() if n != numero])
@@ -416,6 +464,8 @@ def verifier():
         octets = sum(m for c, m in memoire if a_lui and _dans(c, d))
         a = Appli(3, x["nom"], " · ".join(filter(None, (x["editeur"], x["version"] and f"version {x['version']}", _date(x["date"]) and f"installé le {_date(x['date'])}", "" if x["commande"].startswith("appx:") else d))), "Désinstaller", f"faire:desinstaller\t{numero}",
                   x["icone"] or icones.PAQUET + x["nom"], pese, categorie(x, jeux), octets if octets >= 20e6 else 0, bool(a_lui and any(_dans(c, d) for c in demarrage_)), x["date"], x["site"], d)
+        if x.get("portable"):
+            a = a._replace(detail=f"{a.detail}\nPas installé, juste un dossier : Windows n'a rien pour le désinstaller. Ce que tu as créé dedans partirait avec lui : mets-le d'abord ailleurs.", bouton="Supprimer…", lien=f"faire:forcer\t{numero}")
         lignes.append(a._replace(detail=f"{a.detail}\n{_gain(a)}" if a.detail else _gain(a)))
     lignes.sort(key=lambda a: (CATEGORIES.index(a.categorie), -a.taille, a.titre.lower()))
     fond = sum(a.demarre or a.memoire > 0 for a in lignes if a.categorie not in CONSEILS)
@@ -469,6 +519,8 @@ def _existe(ruche, chemin):
 
 
 def _present(fiche):
+    if fiche.get("portable"):
+        return os.path.isdir(fiche["dossier"])
     return _existe(fiche["ruche"], fiche["cle"])
 
 
@@ -549,19 +601,24 @@ def _enfants(dossier):
         return []
 
 
+def _ressemble(fiche):
+    """Son dossier porte son nom."""
+    base, nom = cle(os.path.basename(fiche["dossier"])), cle(fiche["nom"])
+    return _utile(base) and len(min(base, nom, key=len)) >= 4 and (base in nom or nom in base)
+
+
 def _dossier_propre(fiche, autres):
     """Le dossier du logiciel, s'il n'est qu'à lui : alors tout ce qui mène dedans est à lui. "" sinon. Il peut ne plus exister."""
-    d, nom, editeur = fiche["dossier"], cle(fiche["nom"]), cle(fiche["editeur"])
+    d, editeur = fiche["dossier"], cle(fiche["editeur"])
     if not d or len(Path(d).parts) < 2 or _protege(d, autres):
         return ""
     base = cle(os.path.basename(d))
-    ressemble = _utile(base) and len(min(base, nom, key=len)) >= 4 and (base in nom or nom in base)
     # Sinon (« lghub » pour « Logitech G HUB ») : un nom ni partagé ni d'éditeur, noté par l'installateur ou juste sous Program Files.
     range_la = fiche.get("note") and len(Path(d).parts) >= 3 or any(os.path.normcase(os.path.dirname(d)) == os.path.normcase(x) for x in dossiers_de_donnees())
     # N'importe quel programme écrit les fiches HKCU : elles ne désignent pas à elles seules un dossier que seul un administrateur écrit.
     if fiche.get("ruche") == HKCU and _reserve(d):
         range_la = False
-    return d if ressemble or range_la and base not in COMMUNS and base != editeur else ""
+    return d if _ressemble(fiche) or range_la and base not in COMMUNS and base != editeur else ""
 
 
 def _vise(texte, dossiers):
@@ -737,7 +794,7 @@ def restes(fiche, autres):
     if dossiers:
         _references(sorted(set(dossiers)), nom, sur)
     sur += _traces_msi(fiche)
-    if _present(fiche):
+    if not fiche.get("portable") and _present(fiche):
         sur.append(("cle", fiche["ruche"], fiche["cle"]))
 
     vus, listes = set(), ([], [])
@@ -947,7 +1004,8 @@ SEPARE = "\x1f"  # entre les numéros de plusieurs logiciels : aucune clé de re
 
 
 def _autres(numeros):
-    return [x for n, x in installes(tous=True).items() if n not in numeros]
+    hors = {n: x for n, x in _fiches.items() if x.get("portable")}
+    return [x for n, x in {**installes(tous=True), **hors}.items() if n not in numeros]
 
 
 def _tous(fiches, autres):
@@ -1074,8 +1132,9 @@ def agir(demande):
         return _bilan(numero)
     voulus = set(suite[0].split(","))
     gardes = effacer(_choisis([_fiches[n] for n in numeros], numeros, voulus))
-    if gardes:
-        _en_administrateur(numeros, voulus)
+    inscrits = [n for n in numeros if not _fiches[n].get("portable")]  # la copie administrateur n'obéit qu'aux fiches de Windows
+    if gardes and inscrits:
+        _en_administrateur(inscrits, voulus)
     encore = [x for liste in chercher(numero) for x in liste if numeroter(x) in voulus]
     if encore and all(x[0] == "dossier" and prevu_au_redemarrage(x[1]) for x in encore):
         return True, f"Effacé. {len(encore)} dossier{'s' * (len(encore) > 1)} encore utilisé{'s' * (len(encore) > 1)} partira au redémarrage du PC."

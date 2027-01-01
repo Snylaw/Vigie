@@ -127,7 +127,7 @@ NOUVEAUTES = {
     ),
     "desinstaller": (
         Etape((("Nouveau : j'enlève un logiciel,\nrestes compris.", "joie"),), "desinstaller", lambda app: _ligne(app, app.menu, "desinstaller")),
-        Etape((("Clique « Désinstaller », puis\ncoche ce que je dois nettoyer.", "clin"),), "desinstaller", lambda app: _autour(app, app.pile.devant, marge=0), suite="Compris"),
+        Etape((("Clique « Désinstaller », puis\ncoche ce que je dois nettoyer.", "clin"), ("Je montre aussi ceux qui ne\nsont qu'un simple dossier.", "")), "desinstaller", lambda app: _autour(app, app.pile.devant, marge=0), suite="Compris"),
     ),
 }
 

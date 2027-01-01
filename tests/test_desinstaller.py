@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "vigie"))
 
 import desinstaller  # noqa: E402
+from lancements import Lancement  # noqa: E402
 
 ESSAI = r"Software\VigieTestDesinstaller"
 HKCU = desinstaller.HKCU
@@ -57,11 +58,24 @@ class Restes(unittest.TestCase):
             ("dossiers_de_donnees", lambda: [str(self.donnees)]), ("dossiers_de_raccourcis", lambda: [str(self.raccourcis)]),
             ("LOGICIELS", ((HKCU, rf"{ESSAI}\Logiciels"),)), ("LANCEMENTS", ((HKCU, rf"{ESSAI}\Run"),)),
             ("INSTALLES", ((HKCU, rf"{ESSAI}\Uninstall"),)), ("SAUVEGARDES", self.racine / "sauvegardes"),
+            ("_fiches", {}), ("lancements", mock.Mock(lire=lambda: (self.lances, True), avis=desinstaller.lancements.avis)),
         ):
             p = mock.patch.object(desinstaller, nom, valeur)
             p.start()
             self.addCleanup(p.stop)
+        self.lances = []  # ce qui se lance avec Windows
         self.fiche = next(iter(desinstaller.installes().values()))
+
+    def poser(self, dossier, exe="outil.exe", nom="Mon Outil", actif=True):
+        """Un programme lancé avec Windows, rangé hors des dossiers des installateurs."""
+        chemin = self.racine / dossier / exe
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_bytes(b"x" * 100)
+        self.lances.append(Lancement(nom, f"{nom} {chemin}", str(chemin), actif, ("Run", nom)))
+        return chemin.parent
+
+    def portables(self):
+        return [x["dossier"] for x in desinstaller.non_installes(list(desinstaller.installes(tous=True).values()), self.lances).values()]
 
     def noms(self, restes):
         return sorted(os.path.relpath(x[1], self.racine) if x[0] == "dossier" else x[-1].removeprefix(ESSAI + "\\") for x in restes)
@@ -270,6 +284,69 @@ class Restes(unittest.TestCase):
         (self.donnees / "MonJeu" / "UnityPlayer.dll").touch()
         self.assertEqual(desinstaller.categorie({**x, "nom": "Autre", "dossier": str(self.donnees / "MonJeu")}), desinstaller.JEUX)
         self.assertEqual(desinstaller.categorie({**x, "nom": "7-Zip"}), desinstaller.LOGICIELS_)
+
+    def test_un_programme_jamais_installe(self):
+        """Montré même arrêté dans Démarrage ; rien ne part avant la liste à cocher, puis il quitte la liste de Vigie."""
+        d = self.poser("outils/Mon.Outil.v2.1", actif=False)
+        self.poser("outils/Mon.Outil.v2.1", "autre.exe")  # deux lancements, un seul dossier
+        creer(rf"{ESSAI}\Run", outil=f'"{d / "outil.exe"}" -x')
+        r = desinstaller.verifier()
+        a, = [x for x in r.lignes if x.categorie == desinstaller.PORTABLES]
+        self.assertEqual((a.titre, a.bouton, a.taille, a.dossier), ("Mon Outil", "Supprimer…", 200, str(d)))
+        self.assertIn("Pas installé, juste un dossier", a.detail)
+        self.assertIn("1 logiciel installé et 1 juste en dossier", r.titre)
+        demande = a.lien.removeprefix("faire:")
+        numero = demande.partition("\t")[2]
+        self.assertEqual(desinstaller.agir(demande)[2][1], f"voir:{numero}")
+        self.assertTrue(d.exists())
+        sur, _ = desinstaller.trouves(numero)
+        self.assertEqual(sur, [("dossier", str(d)), ("valeur", HKCU, rf"{ESSAI}\Run", "outil")])
+        self.assertFalse(desinstaller.parti(numero))
+        desinstaller.ouvrir_le_registre(numero)  # il n'y est pas : rien ne s'ouvre
+        with mock.patch.object(desinstaller, "_corbeille", lambda c: os.rename(c, self.racine / "jete")):
+            reussi = desinstaller.agir(f"effacer\t{numero}\t{','.join(map(desinstaller.numeroter, sur))}")[0]
+        self.assertTrue(reussi)
+        self.assertTrue(desinstaller.parti(numero))
+        self.assertTrue((self.racine / "jete" / "outil.exe").exists())
+        self.assertIn("autre", desinstaller._valeurs(HKCU, rf"{ESSAI}\Run"))
+
+    def test_jamais_un_dossier_qui_n_est_pas_qu_a_lui(self):
+        """Dossier à un autre nom, rangé par un installateur, à un autre logiciel, chez un lanceur de jeux, ou personnel."""
+        self.poser("outils")
+        self.poser("donnees/Mon Outil")
+        self.poser("installes/Editeur/Mon Outil")
+        creer(rf"{ESSAI}\Uninstall\Editeur", DisplayName="Suite Editeur", InstallLocation=str(self.racine / "installes" / "Editeur"))
+        self.poser("biblio/steamapps/common/Mon Outil")
+        with mock.patch.dict(os.environ, {"USERPROFILE": str(self.racine / "profil")}):
+            self.poser("profil/Downloads", nom="Downloads")
+            self.assertEqual(self.portables(), [])
+            d = self.poser("ailleurs/Mon Outil")
+            self.assertEqual(self.portables(), [str(d)])
+            creer(rf"{ESSAI}\Uninstall\Outil", DisplayName="Mon Outil 3.1")  # le même, installé : sa vraie fiche suffit
+            self.assertEqual(self.portables(), [])
+
+    def test_un_dossier_commun_n_est_a_personne(self):
+        """Un installateur s'est posé là où la personne range tout : les voisins ne sont pas à lui."""
+        d = self.poser("rangement/Mon Outil")
+        creer(rf"{ESSAI}\Uninstall\Telecharge", DisplayName="Telecharge", UninstallString=f'"{self.racine / "rangement" / "u.exe"}"')
+        creer(rf"{ESSAI}\Uninstall\Voisin", DisplayName="Voisin", InstallLocation=str(self.racine / "rangement" / "Voisin"))
+        self.assertEqual(self.portables(), [str(d)])
+
+    def test_un_autre_logiciel_n_emporte_pas_ce_dossier(self):
+        d = self.poser("outils/Mon Outil")
+        desinstaller._fiches.update({"p": {"nom": "Mon Outil", "dossier": str(d), "portable": True}})
+        self.assertTrue(desinstaller._protege(str(d.parent), desinstaller._autres(["x"])))
+        self.assertFalse(desinstaller._protege(str(d), desinstaller._autres(["p"])))
+
+    def test_jamais_d_administrateur_pour_un_simple_dossier(self):
+        d = self.poser("outils/Mon Outil")
+        numero, fiche = next(iter(desinstaller.non_installes([], self.lances).items()))
+        desinstaller._fiches[numero] = fiche
+        with mock.patch.object(desinstaller, "_corbeille", lambda c: None), mock.patch.object(desinstaller, "_en_administrateur") as admin:
+            reussi, phrase = desinstaller.agir(f"effacer\t{numero}\t{desinstaller.numeroter(('dossier', str(d)))}")
+        admin.assert_not_called()
+        self.assertFalse(reussi)
+        self.assertEqual(desinstaller.servir(desinstaller._emballer([numero], [])), 1)  # et la copie refuserait
 
     def test_les_restes_de_plusieurs_se_reunissent(self):
         with mock.patch.dict(desinstaller._trouves, {"a": ([("service", "a")], []), "b": ([("service", "a")], [("service", "b")])}):

@@ -21,7 +21,7 @@ LOURD = 10 * 2**30  # au-delà, la taille est mise en évidence
 TOUT, EN_FOND = "Tout", "En arrière-plan"
 REINITIALISER = "Tout réinitialiser"
 LARGE_OUVERTE = 240  # la recherche dépliée
-COURTS = {desinstaller.STORE: "Store", desinstaller.LANCEURS: "Lanceurs", desinstaller.PILOTES: "Pilotes", desinstaller.COMPOSANTS: "Composants", EN_FOND: "En fond"}  # sur les filtres ; les intertitres disent tout
+COURTS = {desinstaller.PORTABLES: "Pas installés", desinstaller.STORE: "Store", desinstaller.LANCEURS: "Lanceurs", desinstaller.PILOTES: "Pilotes", desinstaller.COMPOSANTS: "Composants", EN_FOND: "En fond"}  # sur les filtres ; les intertitres disent tout
 TRIS = {"taille": "Trié par taille", "nom": "Trié par nom", "date": "Trié par date"}
 
 
@@ -102,11 +102,12 @@ class Fiche(Bloc):
         if x.categorie != desinstaller.STORE:
             if self.tourne and self.jauge is not None:  # en forcer un qu'on désinstalle attendrait la fin : d'abord lâcher l'attente
                 liens.append(("Arrêter d'attendre", page._arreter_d_attendre))
-            elif not self.bouton or self.bouton[2]:
+            elif x.categorie != desinstaller.PORTABLES and (not self.bouton or self.bouton[2]):  # pour eux, c'est déjà le grand bouton
                 liens.append(("Supprimer de force", lambda: page.ouvrir(f"faire:forcer\t{numero}", self)))
             if x.dossier:
                 liens.append(("Dossier", lambda: page.ouvrir(x.dossier, self)))
-            liens.append(("Registre", lambda: page._registre(numero, self)))
+            if x.categorie != desinstaller.PORTABLES:
+                liens.append(("Registre", lambda: page._registre(numero, self)))
         if x.site.lower().startswith(("http://", "https://")):
             liens.append(("Site web", lambda: page.ouvrir(x.site, self)))
         liens.append(("Google", lambda: page.ouvrir(f"https://www.google.com/search?q={quote_plus(x.titre)}", self)))
@@ -1060,6 +1061,11 @@ class PageDesinstaller(TeteRepliable, PageListe):
         store = {f.numero for x, f in self.cartes if x.categorie == desinstaller.STORE}
         return [n for n in self._libres() if n not in store]
 
+    def _desinstallables(self):
+        """Sans ceux qui ne sont qu'un dossier : ils n'ont pas de désinstallateur."""
+        dossiers = {f.numero for x, f in self.cartes if x.categorie == desinstaller.PORTABLES}
+        return [n for n in self._libres() if n not in dossiers]
+
     def _arreter_d_attendre(self):
         desinstaller.abandon = True
 
@@ -1073,7 +1079,7 @@ class PageDesinstaller(TeteRepliable, PageListe):
             boutons += [("decocher", "Tout désélectionner", False), ("forcer", "Recherche des traces…", True)]
         elif self.choisis:
             boutons.append(("decocher", "Tout désélectionner", False))
-            n, forcables = len(self._libres()), len(self._forcables())
+            n, forcables = len(self._desinstallables()), len(self._forcables())
             if forcables:
                 boutons.append(("forcer", f"Supprimer de force ({forcables})", False))
             if n:
@@ -1094,7 +1100,7 @@ class PageDesinstaller(TeteRepliable, PageListe):
         return [f for _, f in self.cartes if f.numero in libres]
 
     def _confirmer_la_desinstallation(self):
-        fiches = self._fiches_choisies()
+        fiches = [f for f in self._fiches_choisies() if f.numero in self._desinstallables()]
 
         def oui():
             self._tout_decocher()
